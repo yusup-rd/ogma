@@ -471,7 +471,10 @@ export async function renderResumeWord(
             .filter((line) => line.trim())
             .map((text) =>
               sectionParagraph({
-                text,
+                children: runs({
+                  type: "paragraph",
+                  content: [{ type: "text", text }],
+                }),
                 spacing: { line: Math.round(style.lineHeight * 240) },
               }),
             )
