@@ -147,28 +147,57 @@ export class ResumesController {
     @Param("id", ParseUUIDPipe) id: string,
     @Param("format") format: string,
   ) {
-    return {
-      result: await this.analysis.latest(
-        ownerIdFor(request),
-        id,
-        readBody(z.enum(["pdf", "docx"]), format),
-      ),
-    };
+    return this.analysis.latest(
+      ownerIdFor(request),
+      id,
+      readBody(z.enum(["pdf", "docx"]), format),
+    );
+  }
+
+  @Post(":id/analysis-consent")
+  analysisConsent(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const { expectedRevision } = readBody(exportSchema, body);
+    return this.analysis.consent(ownerIdFor(request), id, expectedRevision);
+  }
+
+  @Get(":id/analysis-runs/:runId")
+  analysisRun(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("runId", ParseUUIDPipe) runId: string,
+  ) {
+    return this.analysis.getRun(ownerIdFor(request), id, runId);
   }
 
   @Post(":id/analysis/:format")
+  @HttpCode(202)
   runAnalysis(
     @Req() request: OwnerRequest,
     @Param("id", ParseUUIDPipe) id: string,
     @Param("format") format: string,
     @Body() body: unknown,
   ) {
-    const { expectedRevision } = readBody(exportSchema, body);
+    const { expectedRevision, includeAi, consentFingerprint } = readBody(
+      exportSchema.extend({
+        includeAi: z.boolean().default(false),
+        consentFingerprint: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+      }),
+      body,
+    );
     return this.analysis.run(
       ownerIdFor(request),
       id,
       expectedRevision,
       readBody(z.enum(["pdf", "docx"]), format),
+      includeAi,
+      consentFingerprint,
     );
   }
 

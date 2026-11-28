@@ -1,352 +1,396 @@
-import { Injectable } from "@nestjs/common";
-import { createHash, randomUUID } from "node:crypto";
 import {
-  analysisResultSchema,
-  type AnalysisResult,
-} from "@ogma/contracts/resume-analysis";
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
+import { analysisResultSchema } from "@ogma/contracts/resume-analysis";
+import {
+  analysisConsentSchema,
+  reportEnvelopeSchema,
+  reportSchema,
+  scoreReport,
+  type ReportStage,
+  type ResumeReport,
+  type ReportEnvelope,
+} from "@ogma/contracts/resume-report";
 import { DatabaseService } from "../database/database.service";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
 import { ImportExtractionService } from "../imports/import-extraction.service";
 import { paginateResume } from "../resume-layouts/paginate-resume";
 import { renderResumeLayout } from "../resume-layouts/render-resume-layout";
 import { renderResumeWord } from "../resume-layouts/render-resume-word";
-import { contactHref } from "../resume-layouts/resume-links";
 import { ResumesService } from "./resumes.service";
+import {
+  ResumeAnalysisAiService,
+  unavailableSemanticChecks,
+} from "./resume-analysis-ai.service";
+import { reportContentForDraft, reportExcerpts } from "./resume-report-content";
+import { reportVersions } from "./resume-report-versions";
+import { wordReportInputs } from "./resume-word-report-inputs";
+import { exportDiagnostics, structureDiagnostics } from "./resume-report-rules";
 
-const normalized = (text: string) =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, "");
+const hash = (value: string | Buffer) =>
+  createHash("sha256").update(value).digest("hex");
 
 @Injectable()
-export class ResumeAnalysisService {
+export class ResumeAnalysisService implements OnModuleInit {
+  private readonly ownersRunning = new Map<
+    string,
+    { id: string; controller: AbortController }
+  >();
   constructor(
     private readonly resumes: ResumesService,
     private readonly documents: DocumentPrototypeService,
     private readonly extraction: ImportExtractionService,
     private readonly database: DatabaseService,
+    private readonly ai: ResumeAnalysisAiService,
   ) {}
-
-  async latest(ownerId: string, resumeId: string, format: "pdf" | "docx") {
-    await this.resumes.get(ownerId, resumeId);
-    const run = await this.database.analysisRun.findFirst({
-      where: { resumeId, format },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    });
-    return run ? analysisResultSchema.parse(run.result) : null;
+  async onModuleInit() {
+    // The private release runs one API worker. Restarted jobs cannot finish in memory.
+    const rows = await this.database.analysisRun
+      .findMany({
+        where: {
+          rubricVersion: 2,
+          result: { path: ["status"], equals: "running" },
+        },
+      })
+      .catch(() => []);
+    for (const row of rows) {
+      const parsed = reportSchema.safeParse(row.result);
+      if (parsed.success)
+        await this.persist({
+          ...parsed.data,
+          status: "failed",
+          completedAt: new Date().toISOString(),
+          message:
+            "The API restarted during this check. Run again; the previous complete report is preserved.",
+        });
+    }
   }
-
+  private persist(report: ResumeReport) {
+    const validated = reportSchema.parse(report);
+    return this.database.analysisRun.updateMany({
+      where: { id: report.id, result: { path: ["status"], equals: "running" } },
+      data: { result: JSON.parse(JSON.stringify(validated)) },
+    });
+  }
+  async latest(
+    ownerId: string,
+    resumeId: string,
+    format: "pdf" | "docx",
+  ): Promise<ReportEnvelope> {
+    await this.resumes.get(ownerId, resumeId);
+    const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+    const [rows, completeRow, legacyRow] = await Promise.all([
+      this.database.analysisRun.findMany({
+        where: { resumeId, format, rubricVersion: 2 },
+        orderBy,
+        take: 100,
+      }),
+      this.database.analysisRun.findFirst({
+        where: {
+          resumeId,
+          format,
+          rubricVersion: 2,
+          result: { path: ["status"], equals: "complete" },
+        },
+        orderBy,
+      }),
+      this.database.analysisRun.findFirst({
+        where: { resumeId, format, rubricVersion: 1 },
+        orderBy,
+      }),
+    ]);
+    const reports = rows.flatMap((row) => {
+      const parsed = reportSchema.safeParse(row.result);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const complete = reportSchema.safeParse(completeRow?.result);
+    if (complete.success) {
+      const position = reports.findIndex(
+        (report) => report.id === complete.data.id,
+      );
+      if (position >= 0) reports[position] = complete.data;
+      else reports.push(complete.data);
+    }
+    reports.sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) ||
+        right.id.localeCompare(left.id),
+    );
+    const latestRun = reports[0] ?? null;
+    const active = [...this.ownersRunning.values()].find(
+      (run) => run.id === latestRun?.id,
+    );
+    if (
+      latestRun?.status === "running" &&
+      (!active || Date.now() - Date.parse(latestRun.createdAt) > 600_000)
+    ) {
+      active?.controller.abort();
+      if (active) this.ownersRunning.delete(ownerId);
+      latestRun.status = "failed";
+      latestRun.completedAt = new Date().toISOString();
+      latestRun.message =
+        "This check did not finish. Run it again; your previous report is preserved.";
+      await this.persist(latestRun);
+      return this.latest(ownerId, resumeId, format);
+    }
+    const previous =
+      reports.find((report) => report.status === "complete") ?? null;
+    if (previous && !reports.some((report) => report.id === previous.id))
+      reports.push(previous);
+    const legacy = analysisResultSchema.safeParse(legacyRow?.result);
+    const history = reports
+      .filter(
+        (report) =>
+          report.status === "complete" || report.status === "incomplete",
+      )
+      .slice(0, 20);
+    if (previous && !history.some((report) => report.id === previous.id)) {
+      history.splice(19);
+      history.push(previous);
+    }
+    return reportEnvelopeSchema.parse({
+      versions: reportVersions,
+      legacyResult: legacy.success ? legacy.data : null,
+      result: previous,
+      latestRun,
+      history,
+      legacyAvailable: legacy.success,
+      aiAvailable: this.ai.configuration().available,
+    });
+  }
+  async getRun(ownerId: string, resumeId: string, runId: string) {
+    await this.resumes.get(ownerId, resumeId);
+    const row = await this.database.analysisRun.findFirst({
+      where: { id: runId, resumeId },
+    });
+    if (!row) throw new NotFoundException("Report not found.");
+    return reportSchema.parse(row.result);
+  }
+  async consent(ownerId: string, resumeId: string, revision: number) {
+    const { draft, layout } = await this.resumes.getRenderSnapshot(
+      ownerId,
+      resumeId,
+      revision,
+    );
+    const selection = {
+      expectedRevision: revision,
+      excerpts: reportExcerpts(reportContentForDraft(draft, layout)),
+      ...this.ai.configuration(),
+    };
+    return analysisConsentSchema.parse({
+      ...selection,
+      fingerprint: hash(JSON.stringify(selection)),
+    });
+  }
   async run(
     ownerId: string,
     resumeId: string,
     expectedRevision: number,
     format: "pdf" | "docx",
+    includeAi = false,
+    consentFingerprint?: string,
   ) {
-    const { draft, layout, revision } = await this.resumes.getRenderSnapshot(
-      ownerId,
-      resumeId,
-      expectedRevision,
-    );
-    const result: AnalysisResult = {
-      id: randomUUID(),
-      draftRevision: revision,
-      fingerprint: createHash("sha256")
-        .update(JSON.stringify(draft))
-        .digest("hex"),
-      format,
-      rubricVersion: 1,
-      createdAt: new Date().toISOString(),
-      status: "complete",
-      score: null,
-      checks: [],
-    };
-    const add = (
-      id: string,
-      category: string,
-      label: string,
-      points: number,
-      passed: boolean | null,
-      fix: string,
-      field?: string,
-    ) => {
-      result.checks.push({
-        id,
-        category,
-        label,
-        points,
-        earned: passed ? points : 0,
-        status: passed === null ? "skipped" : passed ? "passed" : "failed",
-        severity: points >= 10 ? "error" : "warning",
-        fix,
-        ...(field ? { field } : {}),
-      });
-    };
-    const content = draft.content;
-    add(
-      "name",
-      "Structure",
-      "Name is present",
-      10,
-      Boolean(
-        content.contact.firstName.trim() || content.contact.lastName.trim(),
-      ),
-      "Add your name in Personal details.",
-      "personal",
-    );
-    add(
-      "contact",
-      "Structure",
-      "A contact method is present",
-      10,
-      Boolean(content.contact.email.trim() || content.contact.phone.trim()),
-      "Add an email address or telephone number.",
-      "personal",
-    );
-    add(
-      "content",
-      "Structure",
-      "Relevant content is included",
-      5,
-      Boolean(
-        content.summary.trim() ||
-        content.experience.length ||
-        content.education.length ||
-        content.projects.length ||
-        content.skills.length,
-      ),
-      "Include experience, education, skills, projects, or a summary.",
-      "content",
-    );
-    const typedLinks = (["linkedin", "github"] as const).filter((key) =>
-      content.contact[key].trim(),
-    );
-    add(
-      "link-fields",
-      "Consistency",
-      "Social links match their field",
-      5,
-      typedLinks.length
-        ? typedLinks.every((key) => {
-            const href = contactHref(key, content.contact[key]);
-            if (!href) return false;
-            const host = new URL(href).hostname.toLowerCase();
-            return host === key + ".com" || host.endsWith("." + key + ".com");
-          })
-        : null,
-      "Move each social URL to its matching field. Put your portfolio in Website.",
-      "personal",
-    );
-    const dated = [
-      ...content.experience,
-      ...content.education,
-      ...content.projects,
-      ...content.certifications,
-    ];
-    add(
-      "date-order",
-      "Consistency",
-      "Date ranges run forward",
-      5,
-      dated.some((entry) => entry.startDate && entry.endDate)
-        ? dated.every(
-            (entry) =>
-              !entry.startDate ||
-              !entry.endDate ||
-              entry.startDate.slice(
-                0,
-                Math.min(entry.startDate.length, entry.endDate.length),
-              ) <=
-                entry.endDate.slice(
-                  0,
-                  Math.min(entry.startDate.length, entry.endDate.length),
-                ),
-          )
-        : null,
-      "Correct any end date earlier than its start date.",
-      "content",
-    );
-    try {
-      const html = renderResumeLayout(draft, layout);
-      const inspection = await this.documents.inspectResume(
-        html,
-        paginateResume,
+    if (this.ownersRunning.has(ownerId))
+      throw new ServiceUnavailableException(
+        "A Resume Check is already running. Wait for it to finish.",
       );
-      const bytes =
-        format === "pdf"
-          ? await this.documents.printPdf(html, paginateResume)
-          : await renderResumeWord(draft, layout);
-      const extracted = await this.extraction.extract({
+    const active = { id: "", controller: new AbortController() };
+    this.ownersRunning.set(ownerId, active);
+    try {
+      const snapshot = await this.resumes.getRenderSnapshot(
+        ownerId,
+        resumeId,
+        expectedRevision,
+      );
+      if (includeAi) {
+        const selection = {
+          expectedRevision,
+          excerpts: reportExcerpts(
+            reportContentForDraft(snapshot.draft, snapshot.layout),
+          ),
+          ...this.ai.configuration(),
+        };
+        if (consentFingerprint !== hash(JSON.stringify(selection)))
+          throw new BadRequestException(
+            "Review the current excerpts and provider before sending language analysis.",
+          );
+      }
+      const report: ResumeReport = {
+        id: randomUUID(),
+        draftRevision: snapshot.revision,
+        fingerprint: hash(
+          JSON.stringify({ draft: snapshot.draft, layout: snapshot.layout }),
+        ),
         format,
+        rubricVersion: 2,
+        engineVersion: reportVersions.engineVersion,
+        parserVersion: reportVersions.parserVersion,
+        rendererVersion: reportVersions.rendererVersion,
+        artifactFingerprint: null,
+        createdAt: new Date().toISOString(),
+        completedAt: null,
+        status: "running",
+        stage: "preparing",
+        message: "",
+        checks: [],
+        ...scoreReport([]),
+        skills: [],
+        ai: {
+          requested: includeAi,
+          model: includeAi ? this.ai.configuration().model : null,
+          status: includeAi ? "pending" : "not-requested",
+          message: "",
+        },
+      };
+      active.id = report.id;
+      await this.database.analysisRun.create({
+        data: {
+          id: report.id,
+          resumeId,
+          draftRevision: expectedRevision,
+          fingerprint: report.fingerprint,
+          format,
+          rubricVersion: 2,
+          result: JSON.parse(JSON.stringify(report)),
+        },
+      });
+      const timeout = setTimeout(() => {
+        active.controller.abort();
+        if (this.ownersRunning.get(ownerId) === active)
+          this.ownersRunning.delete(ownerId);
+        void this.persist({
+          ...report,
+          status: "failed",
+          score: null,
+          completedAt: new Date().toISOString(),
+          message:
+            "This check timed out. Run it again; the previous complete report is preserved.",
+        }).catch(() => undefined);
+      }, 8 * 60_000);
+      void this.execute(report, snapshot, active.controller.signal).finally(
+        () => {
+          clearTimeout(timeout);
+          if (this.ownersRunning.get(ownerId) === active)
+            this.ownersRunning.delete(ownerId);
+        },
+      );
+      return reportSchema.parse(report);
+    } catch (error) {
+      this.ownersRunning.delete(ownerId);
+      throw error;
+    }
+  }
+  private async execute(
+    report: ResumeReport,
+    snapshot: Awaited<ReturnType<ResumesService["getRenderSnapshot"]>>,
+    signal: AbortSignal,
+  ) {
+    const stage = async (next: ReportStage) => {
+      signal.throwIfAborted();
+      report.stage = next;
+      if (!(await this.persist(report)).count)
+        throw new Error("Analysis is no longer running");
+      signal.throwIfAborted();
+    };
+    try {
+      signal.throwIfAborted();
+      const html =
+        report.format === "pdf"
+          ? renderResumeLayout(snapshot.draft, snapshot.layout)
+          : "";
+      const inspection =
+        report.format === "pdf"
+          ? await this.documents.inspectResume(html, paginateResume)
+          : wordReportInputs(snapshot.draft, snapshot.layout);
+      signal.throwIfAborted();
+      const bytes =
+        report.format === "pdf"
+          ? await this.documents.printPdf(html, paginateResume)
+          : await renderResumeWord(snapshot.draft, snapshot.layout);
+      report.artifactFingerprint = hash(bytes);
+      await stage("parsing");
+      const extracted = await this.extraction.extract({
+        format: report.format,
         base64: bytes.toString("base64"),
       });
-      const actual = normalized(extracted.text);
-      const words = inspection.text
-        .split(/\s+/)
-        .map(normalized)
-        .filter((word) => word.length >= 3);
-      const coverage = words.length
-        ? words.filter((word) => actual.includes(word)).length / words.length
-        : 0;
-      const identity = [
-        [content.contact.firstName.trim(), content.contact.lastName.trim()]
-          .filter(Boolean)
-          .join(" "),
-        content.contact.email,
-        content.contact.phone,
-      ].filter(Boolean);
-      const identityPresent = identity.every((value) =>
-        actual.includes(normalized(value)),
+      if (!extracted.text.trim()) throw new Error("No extractable text");
+      report.checks = exportDiagnostics(
+        snapshot.draft.content,
+        inspection,
+        extracted,
+        report.format,
       );
-      add(
-        "text-extraction",
-        "Extraction",
-        "Expected text survives export",
-        25,
-        Boolean(actual) && identityPresent && coverage >= 0.98,
-        "Review missing or garbled text in the export. Try a simpler template or a bundled font.",
+      await stage("content");
+      const reportContent = reportContentForDraft(
+        snapshot.draft,
+        snapshot.layout,
       );
-      const headings = [
-        ...new Set(inspection.headings.map(normalized).filter(Boolean)),
-      ];
-      const actualLines = extracted.text.split(/\r?\n/).map(normalized);
-      let nextLine = 0;
-      const positions = headings.map((heading) => {
-        const position = actualLines.findIndex(
-          (line, index) => index >= nextLine && line === heading,
-        );
-        if (position >= 0) nextLine = position + 1;
-        return position;
-      });
-      add(
-        "reading-order",
-        "Extraction",
-        "Section reading order is preserved",
-        10,
-        headings.length > 1
-          ? positions.every(
-              (position, index) =>
-                position >= 0 &&
-                (index === 0 || position > positions[index - 1]),
-            )
-          : null,
-        "Review the export’s section order. Try a single-column template for linear reading.",
-      );
-      add(
-        "link-labels",
-        "Extraction",
-        "Contact link labels survive export",
-        5,
-        inspection.links.length
-          ? inspection.links.every(
-              (link) =>
-                actual.includes(normalized(link.label)) &&
-                extracted.links.some(
-                  (exported) =>
-                    exported.url.replace(/\/$/, "") ===
-                    link.url.replace(/\/$/, ""),
-                ),
-            )
-          : null,
-        "Check both the displayed labels and hyperlink destinations in the export.",
-        "personal",
-      );
-      add(
-        "overflow",
-        "Legibility",
-        "Text fits within page bounds",
-        8,
-        format === "pdf" ? !inspection.overflow : null,
-        "Reduce text size or spacing, increase available width, or add a section page break.",
-        "design",
-      );
-      add(
-        "text-size",
-        "Legibility",
-        "Text is at least 8 points",
-        8,
-        format === "pdf" ? !inspection.smallText : null,
-        "Increase body and section font sizes to at least 8 points.",
-        "design",
-      );
-      add(
-        "heading-placement",
-        "Legibility",
-        "Headings stay with their content",
-        4,
-        format === "pdf" ? !inspection.detachedHeadings : null,
-        "Move a section to the next page or reduce its spacing to keep its heading with the first entry.",
-        "design",
-      );
-      add(
-        "headings",
-        "Consistency",
-        "Section headings are readable",
-        5,
-        headings.length
-          ? headings.every((heading) => actual.includes(heading))
-          : null,
-        "Use descriptive section names and confirm they appear in the export.",
-        "content",
-      );
-      if (format === "docx")
-        result.checks.push({
-          id: "word-pagination",
-          category: "Export",
-          label: "Word layout needs visual review",
-          status: "advisory",
-          points: 0,
-          earned: 0,
-          severity: "info",
-          fix: "Open the editable Word file to check pagination with your installed fonts. Multi-column designs use a single-column Word export.",
-        });
-      if (draft.photo || layout.rail !== "none")
-        result.checks.push({
-          id: "visual-layout",
-          category: "Export",
-          label: "Photo or column layout is included",
-          status: "advisory",
-          points: 0,
-          earned: 0,
-          severity: "info",
-          fix: "Review contact visibility and reading order in the downloaded file.",
-        });
-      if (!actual) result.status = "incomplete";
+      report.checks.push(...structureDiagnostics(reportContent));
+      const excerpts = reportExcerpts(reportContent);
+      if (report.ai.requested && excerpts.length) {
+        try {
+          const findings = await this.ai.analyze(
+            excerpts,
+            async (message) => {
+              report.message = message;
+              await this.persist(report);
+            },
+            signal,
+          );
+          report.checks.push(...findings);
+          const assessed = findings.filter(
+            (check) => check.rating !== null,
+          ).length;
+          report.ai.status =
+            assessed === findings.length
+              ? "complete"
+              : assessed
+                ? "partial"
+                : "unavailable";
+          report.ai.message = `Language analysis assessed ${assessed} of ${findings.length} criterion/excerpt pairs across ${excerpts.length} selected excerpts. Unavailable or uncertain checks are excluded. Other text was not sent.`;
+        } catch {
+          signal.throwIfAborted();
+          report.ai.status = "unavailable";
+          report.ai.message =
+            "Language analysis could not finish. The provider may be busy, rate-limited, or unavailable. These checks are excluded; retry later.";
+          report.checks.push(...unavailableSemanticChecks(report.ai.message));
+        }
+      } else {
+        report.ai.status = report.ai.requested
+          ? "unavailable"
+          : "not-requested";
+        report.ai.message = report.ai.requested
+          ? "No eligible excerpts were available."
+          : "Language analysis was not requested. Only deterministic checks contribute to this report.";
+        report.checks.push(...unavailableSemanticChecks(report.ai.message));
+      }
+      await stage("skills");
+      report.skills = [
+        ...new Set(
+          snapshot.draft.content.skills
+            .flatMap((group) => group.skills.map((skill) => skill.name.trim()))
+            .filter(Boolean),
+        ),
+      ].slice(0, 400);
+      await stage("recommendations");
+      Object.assign(report, scoreReport(report.checks));
+      report.status = "complete";
+      report.completedAt = new Date().toISOString();
+      report.message =
+        "Completed for this saved revision and export. Category weights are provisional; job-specific fit is assessed separately.";
+      await this.persist(report);
     } catch {
-      result.status = "incomplete";
-      result.checks.push({
-        id: "artifact-unavailable",
-        category: "Export",
-        label: "Export inspection could not complete",
-        status: "failed",
-        points: 0,
-        earned: 0,
-        severity: "error",
-        fix: "Retry when the renderer is available. Check the export manually if the document exceeds import inspection limits.",
-      });
+      report.status = report.artifactFingerprint ? "incomplete" : "failed";
+      report.score = null;
+      report.completedAt = new Date().toISOString();
+      report.message =
+        "Export inspection could not finish. Retry when rendering and parsing are available. Files over 1 MB or 30 PDF pages need manual review. The previous complete report is preserved.";
+      await this.persist(report).catch(() => undefined);
     }
-    const applicable = result.checks.filter((check) =>
-      ["passed", "failed"].includes(check.status),
-    );
-    const total = applicable.reduce((sum, check) => sum + check.points, 0);
-    result.score =
-      result.status === "complete" && total
-        ? Math.round(
-            (applicable.reduce((sum, check) => sum + check.earned, 0) / total) *
-              100,
-          )
-        : null;
-    await this.database.analysisRun.create({
-      data: {
-        id: result.id,
-        resumeId,
-        draftRevision: revision,
-        fingerprint: result.fingerprint,
-        format,
-        rubricVersion: 1,
-        result: JSON.parse(JSON.stringify(result)),
-      },
-    });
-    return analysisResultSchema.parse(result);
   }
 }

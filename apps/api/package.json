@@ -7,6 +7,7 @@
     "build": "prisma generate && nest build",
     "start": "node dist/main.js",
     "lint": "eslint .",
+    "test": "yarn build && node --test test/*.test.mjs",
     "typecheck": "prisma generate && tsc --noEmit",
     "db:migrate": "prisma migrate dev"
   },
