@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
+    "./resume-report": "./resume-report.cjs",
     "./resume-analysis": "./resume-analysis.cjs",
     "./resume-import": "./resume-import.cjs",
     "./resume-content-schema": "./resume-content-schema.cjs",

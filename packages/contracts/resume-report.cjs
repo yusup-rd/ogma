@@ -1,0 +1,174 @@
+const { z } = require("zod");
+const { analysisResultSchema } = require("./resume-analysis.cjs");
+
+const rubricVersion = 2;
+const engineVersion = "ogma-report-2.0";
+const categories = [
+  { id: "export", label: "Export parsing", weight: 0.4 },
+  { id: "structure", label: "Sections and contact", weight: 0.2 },
+  { id: "evidence", label: "Content evidence", weight: 0.25 },
+  { id: "writing", label: "Writing and consistency", weight: 0.15 },
+];
+const criteria = [
+  ["text-coverage", "export", "Text preservation", 0.3],
+  ["field-coverage", "export", "Contact text preservation", 0.15],
+  ["reading-order", "export", "Section heading order", 0.1],
+  ["entry-reading-order", "export", "Entry and column reading order", 0.1],
+  ["links", "export", "Labels and link destinations", 0.15],
+  ["page-fit", "export", "Page bounds and heading placement", 0.1],
+  ["text-size", "export", "Readable text size", 0.1],
+  ["identity", "structure", "Name and contact method", 0.4],
+  ["sections", "structure", "Relevant sections", 0.3],
+  ["entry-context", "structure", "Entry context", 0.3],
+  ["supporting-detail", "evidence", "Actions and supporting detail", 0.6],
+  ["ownership", "evidence", "Scope and contribution", 0.4],
+  ["clarity", "writing", "Clarity and grammar", 0.4],
+  ["repetition", "writing", "Distinct contributions", 0.3],
+  ["dates", "writing", "Date chronology", 0.2],
+  ["social-links", "writing", "Social link consistency", 0.1],
+].map(([id, category, label, weight]) => ({ id, category, label, weight }));
+const ratingAnchors = [
+  "Material failure",
+  "Severe gap",
+  "Substantial gaps",
+  "Meets the basic expectation",
+  "Strong with a limited gap",
+  "Complete and supported",
+];
+const anchorSchema = z.object({
+  section: z.string().max(80),
+  entryId: z.string().max(100).optional(),
+  field: z.string().max(100),
+  excerpt: z.string().max(600),
+  page: z.int().positive().optional(),
+});
+const excerptSchema = anchorSchema.extend({ id: z.string().max(100) });
+const diagnosticSchema = z.object({
+  id: z.string().max(100),
+  category: z.enum(["export", "structure", "evidence", "writing"]),
+  label: z.string().max(160),
+  state: z.enum(["good", "needs-attention", "advisory", "not-assessed"]),
+  rating: z.int().min(0).max(5).nullable(),
+  weight: z.number().min(0).max(1),
+  severity: z.enum(["error", "warning", "info"]),
+  confidence: z.number().min(0).max(1),
+  reason: z.string().max(1200),
+  action: z.string().max(1000),
+  evidence: z.array(anchorSchema).max(30),
+  source: z.enum(["measured", "ai", "advisory"]),
+});
+const stages = ["preparing", "parsing", "content", "skills", "recommendations"];
+const stageLabels = {
+  preparing: "Preparing the selected export",
+  parsing: "Parsing your resume",
+  content: "Analyzing experience and content",
+  skills: "Extracting included skills",
+  recommendations: "Preparing recommendations",
+};
+const reportSchema = z.object({
+  id: z.uuid(),
+  draftRevision: z.int().positive(),
+  fingerprint: z.string(),
+  format: z.enum(["pdf", "docx"]),
+  rubricVersion: z.literal(2),
+  engineVersion: z.string(),
+  parserVersion: z.string(),
+  rendererVersion: z.string(),
+  artifactFingerprint: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  completedAt: z.iso.datetime().nullable(),
+  status: z.enum(["running", "complete", "incomplete", "failed"]),
+  stage: z.enum(stages),
+  message: z.string().max(500),
+  score: z.int().min(0).max(100).nullable(),
+  checks: z.array(diagnosticSchema).max(100),
+  categories: z.array(
+    z.object({
+      id: z.enum(["export", "structure", "evidence", "writing"]),
+      label: z.string(),
+      weight: z.number(),
+      score: z.int().min(0).max(100).nullable(),
+      assessed: z.int().nonnegative(),
+      total: z.int().nonnegative(),
+    }),
+  ),
+  ai: z.object({
+    requested: z.boolean(),
+    model: z.string().nullable(),
+    status: z.enum([
+      "not-requested",
+      "pending",
+      "complete",
+      "partial",
+      "unavailable",
+    ]),
+    message: z.string().max(500),
+  }),
+  skills: z.array(z.string().max(300)).max(400),
+});
+const reportEnvelopeSchema = z.object({
+  versions: z.object({
+    engineVersion: z.string(),
+    parserVersion: z.string(),
+    rendererVersion: z.string(),
+  }),
+  legacyResult: analysisResultSchema.nullable(),
+  result: reportSchema.nullable(),
+  latestRun: reportSchema.nullable(),
+  history: z.array(reportSchema).max(20),
+  legacyAvailable: z.boolean(),
+  aiAvailable: z.boolean(),
+});
+const analysisConsentSchema = z.object({
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedRevision: z.int().positive(),
+  excerpts: z.array(excerptSchema).max(20),
+  provider: z.string(),
+  model: z.string().nullable(),
+  available: z.boolean(),
+});
+// Only assessed, sufficiently confident findings contribute. Missing checks never earn zero.
+function scoreReport(checks) {
+  let numerator = 0;
+  let denominator = 0;
+  const breakdown = categories.map((category) => {
+    const members = checks.filter((check) => check.category === category.id);
+    const assessed = members.filter(
+      (check) =>
+        check.rating !== null &&
+        check.confidence >= 0.75 &&
+        ["good", "needs-attention"].includes(check.state),
+    );
+    const weight = assessed.reduce((sum, check) => sum + check.weight, 0);
+    const earned = assessed.reduce(
+      (sum, check) => sum + (check.weight * check.rating) / 5,
+      0,
+    );
+    numerator += category.weight * earned;
+    denominator += category.weight * weight;
+    return {
+      ...category,
+      score: weight ? Math.round((100 * earned) / weight) : null,
+      assessed: assessed.length,
+      total: members.length,
+    };
+  });
+  return {
+    score: denominator ? Math.round((100 * numerator) / denominator) : null,
+    categories: breakdown,
+  };
+}
+module.exports = {
+  rubricVersion,
+  engineVersion,
+  criteria,
+  categories,
+  ratingAnchors,
+  stages,
+  stageLabels,
+  diagnosticSchema,
+  reportSchema,
+  reportEnvelopeSchema,
+  analysisConsentSchema,
+  scoreReport,
+};
