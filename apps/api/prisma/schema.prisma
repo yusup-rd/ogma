@@ -1,6 +1,6 @@
 generator client {
   provider     = "prisma-client"
-  output       = "../src/generated/ogma"
+  output       = "../src/generated/ogma-runtime"
   moduleFormat = "cjs"
 }
 
