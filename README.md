@@ -48,4 +48,14 @@ Ogma requests `openid email` for Google and checks the signed token's `sub` agai
 
 ## Optional AI configuration
 
-The planned rewrite and cover letter features will use `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` from `apps/api/.env.local`. Set these to the credentials, API base URL, and model ID for your OpenAI-compatible provider when those features are implemented. Resume Check works independently of AI.
+Resume Check supports optional, server-side language analysis. For Groq, keep your key in `apps/api/.env.local` and configure:
+
+```dotenv
+AI_API_KEY=<your-groq-key>
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=openai/gpt-oss-120b
+```
+
+Restart the API after changing these values. Select **Include optional language analysis**, review the exact excerpts, and confirm before anything is sent. Each run considers up to 20 excerpts of 600 characters, excluding contact fields and photos. Groq requests are batched and paced using its token-limit headers; free-tier runs may take several minutes. Provider failures and unsupported or low-confidence judgments remain visibly unassessed and do not lower the deterministic score. No CV text is changed by analysis. Reviewed rewrite/apply and cover-letter flows remain planned work.
+
+Detailed reports include category scores, evidence, suggested next steps, saved history, and actual persisted stages that remain observable after navigation. Scores use rubric 2 with provisional weights and are Ogma estimates, not employer ATS scores. PDF parsing checks use the generated artifact; Word geometry remains unassessed. Earlier rubric 1 reports remain available for reference. Run `corepack yarn workspace @ogma/api test` for synthetic scoring, evidence-validation, batching, history, and lifecycle regressions.
