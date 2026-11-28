@@ -41,11 +41,10 @@ const ResumeCheck = ({
   onLocate,
 }: ResumeCheckProps) => {
   const client = useQueryClient();
-  const [format, setFormat] = useState<"pdf" | "docx">("pdf");
-  const [includeAi, setIncludeAi] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [consent, setConsent] = useState<{
     value: AnalysisConsent;
     key: string;
@@ -54,7 +53,7 @@ const ResumeCheck = ({
   const [checkedKeys, setCheckedKeys] = useState(
     () => new Map<string, string>(),
   );
-  const options = resumeReportQuery(resumeId, format);
+  const options = resumeReportQuery(resumeId, "pdf");
   const query = useQuery(options);
   const active = query.data?.latestRun;
   const running = active?.status === "running";
@@ -77,7 +76,7 @@ const ResumeCheck = ({
 
   const start = async (revision: number, key: string, ai: boolean) => {
     const report = await requestResume(
-      `/${resumeId}/analysis/${format}`,
+      `/${resumeId}/analysis/pdf`,
       reportSchema,
       {
         method: "POST",
@@ -109,25 +108,35 @@ const ResumeCheck = ({
     setConsent(null);
     void client.invalidateQueries({ queryKey: options.queryKey });
   };
-  const perform = async (confirm = false) => {
+  const perform = async (mode: "full" | "without-ai" | "confirm" = "full") => {
     if (startingRef.current || running) return;
     startingRef.current = true;
     setStarting(true);
     setError("");
+    setNotice("");
     try {
-      if (confirm && consent) {
-        if (dirty || consent.key !== documentKey) return;
+      if (mode === "confirm") {
+        if (!consent || dirty || consent.key !== documentKey) return;
         await start(consent.value.expectedRevision, consent.key, true);
       } else {
         const revision = await beforeRun();
         if (revision === null) return;
-        if (includeAi) {
+        if (mode === "full") {
           const value = await requestResume(
             `/${resumeId}/analysis-consent`,
             analysisConsentSchema,
             { method: "POST", body: { expectedRevision: revision } },
           );
-          setConsent({ value, key: documentKey });
+          if (value.available && value.excerpts.length) {
+            setConsent({ value, key: documentKey });
+          } else {
+            await start(revision, documentKey, false);
+            setNotice(
+              value.available
+                ? "No writing is included yet. This report checks your PDF’s text, layout, and structure."
+                : "AI review is unavailable right now. This report checks your PDF’s text, layout, and structure.",
+            );
+          }
         } else await start(revision, documentKey, false);
       }
     } catch (cause) {
@@ -149,62 +158,50 @@ const ResumeCheck = ({
         <h2 className="text-2xl font-semibold tracking-tight">Resume Check</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-muted">
           Understand what survives your export, where your experience needs more
-          detail, and what to improve next. Check the format you plan to send.
+          detail, and what to improve next.
         </p>
       </div>
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-line p-4">
-        <label className="flex min-w-40 flex-1 flex-col gap-2 text-xs font-semibold">
-          Export format
-          <DropdownSelect
-            ariaLabel="Export format"
+      <div className="flex flex-col gap-3 rounded-xl border border-line p-4">
+        <p className="text-sm text-muted">
+          PDF checks and AI writing feedback in one report. Your CV stays
+          unchanged.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-resume-check-start
             disabled={Boolean(busy || consent)}
-            value={format}
-            onValueChange={(value) => {
-              setError("");
-              setSelectedHistory("");
-              setFormat(value === "docx" ? "docx" : "pdf");
-            }}
-            triggerClassName="min-h-11"
-            options={[
-              { value: "pdf", label: "PDF" },
-              { value: "docx", label: "Word DOCX" },
-            ]}
-          />
-        </label>
-        <button
-          type="button"
-          data-resume-check-start
-          disabled={Boolean(busy || consent)}
-          onClick={() => void perform()}
-          className="min-h-11 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover active:bg-accent-hover disabled:opacity-50"
-        >
-          {starting
-            ? "Preparing check…"
-            : running
-              ? "Check in progress"
-              : includeAi
-                ? "Review excerpts and run"
+            onClick={() => void perform()}
+            className="min-h-11 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover active:bg-accent-hover disabled:opacity-50"
+          >
+            {starting
+              ? "Preparing check…"
+              : running
+                ? "Check in progress"
                 : "Run Resume Check"}
-        </button>
-        <label className="flex min-h-11 w-full items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={includeAi}
-            disabled={Boolean(busy || consent) || !query.data?.aiAvailable}
-            onChange={(event) => setIncludeAi(event.target.checked)}
-            className="size-4"
-          />
-          Include optional language analysis{" "}
-          {query.data && !query.data.aiAvailable && (
-            <span className="text-xs text-muted">· provider unavailable</span>
-          )}
-        </label>
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(busy || consent)}
+            onClick={() => void perform("without-ai")}
+            className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted hover:bg-canvas active:bg-accent-soft disabled:opacity-50"
+          >
+            Check without AI
+          </button>
+        </div>
         <p className="text-xs text-muted">
-          Language analysis sends only the excerpts you review. Parsing and
-          structure checks work without it. No CV edits are applied by this
-          check.
+          Based on your PDF export. You’ll confirm before any CV text is sent
+          for AI review.
         </p>
       </div>
+      {notice && (
+        <p
+          role="status"
+          className="rounded-lg bg-canvas p-3 text-sm text-muted"
+        >
+          {notice}
+        </p>
+      )}
       {(error || query.isError) && (
         <InlineAlert>
           <div className="flex flex-wrap items-center gap-3">
@@ -324,7 +321,7 @@ const ResumeCheck = ({
         changed={dirty || Boolean(consent && consent.key !== documentKey)}
         busy={starting}
         onClose={() => setConsent(null)}
-        onConfirm={() => void perform(true)}
+        onConfirm={() => void perform("confirm")}
       />
     </div>
   );

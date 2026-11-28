@@ -40,36 +40,46 @@ export const ResumeAnalysisConsent = ({
         }}
       >
         <Dialog.Title className="text-xl font-semibold">
-          Review text before language analysis
+          Run Resume Check with AI?
         </Dialog.Title>
         <Dialog.Description className="text-sm leading-relaxed text-muted">
-          Send only the excerpts below to {consent?.provider} using{" "}
-          {consent?.model}. Contact fields and photos are excluded. Suggestions
-          remain in the report; your CV will not change. Up to 20 excerpts of
-          600 characters are assessed per run.
+          We’ll check your PDF and ask {consent?.provider} to review selected
+          text from this CV. Contact fields and photos are excluded. Your CV
+          won’t be changed.
         </Dialog.Description>
-        <div className="flex max-h-80 flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-canvas p-3">
-          {consent?.excerpts.map((excerpt) => (
-            <div
-              key={excerpt.id}
-              className="flex flex-col gap-1 rounded-lg bg-paper p-3"
-            >
-              <p className="text-xs font-semibold text-muted">
-                {excerpt.section} · {excerpt.field}
+        <details className="rounded-xl border border-line bg-canvas p-3">
+          <summary className="min-h-10 content-center rounded-md text-sm font-semibold active:bg-accent-soft">
+            View text being sent
+          </summary>
+          <p className="py-2 text-xs text-muted">
+            Only the text below is sent. AI reviews up to 20 short parts of your
+            CV.
+          </p>
+          <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
+            {consent?.excerpts.map((excerpt) => (
+              <div
+                key={excerpt.id}
+                className="flex flex-col gap-1 rounded-lg bg-paper p-3"
+              >
+                <p className="text-xs font-semibold text-muted">
+                  {excerpt.section} · {excerpt.field}
+                </p>
+                <p className="text-sm wrap-anywhere whitespace-pre-wrap">
+                  {excerpt.excerpt}
+                </p>
+              </div>
+            ))}
+            {!consent?.excerpts.length && (
+              <p className="text-sm">
+                No eligible text is included in this CV.
               </p>
-              <p className="text-sm wrap-anywhere whitespace-pre-wrap">
-                {excerpt.excerpt}
-              </p>
-            </div>
-          ))}
-          {!consent?.excerpts.length && (
-            <p className="text-sm">No eligible text is included in this CV.</p>
-          )}
-        </div>
+            )}
+          </div>
+        </details>
         {changed && (
           <p role="status" className="text-sm text-accent">
             The draft changed. Close this dialog and review a fresh selection
-            before sending.
+            before running the check.
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
@@ -89,7 +99,7 @@ export const ResumeAnalysisConsent = ({
             onClick={onConfirm}
             className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover active:bg-accent-hover disabled:opacity-50"
           >
-            Send excerpts and run check
+            Run Resume Check
           </button>
         </div>
       </DialogFrame>
