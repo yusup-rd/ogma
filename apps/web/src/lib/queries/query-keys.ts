@@ -7,6 +7,8 @@ export const queryKeys = {
   thumbnail: (id: string, revision: number) =>
     ["resumes", "thumbnail", id, revision] as const,
   checkpoints: (id: string) => ["resumes", "checkpoints", id] as const,
+  resumeReport: (id: string, format: "pdf" | "docx") =>
+    ["resumes", "analysis", id, format] as const,
   library: ["library"] as const,
   libraryList: (archived: boolean) => ["library", "list", archived] as const,
   libraryStatus: ["library", "status"] as const,

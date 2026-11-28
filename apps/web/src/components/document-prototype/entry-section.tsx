@@ -62,7 +62,11 @@ const EntrySection = <Entry extends { id: string; description?: RichText }>({
               ? descriptionBullets(entry.description, entry.id)
               : [];
             return (
-              <div key={entry.id} className="rounded-lg border border-line">
+              <div
+                key={entry.id}
+                data-editor-entry={entry.id}
+                className="rounded-lg border border-line"
+              >
                 <div className="flex items-center gap-2 pl-3">
                   <VisibilityCheckbox
                     label={`Include ${title}`}

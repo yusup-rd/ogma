@@ -124,6 +124,7 @@ const SectionCard = <Value,>({
   return (
     <section
       ref={setNodeRef}
+      data-editor-section={section}
       aria-label={title}
       style={{ transform: CSS.Translate.toString(transform) }}
       className={`relative rounded-xl border border-line bg-paper ${isDragging ? "z-20 shadow-lg" : ""}`}
@@ -150,6 +151,7 @@ const SectionCard = <Value,>({
         />
         <button
           type="button"
+          data-section-disclosure={section}
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen(!open)}

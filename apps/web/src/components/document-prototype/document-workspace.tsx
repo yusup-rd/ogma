@@ -28,10 +28,18 @@ import { ResumePreview } from "./resume-preview";
 const TemplateGallery = dynamic(() =>
   import("./template-gallery").then((module) => module.TemplateGallery),
 );
-const ResumeCheck = dynamic(() =>
-  import("@/components/resumes/resume-check").then(
-    (module) => module.ResumeCheck,
-  ),
+const ResumeCheck = dynamic(
+  () =>
+    import("@/components/resumes/resume-check").then(
+      (module) => module.ResumeCheck,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="text-sm text-muted">
+        Loading Resume Check…
+      </p>
+    ),
+  },
 );
 const TemplateDesignForm = dynamic(() =>
   import("./template-design-form").then((module) => module.TemplateDesignForm),
@@ -334,7 +342,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
 
       <div
         inert={leaving || autosave.lockBusy}
-        className="min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(21rem,34.3%)_minmax(0,1fr)]"
+        className={`min-h-0 flex-1 lg:grid ${screen === "Resume Check" ? "lg:grid-cols-1" : "lg:grid-cols-[minmax(21rem,34.3%)_minmax(0,1fr)]"}`}
       >
         <section
           aria-label="Resume controls"
@@ -469,25 +477,70 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   dirty={hasSectionDrafts || autosave.previewChanged}
                   beforeRun={requireSavedSections}
                   onConflict={autosave.reportConflict}
+                  onLocate={(anchor) => {
+                    setScreen(
+                      anchor.section === "design" ? "Design" : "Content",
+                    );
+                    setMobileView("Edit");
+                    requestAnimationFrame(() => {
+                      const section = Array.from(
+                        document.querySelectorAll<HTMLElement>(
+                          "[data-editor-section]",
+                        ),
+                      ).find(
+                        (element) =>
+                          element.dataset.editorSection === anchor.section,
+                      );
+                      const disclosure =
+                        section?.querySelector<HTMLButtonElement>(
+                          "[data-section-disclosure]",
+                        );
+                      if (disclosure?.getAttribute("aria-expanded") === "false")
+                        disclosure.click();
+                      disclosure?.focus();
+                      section?.scrollIntoView({ block: "center" });
+                      if (anchor.entryId)
+                        requestAnimationFrame(() => {
+                          const entry = Array.from(
+                            section?.querySelectorAll<HTMLElement>(
+                              "[data-editor-entry]",
+                            ) ?? [],
+                          ).find(
+                            (element) =>
+                              element.dataset.editorEntry === anchor.entryId,
+                          );
+                          const toggle =
+                            entry?.querySelector<HTMLButtonElement>(
+                              "button[aria-expanded]",
+                            );
+                          if (toggle?.getAttribute("aria-expanded") === "false")
+                            toggle.click();
+                          toggle?.focus();
+                          entry?.scrollIntoView({ block: "center" });
+                        });
+                    });
+                  }}
                 />
               )}
             </div>
           </div>
         </section>
 
-        <ResumePreview
-          html={model.preview?.html}
-          pages={model.preview?.pages}
-          paper={
-            model.preview?.paper ??
-            (model.style?.paperSize === "letter" ? "Letter" : "A4")
-          }
-          templateName={model.preview?.templateName ?? model.template?.name}
-          mobileVisible={mobileView === "Preview"}
-          hasUnsavedChanges={
-            hasSectionDrafts || (autosave.locked && autosave.previewChanged)
-          }
-        />
+        <div className={screen === "Resume Check" ? "lg:hidden" : "contents"}>
+          <ResumePreview
+            html={model.preview?.html}
+            pages={model.preview?.pages}
+            paper={
+              model.preview?.paper ??
+              (model.style?.paperSize === "letter" ? "Letter" : "A4")
+            }
+            templateName={model.preview?.templateName ?? model.template?.name}
+            mobileVisible={mobileView === "Preview"}
+            hasUnsavedChanges={
+              hasSectionDrafts || (autosave.locked && autosave.previewChanged)
+            }
+          />
+        </div>
       </div>
     </main>
   );
