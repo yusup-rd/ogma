@@ -1,13 +1,10 @@
 "use client";
 
-import { LuLoaderCircle } from "react-icons/lu";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   analysisConsentSchema,
   reportSchema,
-  stages,
-  stageLabels,
   type AnalysisConsent,
   type EvidenceAnchor,
   type ReportEnvelope,
@@ -19,6 +16,7 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ResumeReportView } from "./resume-report";
 import { ResumeAnalysisConsent } from "./resume-analysis-consent";
+import { ResumeCheckProgress } from "./resume-check-progress";
 
 interface ResumeCheckProps {
   resumeId: string;
@@ -225,43 +223,8 @@ const ResumeCheck = ({
           Loading saved reports…
         </p>
       )}
-      {running && (
-        <div
-          data-resume-check-progress
-          tabIndex={-1}
-          role="status"
-          aria-live="polite"
-          className="flex flex-col gap-3 rounded-xl border border-accent/25 bg-accent-soft p-4"
-        >
-          <p className="text-sm font-semibold text-accent">
-            {stageLabels[active.stage]}
-          </p>
-          <ol className="flex flex-wrap gap-2 text-xs text-muted">
-            {stages.map((stage, index) => (
-              <li
-                key={stage}
-                aria-current={active.stage === stage ? "step" : undefined}
-                className="inline-flex items-center gap-1.5 rounded-md bg-paper px-2 py-1 aria-current:font-semibold aria-current:text-accent"
-              >
-                {active.stage === stage ? (
-                  <LuLoaderCircle
-                    aria-hidden="true"
-                    className="size-3.5 animate-spin motion-reduce:animate-none"
-                  />
-                ) : index < stages.indexOf(active.stage) ? (
-                  "✓ "
-                ) : (
-                  ""
-                )}
-                {stageLabels[stage]}
-              </li>
-            ))}
-          </ol>
-          <p className="text-xs text-muted">
-            {active.message} You can leave this screen and return to check
-            progress. Your previous report stays below.
-          </p>
-        </div>
+      {active && (running || active.status === "complete") && (
+        <ResumeCheckProgress key={active.id} report={active} />
       )}
       {active && ["failed", "incomplete"].includes(active.status) && (
         <InlineAlert>{active.message}</InlineAlert>
