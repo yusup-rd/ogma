@@ -195,6 +195,23 @@ export const ResumeReportView = ({
           <p>
             Your CV was not changed. Run Resume Check again when you’re ready.
           </p>
+          {!!report.ai.batches?.length && (
+            <Disclosure title="AI review details">
+              <div className="flex flex-col gap-3">
+                {report.ai.batches.map((batch) => (
+                  <div key={batch.number} className="flex flex-col gap-1">
+                    <p className="font-medium">
+                      Batch {batch.number}: {batch.assessed} of {batch.total}{" "}
+                      writing checks completed
+                    </p>
+                    {batch.issues.map((issue) => (
+                      <p key={issue.code}>{aiIssueMessage(issue)}</p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </Disclosure>
+          )}
         </div>
       )}
       <p
