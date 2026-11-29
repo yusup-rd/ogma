@@ -95,7 +95,7 @@ export function reviewUnits(text: string) {
         end,
         bullet: bullet.test(line),
         contextOnly:
-          /^(?:tech(?:nology|nologies|\s*stack)?|stack|links?|tools|skills)\s*:(?:\s|$)/iu.test(
+          /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu.test(
             line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, ""),
           ),
       });
