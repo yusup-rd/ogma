@@ -37,7 +37,7 @@ export const ResumeSuggestion = ({
   const primaryAction = useRef<HTMLButtonElement>(null);
   const focusNewQuestion = useRef(false);
   const detailInput = useRef<HTMLTextAreaElement>(null);
-  const suggestionHeading = useRef<HTMLHeadingElement>(null);
+  const suggestionContainer = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<RewritePreview | null>(null);
   const [suggestion, setSuggestion] = useState<RewriteSuggestion | null>(null);
   const [open, setOpen] = useState(false);
@@ -96,7 +96,7 @@ export const ResumeSuggestion = ({
       );
       setSuggestion(next);
       setExpired(false);
-      focusNewQuestion.current = Boolean(next.question);
+      focusNewQuestion.current = !next.replacement && Boolean(next.question);
       setRegenerating(false);
       setOpen(false);
     } catch (cause) {
@@ -154,14 +154,12 @@ export const ResumeSuggestion = ({
     }
   };
   return (
-    <div className="flex flex-col gap-3">
-      <h4
-        ref={suggestionHeading}
-        tabIndex={-1}
-        className="text-sm font-semibold"
-      >
-        Suggested
-      </h4>
+    <div
+      ref={suggestionContainer}
+      tabIndex={-1}
+      aria-label="AI suggestion"
+      className="flex flex-col gap-3"
+    >
       {suggestion?.replacement ? (
         <>
           <p className="rounded-xl border border-line bg-canvas p-3 text-sm leading-relaxed whitespace-pre-wrap">
@@ -193,22 +191,6 @@ export const ResumeSuggestion = ({
         </>
       ) : (
         <>
-          {suggestion?.question && (
-            <label className="flex flex-col gap-2 text-sm">
-              <span className="font-semibold">{suggestion.question}</span>
-              <textarea
-                ref={detailInput}
-                value={detail}
-                maxLength={1000}
-                onChange={(event) => setDetail(event.currentTarget.value)}
-                className="min-h-24 rounded-lg border border-line bg-paper p-3"
-              />
-              <span className="text-xs text-muted">
-                Add only details you can confirm. They will be sent to AI with
-                this passage.
-              </span>
-            </label>
-          )}
           <button
             ref={primaryAction}
             type="button"
@@ -230,6 +212,49 @@ export const ResumeSuggestion = ({
           </button>
         </>
       )}
+      {suggestion?.question && (
+        <div className="flex flex-col gap-3 text-sm">
+          {suggestion.explanation && (
+            <p className="leading-relaxed">{suggestion.explanation}</p>
+          )}
+          <label className="flex flex-col gap-2">
+            {suggestion.replacement && (
+              <span className="text-xs text-muted">
+                Optional: add detail for another suggestion
+              </span>
+            )}
+            <span className="font-semibold">{suggestion.question}</span>
+            <textarea
+              ref={detailInput}
+              value={detail}
+              maxLength={1000}
+              onChange={(event) => setDetail(event.currentTarget.value)}
+              className="min-h-24 rounded-lg border border-line bg-paper p-3"
+            />
+            <span className="text-xs text-muted">
+              Use your own facts. Your answer is sent only when you generate
+              another suggestion.
+            </span>
+          </label>
+          {suggestion.example && (
+            <div className="rounded-lg bg-canvas p-3 text-sm leading-relaxed">
+              <p className="font-medium">Example detail, only if true</p>
+              <p>{suggestion.example}</p>
+              <button
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => {
+                  setDetail(suggestion.example ?? "");
+                  detailInput.current?.focus();
+                }}
+                className="mt-2 min-h-10 rounded-md px-2 text-sm font-semibold text-accent active:bg-accent-soft disabled:opacity-50"
+              >
+                Use and edit example
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {disabled && (
         <p className="text-xs text-muted">
           Save any edits and run Resume Check again before using suggestions.
@@ -250,7 +275,7 @@ export const ResumeSuggestion = ({
                 focusNewQuestion.current ? detailInput.current : null,
                 opener.current,
                 primaryAction.current,
-                suggestionHeading.current,
+                suggestionContainer.current,
               ];
               const target = candidates.find(
                 (node) =>

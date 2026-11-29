@@ -225,7 +225,7 @@ export const ResumeReportView = ({
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
         <nav
           aria-label="Report categories"
-          className="flex min-w-0 flex-col gap-2"
+          className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
         >
           {report.categories.map((category) => {
             const checks = priority.filter(
@@ -305,7 +305,7 @@ export const ResumeReportView = ({
             <article
               id={`report-detail-${report.id}`}
               tabIndex={-1}
-              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:sticky lg:top-20"
+              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5"
             >
               <div className="flex flex-col gap-3">
                 <span
@@ -323,6 +323,14 @@ export const ResumeReportView = ({
                     : detail.reason}
                 </p>
               </div>
+              {detail.reviewerNote && (
+                <div className="flex flex-col gap-2 rounded-xl bg-canvas p-3">
+                  <h4 className="text-sm font-semibold">AI reviewer</h4>
+                  <p className="text-sm leading-relaxed">
+                    {detail.reviewerNote}
+                  </p>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2 text-xs text-muted">
                 <span className="rounded-md bg-canvas px-2 py-1">
                   {detail.source === "ai"
