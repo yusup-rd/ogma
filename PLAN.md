@@ -91,3 +91,10 @@ This is part of the Resume Check release checks, before Milestone 5. The current
 ## Future milestone: multi-user access and AI allowances
 
 After the private builder release, add Clerk authentication for multiple users and configurable weekly allowances on AI Resume Check runs. Enforce the allowance on the server with concurrency-safe accounting and show the remaining runs and reset time clearly. Give the owner a server-assigned superuser exemption from the product quota. Provider rate limits still apply. Until this milestone, the private owner has no weekly usage allowance. Do not restrict resume coverage to a fixed number of text selections; review all supported writing in paced batches.
+
+### Resume Check reliability and revision visibility
+
+- Completed: persist safe AI failure categories and request counts; distinguish provider limits, access/configuration errors, network/timeouts, malformed/truncated responses, unverified feedback, and insufficient evidence. Show semantic red incomplete-review messaging and clearly scoped Non-AI score / Partial score labels. Old reports without a reason remain readable and explicitly unknown.
+- Completed: preserve valid findings when one judgment is rejected, continue after a localized model-output failure, and size batches by expected judgments/output instead of assuming three calls per CV. All approved writing remains included; provider POSTs are not automatically retried.
+- Completed: move AI workflow under `resumes/ai/`, centralize both prompts, remove provider-specific presentation naming, and show the acknowledged revision in the editor header and resume list.
+- Verification uses synthetic transport errors, invalid evidence, incomplete output, multiple batches and scripts, legacy metadata, and desktop/mobile UI. A live synthetic run completed twelve judgments over two requests with no issues. The precise cause of the earlier saved all-skipped report cannot be recovered because that engine discarded it; do not backfill a guessed reason.
