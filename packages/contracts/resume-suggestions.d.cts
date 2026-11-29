@@ -1,0 +1,17 @@
+import type { z } from "zod";
+export interface RewritePreview {
+  expectedRevision: number;
+  fingerprint: string;
+  before: string;
+  context: string;
+  label: string;
+}
+export interface RewriteSuggestion {
+  id: string | null;
+  before: string;
+  replacement: string | null;
+  question: string | null;
+  expectedRevision: number;
+}
+export const rewritePreviewSchema: z.ZodType<RewritePreview>;
+export const rewriteSuggestionSchema: z.ZodType<RewriteSuggestion>;

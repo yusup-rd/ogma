@@ -12,6 +12,7 @@ export interface EvidenceAnchor {
 }
 export interface AnalysisExcerpt extends EvidenceAnchor {
   id: string;
+  label?: string;
 }
 export interface ReportDiagnostic {
   id: string;
@@ -107,3 +108,7 @@ export function scoreReport(checks: ReportDiagnostic[]): {
   score: number | null;
   categories: CategoryScore[];
 };
+
+export function diagnosticState(
+  rating: number | null,
+): ReportDiagnostic["state"];

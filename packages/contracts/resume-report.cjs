@@ -2,7 +2,7 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-2.0";
+const engineVersion = "ogma-report-2.1";
 const categories = [
   { id: "export", label: "Export parsing", weight: 0.4 },
   { id: "structure", label: "Sections and contact", weight: 0.2 },
@@ -14,7 +14,7 @@ const criteria = [
   ["field-coverage", "export", "Contact text preservation", 0.15],
   ["reading-order", "export", "Section heading order", 0.1],
   ["entry-reading-order", "export", "Entry and column reading order", 0.1],
-  ["links", "export", "Labels and link destinations", 0.15],
+  ["links", "export", "Clickable links", 0.15],
   ["page-fit", "export", "Page bounds and heading placement", 0.1],
   ["text-size", "export", "Readable text size", 0.1],
   ["identity", "structure", "Name and contact method", 0.4],
@@ -42,7 +42,10 @@ const anchorSchema = z.object({
   excerpt: z.string().max(600),
   page: z.int().positive().optional(),
 });
-const excerptSchema = anchorSchema.extend({ id: z.string().max(100) });
+const excerptSchema = anchorSchema.extend({
+  id: z.string().max(100),
+  label: z.string().max(160).optional(),
+});
 const diagnosticSchema = z.object({
   id: z.string().max(100),
   category: z.enum(["export", "structure", "evidence", "writing"]),
@@ -81,7 +84,7 @@ const reportSchema = z.object({
   stage: z.enum(stages),
   message: z.string().max(500),
   score: z.int().min(0).max(100).nullable(),
-  checks: z.array(diagnosticSchema).max(100),
+  checks: z.array(diagnosticSchema),
   categories: z.array(
     z.object({
       id: z.enum(["export", "structure", "evidence", "writing"]),
@@ -122,11 +125,19 @@ const reportEnvelopeSchema = z.object({
 const analysisConsentSchema = z.object({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   expectedRevision: z.int().positive(),
-  excerpts: z.array(excerptSchema).max(20),
+  excerpts: z.array(excerptSchema),
   provider: z.string(),
   model: z.string().nullable(),
   available: z.boolean(),
 });
+// Five earns full credit; four is strong but still has a supported gap.
+function diagnosticState(rating) {
+  return rating === null
+    ? "not-assessed"
+    : rating === 5
+      ? "good"
+      : "needs-attention";
+}
 // Only assessed, sufficiently confident findings contribute. Missing checks never earn zero.
 function scoreReport(checks) {
   let numerator = 0;
@@ -171,4 +182,5 @@ module.exports = {
   reportEnvelopeSchema,
   analysisConsentSchema,
   scoreReport,
+  diagnosticState,
 };
