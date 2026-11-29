@@ -63,13 +63,13 @@ const valuesFor = (excerpts) =>
       ["supporting-detail", "ownership", "clarity"].map((rule) => [
         `${rule}:${excerpt.id}`,
         {
-          rating: 5,
           confidence: 0.95,
-          observation: {
-            "supporting-detail": "specific-evidence",
-            ownership: "clear-contribution",
-            clarity: "clear-language",
-          }[rule],
+          assessment:
+            {
+              "supporting-detail": "specific-evidence",
+              ownership: "clear-contribution",
+              clarity: "clear-language",
+            }[rule] + ":5",
           reviewerNote: null,
         },
       ]),
@@ -131,9 +131,8 @@ test("all criteria assess every bullet in source order and one weak bullet is on
   const response = reviewResponse(units);
   const values = valuesFor(units);
   values[`supporting-detail:${units[4].id}`] = {
-    rating: 3,
     confidence: 0.95,
-    observation: "outcome-context-limited",
+    assessment: "outcome-context-limited:3",
     reviewerNote: "Clarify this target's observed impact.",
   };
   const checks = validateSemanticFindings(

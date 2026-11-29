@@ -2,7 +2,7 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-3.0";
+const engineVersion = "ogma-report-3.1";
 const aiIssueSchema = z.object({
   code: z.enum([
     "configuration",
@@ -191,6 +191,15 @@ const reportSchema = z.object({
     issues: z.array(aiIssueSchema).max(32).optional(),
     requests: z.int().nonnegative().optional(),
     plannedRequests: z.int().nonnegative().optional(),
+    progress: z
+      .object({
+        totalParts: z.int().nonnegative(),
+        completedParts: z.int().nonnegative(),
+        firstPart: z.int().positive().nullable(),
+        lastPart: z.int().positive().nullable(),
+        phase: z.enum(["waiting", "reviewing", "recovering"]),
+      })
+      .optional(),
     batches: z
       .array(
         z.object({

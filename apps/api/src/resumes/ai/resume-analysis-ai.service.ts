@@ -120,6 +120,29 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     const cancelled = signal
       ? AbortSignal.any([signal, this.shutdown.signal])
       : this.shutdown.signal;
+    const excluded = (parts: AnalysisExcerpt[], issue: AiIssue) =>
+      parts.flatMap((excerpt) =>
+        semanticRulesFor(excerpt.section).map((rule) => ({
+          ...diagnostic(
+            rule,
+            null,
+            aiIssueMessage(issue),
+            "Review this excerpt manually or try another run later.",
+            [excerpt],
+          ),
+          id: `${rule}:${excerpt.id}`,
+          source: "ai" as const,
+          entryLabel: excerpt.entryLabel,
+          unitLabel: excerpt.unitLabel,
+          reviewUnitId: excerpt.id,
+          reviewIssue: issue.code,
+          weight:
+            (criteria.find((criterion) => criterion.id === rule)?.weight ?? 0) /
+            excerpts.length,
+        })),
+      );
+    const canContinue = (issue: AiIssue) =>
+      ["output-limit", "invalid-response", "refused"].includes(issue.code);
     const notify = async (message: string) => {
       try {
         await onProgress?.(message);
@@ -133,6 +156,13 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       plannedRequests: batches.length,
       issues: [],
       batches: [],
+      progress: {
+        totalParts: excerpts.length,
+        completedParts: 0,
+        firstPart: null,
+        lastPart: null,
+        phase: "waiting",
+      },
     };
     const update = async (issue?: AiIssue) => {
       if (
@@ -147,6 +177,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           ...state,
           issues: [...state.issues],
           batches: [...state.batches],
+          progress: { ...state.progress },
         });
       } catch {
         cancelled.throwIfAborted();
@@ -172,7 +203,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       const budget =
         4700 +
         Math.ceil(JSON.stringify(reviewResponse(batch).input).length / 2);
-      try {
+      const waitForBudget = async () => {
         if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
           const delay = this.tokensResetAt - Date.now();
           if (delay > 60_000)
@@ -180,17 +211,76 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
               code: "rate-limit",
               retryAfterSeconds: Math.ceil(delay / 1000),
             });
+          state.progress = { ...state.progress, phase: "waiting" };
+          await update();
           await notify(
             `Reviewed ${offset} of ${excerpts.length} text sections. Waiting for the AI service before the next batch.`,
           );
           await wait(delay + 250, undefined, { signal: cancelled });
         }
+      };
+      try {
+        await waitForBudget();
+        state.progress = {
+          ...state.progress,
+          firstPart: offset + 1,
+          lastPart: offset + batch.length,
+          phase: "reviewing",
+        };
         await notify(
           `Reviewing text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
         );
         state.requests++;
         await update();
-        const findings = await this.analyzeBatch(batch, cancelled);
+        let findings = await this.analyzeBatch(batch, cancelled);
+        const retryKeys = new Set(
+          findings
+            .filter(
+              (check) =>
+                check.rating === null &&
+                check.reviewIssue &&
+                [
+                  "inconsistent-rating",
+                  "missing-findings",
+                  "invalid-response",
+                  "duplicate-findings",
+                  "quote-mismatch",
+                  "incomplete-quote",
+                ].includes(check.reviewIssue),
+            )
+            .map((check) => check.id),
+        );
+        const recoveryIssues: AiIssue[] = [];
+        if (retryKeys.size) {
+          // One bounded re-assessment of rejected slots. Never alter a score
+          // locally or replace an already validated neighboring judgment.
+          try {
+            await waitForBudget();
+            state.progress = { ...state.progress, phase: "recovering" };
+            state.requests++;
+            state.plannedRequests++;
+            await update();
+            await notify(
+              `Checking feedback for text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
+            );
+            const recovered = await this.analyzeBatch(
+              batch,
+              cancelled,
+              retryKeys,
+            );
+            const accepted = new Map(
+              recovered
+                .filter(
+                  (check) => retryKeys.has(check.id) && check.rating !== null,
+                )
+                .map((check) => [check.id, check]),
+            );
+            findings = findings.map((check) => accepted.get(check.id) ?? check);
+          } catch (error) {
+            cancelled.throwIfAborted();
+            recoveryIssues.push(aiFailure(error));
+          }
+        }
         checks.push(
           ...findings.map((check) => ({
             ...check,
@@ -204,42 +294,36 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
               .map((check) => check.reviewIssue ?? "unsupported-evidence"),
           ),
         ].map((code) => ({ code }));
+        issues.push(...recoveryIssues);
+        state.progress = {
+          ...state.progress,
+          completedParts: offset + batch.length,
+          firstPart: null,
+          lastPart: null,
+          phase: "waiting",
+        };
         recordBatch(
           findings.filter((check) => check.rating !== null).length,
           issues,
         );
         for (const issue of issues) await update(issue);
         if (!issues.length) await update();
+        const stopIssue = recoveryIssues.find((issue) => !canContinue(issue));
+        if (stopIssue) {
+          checks.push(
+            ...excluded(excerpts.slice(offset + batch.length), stopIssue),
+          );
+          break;
+        }
       } catch (error) {
         cancelled.throwIfAborted();
         const issue = aiFailure(error);
         recordBatch(0, [issue]);
         await update(issue);
-        const recoverable = [
-          "output-limit",
-          "invalid-response",
-          "refused",
-        ].includes(issue.code);
-        for (const excerpt of recoverable ? batch : excerpts.slice(offset)) {
-          for (const rule of semanticRulesFor(excerpt.section))
-            checks.push({
-              ...diagnostic(
-                rule,
-                null,
-                aiIssueMessage(issue),
-                "Review this excerpt manually or try another run later.",
-                [excerpt],
-              ),
-              id: `${rule}:${excerpt.id}`,
-              source: "ai",
-              entryLabel: excerpt.entryLabel,
-              unitLabel: excerpt.unitLabel,
-              reviewUnitId: excerpt.id,
-              weight:
-                (criteria.find((criterion) => criterion.id === rule)?.weight ??
-                  0) / excerpts.length,
-            });
-        }
+        const recoverable = canContinue(issue);
+        checks.push(
+          ...excluded(recoverable ? batch : excerpts.slice(offset), issue),
+        );
         if (!recoverable) break;
       }
       offset += batch.length;
@@ -249,8 +333,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
   private async analyzeBatch(
     excerpts: AnalysisExcerpt[],
     signal: AbortSignal = this.shutdown.signal,
+    requiredKeys?: ReadonlySet<string>,
   ) {
-    const response = reviewResponse(excerpts);
+    const response = reviewResponse(excerpts, requiredKeys);
     const output = await this.structuredResponse(
       semanticReviewInstructions,
       response.input,

@@ -351,6 +351,7 @@ export class ResumeAnalysisService implements OnModuleInit {
               report.ai.requests = state.requests;
               report.ai.plannedRequests = state.plannedRequests;
               report.ai.batches = state.batches;
+              report.ai.progress = state.progress;
               await this.persist(report);
             },
           );

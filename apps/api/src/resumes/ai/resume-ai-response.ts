@@ -1,26 +1,28 @@
 import { z } from "zod";
 import type { AnalysisExcerpt } from "@ogma/contracts/resume-report";
 import { semanticRulesFor } from "./resume-semantic-policy";
-import { findingSchema } from "./resume-ai-findings";
+import {
+  reviewFindingSchema,
+  decodeReviewAssessment,
+} from "./resume-ai-findings";
 
 // Required object keys give each requested judgment exactly one response slot.
 // An array cannot enforce uniqueness of an excerpt/criterion pair.
-export function reviewResponse(excerpts: AnalysisExcerpt[]) {
+export function reviewResponse(
+  excerpts: AnalysisExcerpt[],
+  requiredKeys?: ReadonlySet<string>,
+) {
   const tasks = excerpts.flatMap((excerpt) =>
-    semanticRulesFor(excerpt.section).map((ruleId) => ({
-      key: `${ruleId}:${excerpt.id}`,
-      excerptId: excerpt.id,
-      ruleId,
-    })),
+    semanticRulesFor(excerpt.section)
+      .map((ruleId) => ({
+        key: `${ruleId}:${excerpt.id}`,
+        excerptId: excerpt.id,
+        ruleId,
+      }))
+      .filter((task) => !requiredKeys || requiredKeys.has(task.key)),
   );
   const fields = Object.fromEntries(
-    tasks.map((task) => [
-      task.key,
-      findingSchema
-        .omit({ ruleId: true, excerptId: true, quote: true })
-        .extend({ reviewerNote: z.string().max(240).nullable() })
-        .strict(),
-    ]),
+    tasks.map((task) => [task.key, reviewFindingSchema(task.ruleId)]),
   );
   const schema = z.object({ findings: z.object(fields).strict() }).strict();
   return {
@@ -46,10 +48,18 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
       return {
         findings: tasks.flatMap((task) => {
           const value = record[task.key];
+          const fields =
+            typeof value === "object" && value !== null ? value : {};
+          const assessment = decodeReviewAssessment(
+            task.ruleId,
+            "assessment" in fields ? fields.assessment : undefined,
+          );
           return Object.hasOwn(record, task.key)
             ? [
                 {
-                  ...(typeof value === "object" && value !== null ? value : {}),
+                  ...fields,
+                  observation: assessment?.observation,
+                  rating: assessment?.rating,
                   ruleId: task.ruleId,
                   excerptId: task.excerptId,
                   quote: excerpts.find(

@@ -75,6 +75,7 @@ export interface ResumeReport {
     issues?: AiIssue[];
     requests?: number;
     plannedRequests?: number;
+    progress?: AiTextProgress;
     batches?: AiBatchResult[];
   };
 }
@@ -103,6 +104,13 @@ export interface AiIssue {
     | "internal-error";
   status?: number;
   retryAfterSeconds?: number;
+}
+export interface AiTextProgress {
+  totalParts: number;
+  completedParts: number;
+  firstPart: number | null;
+  lastPart: number | null;
+  phase: "waiting" | "reviewing" | "recovering";
 }
 export interface AiBatchResult {
   number: number;

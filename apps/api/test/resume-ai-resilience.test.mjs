@@ -72,8 +72,8 @@ test("required response slots bind one judgment to each eligible part and criter
   const values = providerFindings(findings(parts));
   assert.equal(
     request.schema.parse({ findings: values }).findings["clarity:profile"]
-      .rating,
-    5,
+      .assessment,
+    "clear-language:5",
   );
   assert.equal(Object.keys(values).length, 4);
   const missing = { ...values };
@@ -112,6 +112,205 @@ test("required response slots bind one judgment to each eligible part and criter
       "invalid-response",
     );
   }
+});
+
+test("provider schemas prohibit conflicting scores and observations for every criterion", () => {
+  const parts = excerpts(1);
+  const request = reviewResponse(parts);
+  const valid = providerFindings(findings(parts));
+  for (const key of Object.keys(valid)) {
+    for (const rating of [0, 1, 2, 3, 4, null]) {
+      assert.equal(
+        request.schema.safeParse({
+          findings: {
+            ...valid,
+            [key]: {
+              ...valid[key],
+              assessment: `${valid[key].assessment.split(":")[0]}:${rating ?? "unassessed"}`,
+            },
+          },
+        }).success,
+        false,
+      );
+    }
+  }
+  const key = "supporting-detail:example-0";
+  for (const rating of [2, 3, 4]) {
+    assert(
+      request.schema.safeParse({
+        findings: {
+          ...valid,
+          [key]: {
+            ...valid[key],
+            assessment: `implementation-vague:${rating}`,
+          },
+        },
+      }).success,
+    );
+  }
+  for (const observation of ["clear-language", "scope-limited"]) {
+    assert.equal(
+      request.schema.safeParse({
+        findings: {
+          ...valid,
+          [key]: { ...valid[key], assessment: `${observation}:5` },
+        },
+      }).success,
+      false,
+    );
+  }
+});
+
+test("a conflicting judgment is re-assessed once without replacing valid neighboring findings", async (context) => {
+  const parts = excerpts(1).map((part) => ({
+    ...part,
+    context: part.excerpt,
+    contextId: "work",
+    unitLabel: "Bullet 1 of 1",
+  }));
+  let requests = 0;
+  let progress;
+  const updates = [];
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests++;
+    const input = JSON.parse(JSON.parse(options.body).messages[1].content);
+    const keys = input.flatMap((part) => part.checks.map((check) => check.key));
+    if (requests === 2) {
+      assert.deepEqual(keys, ["supporting-detail:example-0"]);
+      assert.equal(input[0].context, parts[0].context);
+    }
+    return response(
+      parts,
+      findings(parts)
+        .filter((finding) =>
+          keys.includes(`${finding.ruleId}:${finding.excerptId}`),
+        )
+        .map((finding) => {
+          if (finding.ruleId === "supporting-detail")
+            return {
+              ...finding,
+              rating: requests === 1 ? 5 : 3,
+              observation: "implementation-vague",
+              reviewerNote: "Name the specific change in the reporting system.",
+            };
+          return { ...finding, reviewerNote: "Original verified feedback." };
+        }),
+    );
+  });
+  const checks = await service().analyze(
+    parts,
+    undefined,
+    undefined,
+    async (state) => {
+      progress = state;
+      updates.push(state.progress);
+    },
+  );
+  assert.equal(requests, 2);
+  assert.equal(
+    checks.find((check) => check.id.startsWith("supporting-detail:")).rating,
+    3,
+  );
+  assert(
+    checks
+      .filter((check) => !check.id.startsWith("supporting-detail:"))
+      .every((check) => check.reviewerNote === "Original verified feedback."),
+  );
+  assert(checks.every((check) => check.rating !== null));
+  assert.deepEqual(progress.issues, []);
+  assert.deepEqual(
+    progress.batches.map((batch) => [batch.assessed, batch.total]),
+    [[3, 3]],
+  );
+  assert.equal(progress.requests, 2);
+  assert.equal(progress.plannedRequests, 2);
+  assert(
+    updates.some(
+      (update) => update.phase === "recovering" && update.completedParts === 0,
+    ),
+  );
+  assert.equal(progress.progress.completedParts, 1);
+});
+
+test("persistent mismatches stop after one recovery and retain honest coverage", async (context) => {
+  const parts = excerpts(1);
+  let requests = 0;
+  context.mock.method(globalThis, "fetch", async () => {
+    requests++;
+    return response(
+      parts,
+      findings(parts).map((finding) =>
+        finding.ruleId === "clarity" ? { ...finding, rating: 4 } : finding,
+      ),
+    );
+  });
+  const checks = await service().analyze(parts);
+  assert.equal(requests, 2);
+  assert.equal(checks.filter((check) => check.rating === 5).length, 2);
+  assert.equal(
+    checks.find((check) => check.id.startsWith("clarity:")).reviewIssue,
+    "invalid-response",
+  );
+});
+
+test("saved progress follows actual completed sections and current ranges across batches", async (context) => {
+  const states = [];
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    const parts = JSON.parse(JSON.parse(options.body).messages[1].content);
+    return response(parts);
+  });
+  await service().analyze(excerpts(5), undefined, undefined, async (state) => {
+    states.push(globalThis.structuredClone(state.progress));
+  });
+  assert.deepEqual(
+    states
+      .filter((state) => state.phase === "reviewing")
+      .map((state) => [state.completedParts, state.firstPart, state.lastPart]),
+    [
+      [0, 1, 2],
+      [2, 3, 4],
+      [4, 5, 5],
+    ],
+  );
+  assert.deepEqual(
+    states
+      .filter((state) => state.phase === "waiting")
+      .map((state) => state.completedParts),
+    [0, 2, 4, 5],
+  );
+  assert(states.every((state) => state.totalParts === 5));
+});
+
+test("a rate limit during targeted recovery stops later requests and preserves verified feedback", async (context) => {
+  let requests = 0;
+  let state;
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests++;
+    if (requests === 2) return new globalThis.Response("{}", { status: 429 });
+    const parts = JSON.parse(JSON.parse(options.body).messages[1].content);
+    return response(
+      parts,
+      findings(parts).map((finding, index) =>
+        index === 0 ? { ...finding, rating: 4 } : finding,
+      ),
+    );
+  });
+  const checks = await service().analyze(
+    excerpts(4),
+    undefined,
+    undefined,
+    async (update) => {
+      state = update;
+    },
+  );
+  assert.equal(requests, 2);
+  assert.equal(checks.filter((check) => check.rating === 5).length, 5);
+  assert.equal(
+    checks.filter((check) => check.reviewIssue === "rate-limit").length,
+    6,
+  );
+  assert.equal(state.progress.completedParts, 2);
+  assert(state.issues.some((issue) => issue.code === "rate-limit"));
 });
 
 test("whitespace-only quote differences resolve to original evidence without accepting changed claims", () => {

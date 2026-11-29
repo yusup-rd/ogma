@@ -106,6 +106,53 @@ export const findingSchema = z.object({
     Object.keys(observations) as (keyof typeof observations)[],
   ),
 });
+const observationRatings: Record<
+  keyof typeof observations,
+  readonly (number | null)[]
+> = {
+  "specific-evidence": [5],
+  "clear-contribution": [5],
+  "clear-language": [5],
+  "implementation-vague": [2, 3, 4],
+  "outcome-context-limited": [2, 3, 4],
+  "scope-limited": [2, 3, 4],
+  "wording-vague": [2, 3, 4],
+  "grammar-needs-review": [2, 3, 4],
+  "action-unclear": [0, 1, 2, 3],
+  "contribution-unclear": [0, 1, 2, 3],
+  "sentence-hard-to-follow": [0, 1, 2, 3],
+  "insufficient-context": [null],
+};
+
+// Encode the same rubric constraints used by validation in the provider schema.
+// An independent score and global observation enum permits contradictory pairs.
+const reviewAssessments = (rule: (typeof semanticRules)[number]) =>
+  (Object.keys(observations) as (keyof typeof observations)[])
+    .filter(
+      (key) =>
+        observations[key].rule === rule || observations[key].rule === null,
+    )
+    .flatMap((observation) =>
+      observationRatings[observation].map((rating) => ({
+        key: `${observation}:${rating ?? "unassessed"}`,
+        observation,
+        rating,
+      })),
+    );
+
+export const reviewFindingSchema = (rule: (typeof semanticRules)[number]) =>
+  z
+    .object({
+      assessment: z.enum(reviewAssessments(rule).map((item) => item.key)),
+      confidence: findingSchema.shape.confidence,
+      reviewerNote: z.string().max(240).nullable(),
+    })
+    .strict();
+
+export const decodeReviewAssessment = (
+  rule: (typeof semanticRules)[number],
+  value: unknown,
+) => reviewAssessments(rule).find((item) => item.key === value);
 export function unavailableSemanticChecks(
   message: string,
   excerpts?: AnalysisExcerpt[],
@@ -183,23 +230,9 @@ export function validateSemanticFindings(
       failures.set(key, "inconsistent-rating");
       continue;
     }
-    const strong = [
-      "specific-evidence",
-      "clear-contribution",
-      "clear-language",
-    ].includes(finding.observation);
-    const unclear = [
-      "action-unclear",
-      "contribution-unclear",
-      "sentence-hard-to-follow",
-    ].includes(finding.observation);
-    const consistent =
-      finding.rating !== null &&
-      (strong
-        ? finding.rating === 5
-        : unclear
-          ? finding.rating <= 3
-          : finding.rating >= 2 && finding.rating <= 4);
+    const consistent = observationRatings[finding.observation].includes(
+      finding.rating,
+    );
     const completeQuoteRequired =
       finding.rating !== null &&
       (finding.rating < 5 || excerpt.partialStart || excerpt.partialEnd);

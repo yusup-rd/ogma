@@ -2,6 +2,7 @@ import type {
   AnalysisExcerpt,
   AiIssue,
   AiBatchResult,
+  AiTextProgress,
 } from "@ogma/contracts/resume-report";
 import { semanticRulesFor } from "./resume-semantic-policy";
 import { reviewEntryKey, reviewResponse } from "./resume-ai-response";
@@ -11,6 +12,7 @@ export interface AiReviewProgress {
   plannedRequests: number;
   issues: AiIssue[];
   batches: AiBatchResult[];
+  progress: AiTextProgress;
 }
 
 const responseBudget = (excerpts: AnalysisExcerpt[]) =>
