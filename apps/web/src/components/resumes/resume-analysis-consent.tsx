@@ -17,6 +17,12 @@ export const ResumeAnalysisConsent = ({
   onClose,
   onConfirm,
 }: ResumeAnalysisConsentProps) => {
+  const entries =
+    consent?.excerpts.filter(
+      (excerpt, index, all) =>
+        !excerpt.contextId ||
+        all.findIndex((item) => item.contextId === excerpt.contextId) === index,
+    ) ?? [];
   return (
     <Dialog.Root
       open={Boolean(consent)}
@@ -52,7 +58,7 @@ export const ResumeAnalysisConsent = ({
             This is the text AI will review.
           </p>
           <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
-            {consent?.excerpts.map((excerpt) => (
+            {entries.map((excerpt) => (
               <div
                 key={excerpt.id}
                 className="flex flex-col gap-1 rounded-lg bg-paper p-3"
@@ -62,7 +68,7 @@ export const ResumeAnalysisConsent = ({
                     excerpt.section[0].toUpperCase() + excerpt.section.slice(1)}
                 </p>
                 <p className="text-sm wrap-anywhere whitespace-pre-wrap">
-                  {excerpt.excerpt}
+                  {excerpt.context ?? excerpt.excerpt}
                 </p>
               </div>
             ))}

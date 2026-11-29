@@ -1,20 +1,19 @@
 "use client";
 
+import {
+  diagnosticLabel,
+  stateColors,
+  stateIcons,
+} from "./resume-report-status";
+import { ReportFindingList } from "./resume-report-checks";
 import { ResumeSuggestion } from "./resume-suggestion";
 import { useState } from "react";
-import {
-  LuCircleCheck,
-  LuCircleAlert,
-  LuInfo,
-  LuMinus,
-  LuArrowUpRight,
-} from "react-icons/lu";
+import { LuCircleAlert, LuArrowUpRight } from "react-icons/lu";
 import {
   ratingAnchors,
   diagnosticState,
   aiIssueMessage,
   type EvidenceAnchor,
-  type ReportDiagnostic,
   type ResumeReport,
 } from "@ogma/contracts/resume-report";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -29,35 +28,6 @@ interface ResumeReportViewProps {
   beforeRun: () => Promise<number | null>;
   onApplied: () => void;
 }
-const stateLabels: Record<ReportDiagnostic["state"], string> = {
-  good: "Good",
-  "needs-attention": "Needs attention",
-  advisory: "Advisory",
-  "not-assessed": "Not assessed",
-};
-const stateColors: Record<ReportDiagnostic["state"], string> = {
-  good: "text-success",
-  "needs-attention": "text-warning",
-  advisory: "text-status-muted",
-  "not-assessed": "text-status-muted",
-};
-const stateSurfaces: Record<ReportDiagnostic["state"], string> = {
-  good: "aria-current:bg-success-soft",
-  "needs-attention": "aria-current:bg-warning-soft",
-  advisory: "aria-current:bg-status-muted-soft",
-  "not-assessed": "aria-current:bg-status-muted-soft",
-};
-const diagnosticLabel = (check: ReportDiagnostic) =>
-  check.state === "needs-attention" && check.rating === 4
-    ? "Could improve"
-    : stateLabels[check.state];
-const stateIcons = {
-  good: LuCircleCheck,
-  "needs-attention": LuCircleAlert,
-  advisory: LuInfo,
-  "not-assessed": LuMinus,
-};
-
 export const ResumeReportView = ({
   report,
   stale,
@@ -108,7 +78,7 @@ export const ResumeReportView = ({
     detail?.source === "ai" &&
     detail.rating === 4 &&
     report.checks.find((check) => check.id === detail.id)?.state === "good";
-  const Icon = detail ? stateIcons[detail.state] : LuInfo;
+  const Icon = stateIcons[detail?.state ?? "advisory"];
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col items-start gap-5 rounded-2xl border border-line bg-canvas p-5 sm:flex-row sm:items-center sm:gap-6">
@@ -228,12 +198,17 @@ export const ResumeReportView = ({
           className="flex min-w-0 flex-col gap-2"
         >
           {report.categories.map((category) => {
-            const checks = priority.filter(
+            const categoryChecks = checks.filter(
               (check) => check.category === category.id,
             );
-            const issues = checks.filter(
+            const issues = categoryChecks.filter(
               (check) => check.state === "needs-attention",
             ).length;
+            const units = new Set(
+              categoryChecks.flatMap((check) =>
+                check.reviewUnitId ? [check.reviewUnitId] : [],
+              ),
+            ).size;
             return (
               <Disclosure
                 key={`${report.id}:${category.id}`}
@@ -250,51 +225,24 @@ export const ResumeReportView = ({
               >
                 <div className="flex flex-col gap-1">
                   <p className="px-2 py-1 text-xs text-muted">
-                    {category.assessed}/{category.total} assessed ·{" "}
+                    {units > 0 && `${units} text items · `}
+                    {category.assessed}/{category.total} checks assessed ·{" "}
                     {issues
                       ? `${issues} need attention`
                       : category.assessed
                         ? "No issues found in assessed checks"
                         : "No checks assessed"}
                   </p>
-                  {checks.map((check) => {
-                    const StatusIcon = stateIcons[check.state];
-                    return (
-                      <button
-                        key={check.id}
-                        type="button"
-                        aria-current={
-                          detail?.id === check.id ? "true" : undefined
-                        }
-                        onClick={() => {
-                          setSelected(check.id);
-                          document
-                            .getElementById(`report-detail-${report.id}`)
-                            ?.focus();
-                        }}
-                        className={`flex min-h-11 items-start gap-2 rounded-lg p-2 text-left text-xs hover:bg-canvas active:bg-accent-soft ${stateColors[check.state]} ${stateSurfaces[check.state]}`}
-                      >
-                        <StatusIcon
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 shrink-0"
-                        />
-                        <span className="flex min-w-0 flex-col gap-1">
-                          <span className="font-medium">{check.label}</span>
-                          {check.source === "ai" && check.evidence[0] && (
-                            <span className="line-clamp-2 text-muted">
-                              {check.evidence[0].excerpt}
-                            </span>
-                          )}
-                          <span className={stateColors[check.state]}>
-                            {check.rating !== null
-                              ? `${check.rating}/5 · `
-                              : ""}
-                            {diagnosticLabel(check)}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
+                  <ReportFindingList
+                    checks={categoryChecks}
+                    selectedId={detail?.id}
+                    onSelect={(id) => {
+                      setSelected(id);
+                      document
+                        .getElementById(`report-detail-${report.id}`)
+                        ?.focus();
+                    }}
+                  />
                 </div>
               </Disclosure>
             );
@@ -358,7 +306,9 @@ export const ResumeReportView = ({
                       className="flex flex-col gap-2 rounded-xl border border-line bg-canvas p-3"
                     >
                       <p className="text-xs font-medium text-muted">
-                        {anchor.section} · {anchor.field}
+                        {detail.entryLabel ??
+                          `${anchor.section} · ${anchor.field}`}
+                        {detail.unitLabel ? ` · ${detail.unitLabel}` : ""}
                         {anchor.page ? ` · page ${anchor.page}` : ""}
                       </p>
                       <blockquote className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">

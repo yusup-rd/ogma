@@ -27,22 +27,22 @@ export const Disclosure = ({
     <details
       open={defaultOpen}
       className={twMerge(
-        "group/disclosure min-w-0",
-        variant === "card" && "rounded-xl border border-line bg-paper",
+        "min-w-0 [&[open]>summary>svg]:rotate-90",
+        variant === "card" &&
+          "rounded-xl border border-line bg-paper [&[open]>summary]:rounded-b-none",
         className,
       )}
     >
       <summary
         className={twMerge(
           "flex min-h-12 list-none items-center gap-3 px-4 py-3 text-left text-sm font-semibold focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden",
-          variant === "card" &&
-            "rounded-xl group-open/disclosure:rounded-b-none",
+          variant === "card" && "rounded-xl",
           highlight && "hover:bg-canvas active:bg-accent-soft",
         )}
       >
         <LuChevronRight
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted group-open/disclosure:rotate-90"
+          className="size-4 shrink-0 text-muted"
         />
         <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
         {trailing && <span className="shrink-0">{trailing}</span>}
