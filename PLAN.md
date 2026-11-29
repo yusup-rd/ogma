@@ -94,6 +94,8 @@ After the private builder release, add Clerk authentication for multiple users a
 
 ### Resume Check reliability and revision visibility
 
+- Completed: replace the AI findings array with required per-check response slots; resolve whitespace-only evidence differences to original source text; repair supported imported bullet continuations; preserve exact exclusion reasons and per-batch coverage. Add synthetic regressions for malformed slots, changed claims, imported root-paragraph wraps and unchanged neighboring content. Broader fixture calibration remains a release requirement.
+
 - Completed: persist safe AI failure categories and request counts; distinguish provider limits, access/configuration errors, network/timeouts, malformed/truncated responses, unverified feedback, and insufficient evidence. Show semantic red incomplete-review messaging and clearly scoped Non-AI score / Partial score labels. Old reports without a reason remain readable and explicitly unknown.
 - Completed: preserve valid findings when one judgment is rejected, continue after a localized model-output failure, and size batches by expected judgments/output instead of assuming three calls per CV. All approved writing remains included; provider POSTs are not automatically retried.
 - Completed: move AI workflow under `resumes/ai/`, centralize both prompts, remove provider-specific presentation naming, and show the acknowledged revision in the editor header and resume list.

@@ -48,10 +48,10 @@ Ogma requests `openid email` for Google and checks the signed token's `sub` agai
 
 ## Optional AI configuration
 
-Resume Check supports optional, server-side language analysis. For Groq, keep your key in `apps/api/.env.local` and configure:
+Resume Check supports optional, server-side language analysis. Keep your AI API key in `apps/api/.env.local`. This version was developed and tested with Groq using the configuration below:
 
 ```dotenv
-AI_API_KEY=<your-groq-key>
+AI_API_KEY=<your-ai-api-key>
 AI_BASE_URL=https://api.groq.com/openai/v1
 AI_MODEL=openai/gpt-oss-120b
 ```
