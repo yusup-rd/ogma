@@ -111,3 +111,8 @@ After the private builder release, add Clerk authentication for multiple users a
 - Live synthetic smoke calibration assessed eighteen judgments in one request: deliberately vague bullets averaged 1.33/5, concrete supported bullets 5/5. This is a smoke check, not broad statistical calibration.
 - Completed: engine 3.1 prevents contradictory score/observation pairs with criterion-specific combined assessment values and performs one targeted re-assessment of rejected slots while preserving valid feedback. Service outages and genuinely unsupported judgments remain explicit. A live structured-output check completed all eighteen judgments without exclusions.
 - Completed: saved stage/count progress drives an accessible 0–100 bar with reviewed/current section counts, waiting/recovery status, refresh restoration and reduced-motion support. Percentages represent milestones, not estimated time.
+
+### Instruction-driven resume drafts
+
+- Completed: accept optional free-form rewrite instructions, including user-requested hypothetical examples. Return an AI draft and flag unsupported or changed details for review instead of blocking it on conservative fact verification. Keep those notes visible in Before/After confirmation; apply only the approved sentence or bullet, with a checkpoint.
+- Completed: keep instructions editable before generation and after every result. Generation uses one provider call; drafting from unchanged current source remains available when only the scoring engine changed. Preserve owner, lock, source, expiry and revision checks.
