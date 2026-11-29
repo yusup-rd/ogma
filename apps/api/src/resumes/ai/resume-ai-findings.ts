@@ -149,12 +149,6 @@ export function validateSemanticFindings(
     if (excerpt && !semanticRulesFor(excerpt.section).includes(finding.ruleId))
       continue;
     const key = `${finding.ruleId}:${finding.excerptId}`;
-    if (seen.has(key)) {
-      rejected.add(key);
-      seen.delete(key);
-      const index = result.findIndex((check) => check.id === key);
-      if (index >= 0) result.splice(index, 1);
-    }
     if (
       !excerpt ||
       !finding.quote.trim() ||
@@ -167,7 +161,6 @@ export function validateSemanticFindings(
     const observation = observations[finding.observation];
     if (observation.rule !== null && observation.rule !== finding.ruleId)
       continue;
-    seen.add(key);
     const strong = [
       "specific-evidence",
       "clear-contribution",
@@ -196,6 +189,18 @@ export function validateSemanticFindings(
       observation.rule !== null &&
       consistent &&
       completeQuote;
+    if (seen.has(key)) {
+      if (!assessed) continue;
+      const index = result.findIndex((check) => check.id === key);
+      const existingAssessed = index >= 0 && result[index].rating !== null;
+      if (index >= 0) result.splice(index, 1);
+      if (existingAssessed) {
+        rejected.add(key);
+        seen.delete(key);
+        continue;
+      }
+    }
+    seen.add(key);
     const base = diagnostic(
       finding.ruleId,
       assessed ? finding.rating : null,

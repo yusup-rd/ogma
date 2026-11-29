@@ -151,20 +151,22 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     for (const batch of batches) {
       cancelled.throwIfAborted();
       const budget = 4700 + Math.ceil(JSON.stringify(batch).length / 2);
-      if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
-        await notify(
-          `Reviewed ${offset} of ${excerpts.length} text sections. Waiting for the AI service before the next batch.`,
-        );
-        await wait(
-          Math.min(60_000, this.tokensResetAt - Date.now()) + 250,
-          undefined,
-          { signal: cancelled },
-        );
-      }
-      await notify(
-        `Reviewing text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
-      );
       try {
+        if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
+          const delay = this.tokensResetAt - Date.now();
+          if (delay > 60_000)
+            throw new ResumeAiError({
+              code: "rate-limit",
+              retryAfterSeconds: Math.ceil(delay / 1000),
+            });
+          await notify(
+            `Reviewed ${offset} of ${excerpts.length} text sections. Waiting for the AI service before the next batch.`,
+          );
+          await wait(delay + 250, undefined, { signal: cancelled });
+        }
+        await notify(
+          `Reviewing text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
+        );
         state.requests++;
         await update();
         const findings = await this.analyzeBatch(batch, cancelled);
@@ -308,10 +310,18 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       (total, match) =>
         total +
         Number(match[1]) *
-          ({ ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[match[2]] ?? 0),
+          (match[2] === "ms"
+            ? 1
+            : match[2] === "s"
+              ? 1000
+              : match[2] === "m"
+                ? 60_000
+                : match[2] === "h"
+                  ? 3_600_000
+                  : 0),
       0,
     );
-    this.tokensResetAt = Date.now() + Math.min(resetMs || 60_000, 60_000);
+    this.tokensResetAt = Date.now() + (resetMs || 60_000);
     if (!response.ok) {
       let body: unknown = null;
       if ([400, 402, 429].includes(response.status)) {

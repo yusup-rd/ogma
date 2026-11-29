@@ -99,6 +99,46 @@ test("one invalid finding and conflicting duplicates exclude only the affected j
     input,
   );
   assert.equal(duplicate.filter((check) => check.rating === 5).length, 5);
+  for (const invalid of [
+    { ...valid[0], quote: "Invented content." },
+    { ...valid[0], observation: "clear-language" },
+    { ...valid[0], confidence: 0.2 },
+  ]) {
+    for (const rows of [
+      [...valid, invalid],
+      [invalid, ...valid],
+    ]) {
+      const checks = validateSemanticFindings({ findings: rows }, input);
+      assert.equal(checks.filter((check) => check.rating === 5).length, 6);
+    }
+  }
+});
+
+test("long provider reset times preserve valid results and stop before an early request", async (context) => {
+  let requests = 0;
+  let progress;
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests++;
+    const parts = JSON.parse(JSON.parse(options.body).messages[1].content);
+    const result = response(parts);
+    result.headers.set("x-ratelimit-remaining-tokens", "0");
+    result.headers.set("x-ratelimit-reset-tokens", "2m");
+    return result;
+  });
+  const result = await service().analyze(
+    excerpts(4),
+    undefined,
+    undefined,
+    async (state) => {
+      progress = state;
+    },
+  );
+  assert.equal(requests, 1);
+  assert.equal(result.filter((check) => check.rating === 5).length, 6);
+  assert.equal(result.filter((check) => check.rating === null).length, 6);
+  assert.equal(progress.requests, 1);
+  assert.equal(progress.issues[0].code, "rate-limit");
+  assert(progress.issues[0].retryAfterSeconds > 60);
 });
 
 test("unreadable model output is isolated to its batch while later valid batches finish", async (context) => {
