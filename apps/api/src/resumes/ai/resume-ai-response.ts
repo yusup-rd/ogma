@@ -17,7 +17,7 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
     tasks.map((task) => [
       task.key,
       findingSchema
-        .omit({ ruleId: true, excerptId: true })
+        .omit({ ruleId: true, excerptId: true, quote: true })
         .extend({ reviewerNote: z.string().max(240).nullable() })
         .strict(),
     ]),
@@ -25,8 +25,14 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
   const schema = z.object({ findings: z.object(fields).strict() }).strict();
   return {
     schema,
-    input: excerpts.map((excerpt) => ({
+    input: excerpts.map((excerpt, index) => ({
       ...excerpt,
+      context: excerpts
+        .slice(0, index)
+        .some((item) => reviewEntryKey(item) === reviewEntryKey(excerpt))
+        ? undefined
+        : excerpt.context,
+      contextRef: reviewEntryKey(excerpt),
       checks: tasks
         .filter((task) => task.excerptId === excerpt.id)
         .map(({ key, ruleId }) => ({ key, criterion: ruleId })),
@@ -46,6 +52,9 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
                   ...(typeof value === "object" && value !== null ? value : {}),
                   ruleId: task.ruleId,
                   excerptId: task.excerptId,
+                  quote: excerpts.find(
+                    (excerpt) => excerpt.id === task.excerptId,
+                  )?.excerpt,
                 },
               ]
             : [];
@@ -54,3 +63,9 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
     },
   };
 }
+
+export const reviewEntryKey = (excerpt: AnalysisExcerpt) =>
+  excerpt.contextId ??
+  (excerpt.context === undefined
+    ? excerpt.id
+    : `${excerpt.section}:${excerpt.entryId ?? "profile"}:${excerpt.field}`);

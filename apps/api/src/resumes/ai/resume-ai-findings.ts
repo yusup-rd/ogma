@@ -17,9 +17,9 @@ const observations = {
   "implementation-vague": {
     rule: "supporting-detail",
     reason:
-      "The result is stated, but the action is described as a broad practice rather than a concrete change.",
+      "The action is described as a broad practice rather than a concrete change.",
     action:
-      "Explain what you changed in the code or process. For example, name the responsibilities you separated or the modules you made reusable. You do not need to add another result or a number.",
+      "Name the concrete code or process change behind this claim. Keep supported results, and add a documented example or measure where it clarifies the impact.",
   },
   "specific-evidence": {
     rule: "supporting-detail",
@@ -98,7 +98,7 @@ const observations = {
 export const findingSchema = z.object({
   ruleId: z.enum(semanticRules),
   excerptId: z.string().max(100),
-  quote: z.string().min(1).max(600),
+  quote: z.string().min(1).max(32000),
   rating: z.int().min(0).max(5).nullable(),
   confidence: z.number().min(0).max(1),
   reviewerNote: z.string().max(240).nullable().optional(),
@@ -204,7 +204,9 @@ export function validateSemanticFindings(
       finding.rating !== null &&
       (finding.rating < 5 || excerpt.partialStart || excerpt.partialEnd);
     const completeQuote =
-      !completeQuoteRequired || quotesCompleteThought(quote, excerpt);
+      !completeQuoteRequired ||
+      (excerpt.unitLabel !== undefined && quote === excerpt.excerpt) ||
+      quotesCompleteThought(quote, excerpt);
     const assessed =
       finding.rating !== null &&
       finding.confidence >= 0.75 &&
@@ -244,6 +246,9 @@ export function validateSemanticFindings(
       id: key,
       confidence: finding.confidence,
       source: "ai",
+      entryLabel: excerpt.entryLabel,
+      unitLabel: excerpt.unitLabel,
+      reviewUnitId: excerpt.id,
       ...(assessed && finding.reviewerNote?.trim()
         ? { reviewerNote: finding.reviewerNote.trim() }
         : {}),
@@ -280,6 +285,9 @@ export function validateSemanticFindings(
           ),
           id: key,
           source: "ai",
+          entryLabel: excerpt.entryLabel,
+          unitLabel: excerpt.unitLabel,
+          reviewUnitId: excerpt.id,
           reviewIssue: code,
           weight:
             (criteria.find((rule) => rule.id === ruleId)?.weight ?? 0) /
@@ -287,5 +295,12 @@ export function validateSemanticFindings(
         });
       }
     }
-  return result;
+  const order = new Map(
+    excerpts
+      .flatMap((excerpt) =>
+        semanticRules.map((rule) => `${rule}:${excerpt.id}`),
+      )
+      .map((key, index) => [key, index]),
+  );
+  return result.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }

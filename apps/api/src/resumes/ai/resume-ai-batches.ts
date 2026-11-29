@@ -4,6 +4,7 @@ import type {
   AiBatchResult,
 } from "@ogma/contracts/resume-report";
 import { semanticRulesFor } from "./resume-semantic-policy";
+import { reviewEntryKey, reviewResponse } from "./resume-ai-response";
 
 export interface AiReviewProgress {
   requests: number;
@@ -23,11 +24,69 @@ const responseBudget = (excerpts: AnalysisExcerpt[]) =>
     return sum + semanticRulesFor(excerpt.section).length * (textTokens + 160);
   }, 0);
 
-// Bound both input parts and expected judgments: four work entries can require
-// twelve quoted findings, unlike four summaries. Leave room for reasoning.
+// Keep normal entries intact while bounding input and expected judgments.
+// Legacy selections retain their original response budget below.
 export function planReviewBatches(
   excerpts: AnalysisExcerpt[],
 ): AnalysisExcerpt[][] {
+  if (excerpts.some((excerpt) => excerpt.context !== undefined)) {
+    const contexts = new Map(
+      excerpts
+        .filter((excerpt) => excerpt.context !== undefined)
+        .map((excerpt) => [reviewEntryKey(excerpt), excerpt.context]),
+    );
+    const attachContexts = (items: AnalysisExcerpt[]) =>
+      items.map((item, index) => ({
+        ...item,
+        context: items
+          .slice(0, index)
+          .some((prior) => reviewEntryKey(prior) === reviewEntryKey(item))
+          ? undefined
+          : contexts.get(reviewEntryKey(item)),
+      }));
+    const groups: AnalysisExcerpt[][] = [];
+    for (const excerpt of excerpts) {
+      const last = groups.at(-1);
+      if (last && reviewEntryKey(last[0]) === reviewEntryKey(excerpt))
+        last.push(excerpt);
+      else groups.push([excerpt]);
+    }
+    const batches: AnalysisExcerpt[][] = [];
+    let batch: AnalysisExcerpt[] = [];
+    const fits = (items: AnalysisExcerpt[]) => {
+      const judgments = items.reduce(
+        (sum, item) => sum + semanticRulesFor(item.section).length,
+        0,
+      );
+      return (
+        judgments <= 18 &&
+        new Set(items.map(reviewEntryKey)).size <= 4 &&
+        JSON.stringify(reviewResponse(attachContexts(items)).input).length <=
+          18000
+      );
+    };
+    for (const group of groups) {
+      if (batch.length && !fits([...batch, ...group])) {
+        batches.push(batch);
+        batch = [];
+      }
+      if (fits(group)) {
+        batch.push(...group);
+        continue;
+      }
+      // Large entries may need several response batches. Every batch still
+      // receives the whole entry; a target bullet is never split or sampled.
+      for (const unit of group) {
+        if (batch.length && !fits([...batch, unit])) {
+          batches.push(batch);
+          batch = [];
+        }
+        batch.push(unit);
+      }
+    }
+    if (batch.length) batches.push(batch);
+    return batches.map(attachContexts);
+  }
   const batches: AnalysisExcerpt[][] = [];
   let batch: AnalysisExcerpt[] = [];
   for (const excerpt of excerpts) {

@@ -134,7 +134,12 @@ export function structureDiagnostics(
     const host = new URL(href).hostname.toLowerCase();
     return host === `${key}.com` || host.endsWith(`.${key}.com`);
   });
-  const excerpts = reportTextAnchors(content);
+  const excerpts = reportTextAnchors(content).filter(
+    (anchor) =>
+      !/^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:/iu.test(
+        anchor.excerpt.trim(),
+      ),
+  );
   const seen = new Set<string>();
   const duplicates = excerpts.filter(({ excerpt }) => {
     const key = excerpt

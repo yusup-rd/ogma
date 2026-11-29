@@ -128,10 +128,17 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       included.add(part.id);
       length += part.excerpt.length + 2;
     }
-    const reviewContext = entryParts
-      .filter((part) => included.has(part.id))
-      .map((part) => part.excerpt)
-      .join("\n\n");
+    const entryContext = entryParts.find(
+      (part) =>
+        part.contextId === context.contextId && part.context !== undefined,
+    )?.context;
+    const reviewContext =
+      entryContext && entryContext.length <= 6000
+        ? entryContext
+        : entryParts
+            .filter((part) => included.has(part.id))
+            .map((part) => part.excerpt)
+            .join("\n\n");
     let target: RewriteTarget;
     try {
       target = rewriteTarget(saved.document, anchor);

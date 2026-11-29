@@ -232,7 +232,7 @@ test("implementation-vague survives provider decoding, evidence validation and r
   assert.equal(detail.rating, 4);
   assert.equal(detail.state, "needs-attention");
   assert(detail.reason.includes("broad practice"));
-  assert(detail.action.includes("do not need to add another result"));
+  assert(detail.action.includes("concrete code or process change"));
   assert(detail.reviewerNote);
   assert(scoreReport(checks).score < 100);
 });

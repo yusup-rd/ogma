@@ -1,27 +1,20 @@
 import type { DraftContent } from "../../../../../packages/contracts/resume-content";
-import {
-  reportTextAnchors,
-  truncateReportExcerpt,
-} from "../resume-report-content";
-import {
-  reviewParagraphs,
-  splitReviewParagraph,
-  reviewPartEdges,
-} from "./resume-review-text";
+import { reportTextAnchors } from "../resume-report-content";
+import { reviewParagraphs, reviewUnits } from "./resume-review-text";
 
 export const reportExcerpts = (content: DraftContent) =>
   reportTextAnchors(content, reviewParagraphs)
     .flatMap((anchor) => {
-      const parts = splitReviewParagraph(anchor.excerpt);
-      const edges = reviewPartEdges(anchor.excerpt, parts);
-      return parts.map((excerpt, index) => ({
+      const units = reviewUnits(anchor.excerpt).filter(
+        (unit) => !unit.contextOnly,
+      );
+      return units.map((unit, index) => ({
         ...anchor,
-        ...edges[index],
-        excerpt,
-        label:
-          parts.length > 1
-            ? `${truncateReportExcerpt(anchor.label ?? "Resume text", 130)} · Part ${index + 1} of ${parts.length}`
-            : anchor.label,
+        excerpt: unit.text.replace(/\s+/gu, " ").trim(),
+        context: index === 0 ? anchor.excerpt : undefined,
+        contextId: `${anchor.section}:${anchor.entryId ?? "profile"}:${anchor.field}`,
+        entryLabel: anchor.label,
+        unitLabel: `${unit.bullet ? "Bullet" : "Passage"} ${index + 1} of ${units.length}`,
       }));
     })
     .map((anchor, index) => ({ ...anchor, id: `excerpt-${index + 1}` }));

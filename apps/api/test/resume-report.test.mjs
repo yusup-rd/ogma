@@ -288,8 +288,8 @@ test("consent includes writing beyond twenty parts without dropping long text or
     description: rich("x".repeat(900)),
   }));
   const excerpts = reportExcerpts(content);
-  assert.equal(excerpts.length, 61);
-  assert(excerpts.every((item) => item.excerpt.length <= 600));
+  assert.equal(excerpts.length, 31);
+  assert(excerpts.slice(1).every((item) => item.excerpt.length === 900));
   assert.equal(excerpts[0].excerpt, content.summary);
   assert(!JSON.stringify(excerpts).includes("PRIVATE_CONTACT"));
   for (let index = 0; index < 30; index++) {
@@ -559,6 +559,30 @@ test("88 percent has visible room for improvement, while all Good means full poi
   );
   assert(complete.every((check) => check.state === "good"));
   assert.equal(scoreReport(complete).score, 100);
+});
+
+test("rounding cannot hide a remaining gap behind a perfect category or total score", () => {
+  const checks = criteria.flatMap((rule) =>
+    Array.from({ length: 100 }, (_, index) => ({
+      ...diagnostic(
+        rule.id,
+        index === 0 && rule.id === "supporting-detail" ? 4 : 5,
+        "Reviewed",
+        "Keep",
+      ),
+      id: `${rule.id}:item-${index}`,
+    })),
+  );
+  const result = scoreReport(checks);
+  assert.equal(result.score, 99);
+  assert.equal(
+    result.categories.find((category) => category.id === "evidence").score,
+    99,
+  );
+  assert.equal(
+    result.categories.find((category) => category.id === "export").score,
+    100,
+  );
 });
 
 test("excerpt counts cannot change relative criterion weights", () => {

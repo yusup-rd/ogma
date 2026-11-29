@@ -15,6 +15,10 @@ export interface AnalysisExcerpt extends EvidenceAnchor {
   label?: string;
   partialStart?: boolean;
   partialEnd?: boolean;
+  context?: string;
+  contextId?: string;
+  entryLabel?: string;
+  unitLabel?: string;
 }
 export interface ReportDiagnostic {
   id: string;
@@ -31,6 +35,9 @@ export interface ReportDiagnostic {
   source: "measured" | "ai" | "advisory";
   reviewIssue?: AiIssue["code"];
   reviewerNote?: string;
+  entryLabel?: string;
+  unitLabel?: string;
+  reviewUnitId?: string;
 }
 export interface CategoryScore {
   id: ReportCategory;

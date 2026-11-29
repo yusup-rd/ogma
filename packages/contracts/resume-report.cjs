@@ -2,7 +2,7 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-2.3";
+const engineVersion = "ogma-report-3.0";
 const aiIssueSchema = z.object({
   code: z.enum([
     "configuration",
@@ -110,7 +110,7 @@ const anchorSchema = z.object({
   section: z.string().max(80),
   entryId: z.string().max(100).optional(),
   field: z.string().max(100),
-  excerpt: z.string().max(600),
+  excerpt: z.string().max(32000),
   page: z.int().positive().optional(),
 });
 const excerptSchema = anchorSchema.extend({
@@ -118,6 +118,10 @@ const excerptSchema = anchorSchema.extend({
   label: z.string().max(160).optional(),
   partialStart: z.boolean().optional(),
   partialEnd: z.boolean().optional(),
+  context: z.string().max(200000).optional(),
+  contextId: z.string().max(240).optional(),
+  entryLabel: z.string().max(160).optional(),
+  unitLabel: z.string().max(80).optional(),
 });
 const diagnosticSchema = z.object({
   id: z.string().max(100),
@@ -134,6 +138,9 @@ const diagnosticSchema = z.object({
   source: z.enum(["measured", "ai", "advisory"]),
   reviewIssue: aiIssueSchema.shape.code.optional(),
   reviewerNote: z.string().max(240).optional(),
+  entryLabel: z.string().max(160).optional(),
+  unitLabel: z.string().max(80).optional(),
+  reviewUnitId: z.string().max(100).optional(),
 });
 const stages = ["preparing", "parsing", "content", "skills", "recommendations"];
 const stageLabels = {
@@ -232,6 +239,7 @@ function diagnosticState(rating) {
 function scoreReport(checks) {
   let numerator = 0;
   let denominator = 0;
+  let hasGap = false;
   const breakdown = categories.map((category) => {
     const members = checks.filter((check) => check.category === category.id);
     const assessed = members.filter(
@@ -240,6 +248,8 @@ function scoreReport(checks) {
         check.confidence >= 0.75 &&
         ["good", "needs-attention"].includes(check.state),
     );
+    const categoryHasGap = assessed.some((check) => check.rating < 5);
+    hasGap ||= categoryHasGap;
     // Average within each criterion first: more excerpts must not increase its
     // share of the rubric relative to another assessed criterion.
     let weight = 0;
@@ -261,13 +271,20 @@ function scoreReport(checks) {
     denominator += category.weight * weight;
     return {
       ...category,
-      score: weight ? Math.round((100 * earned) / weight) : null,
+      score: weight
+        ? Math.min(
+            categoryHasGap ? 99 : 100,
+            Math.round((100 * earned) / weight),
+          )
+        : null,
       assessed: assessed.length,
       total: members.length,
     };
   });
   return {
-    score: denominator ? Math.round((100 * numerator) / denominator) : null,
+    score: denominator
+      ? Math.min(hasGap ? 99 : 100, Math.round((100 * numerator) / denominator))
+      : null,
     categories: breakdown,
   };
 }

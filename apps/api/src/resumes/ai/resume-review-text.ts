@@ -1,3 +1,4 @@
+import { continuesResumeBullet } from "@ogma/contracts/resolve-resume";
 import type {
   RichBlock,
   RichText,
@@ -7,18 +8,7 @@ const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
 const accomplishmentStart =
   /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu;
-const continuesImportedBullet = (previous: string, line: string) =>
-  Boolean(line.trim()) &&
-  !/[.!?;:…。！？][”’"')\]]?$/u.test(previous.trimEnd()) &&
-  !accomplishmentStart.test(line) &&
-  !/^(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:(?:\s|$))/u.test(line) &&
-  (/^\p{Ll}/u.test(line) ||
-    // Imported award titles can continue after a university acronym. Require
-    // a dated title/acronym cue rather than joining any capitalized paragraph.
-    (/(?:^|\s)[\p{Lu}\p{N}][\p{Lu}\p{N}.-]{1,}$/u.test(previous.trimEnd()) &&
-      /^\p{Lu}/u.test(line) &&
-      /(?:\b\d{4}\b|\([\p{Lu}\p{N}]{2,}\))/u.test(line)) ||
-    /(?:[,]|\b(?:and|or|the|a|an|for|with|in|of|to|by))\s*$/iu.test(previous));
+const continuesImportedBullet = continuesResumeBullet;
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
   !accomplishmentStart.test(line) &&
@@ -169,72 +159,4 @@ export function reviewUnits(text: string) {
     offset += raw.length + 1;
   }
   return units;
-}
-
-function reviewBoundaries(text: string) {
-  const boundaries = new Set([0, text.length]);
-  for (const unit of reviewUnits(text)) {
-    boundaries.add(unit.start);
-    boundaries.add(unit.end);
-    for (const segment of new Intl.Segmenter("en", {
-      granularity: "sentence",
-    }).segment(unit.text.replace(/\n/g, " "))) {
-      boundaries.add(
-        unit.start + segment.index + segment.segment.trimEnd().length,
-      );
-      boundaries.add(unit.start + segment.index + segment.segment.length);
-    }
-  }
-  return boundaries;
-}
-
-export function reviewPartEdges(value: string, parts: string[]) {
-  const text = unwrapReviewLines(value);
-  const boundaries = reviewBoundaries(text);
-  let cursor = 0;
-  return parts.map((part) => {
-    const start = text.indexOf(part, cursor);
-    if (start < 0)
-      throw new Error("Review part does not match normalized text.");
-    const end = start + part.length;
-    cursor = end;
-    // Whitespace at a split is not itself a thought boundary.
-    const previous = text.slice(0, start).trimEnd().length;
-    return {
-      ...(!boundaries.has(start) && !boundaries.has(previous)
-        ? { partialStart: true }
-        : {}),
-      ...(!boundaries.has(end) ? { partialEnd: true } : {}),
-    };
-  });
-}
-
-// Keep contiguous context, preferring sentence boundaries when a request part
-// fills up. Very long sentences continue at a word or Unicode boundary.
-export function splitReviewParagraph(value: string, limit = 600): string[] {
-  if (!Number.isInteger(limit) || limit < 2)
-    throw new RangeError(
-      "Review part length must be an integer of at least 2.",
-    );
-  let remaining = unwrapReviewLines(value);
-  const parts: string[] = [];
-  while (remaining.length > limit) {
-    let end = 0;
-    for (const boundary of reviewBoundaries(remaining))
-      if (boundary > end && boundary <= limit) end = boundary;
-    if (!end)
-      end = Math.max(
-        remaining.lastIndexOf(" ", limit),
-        remaining.lastIndexOf("\n", limit),
-      );
-    if (end <= 0) {
-      end = limit;
-      const last = remaining.charCodeAt(end - 1);
-      if (last >= 0xd800 && last <= 0xdbff) end--;
-    }
-    parts.push(remaining.slice(0, end).trimEnd());
-    remaining = remaining.slice(end).trimStart();
-  }
-  if (remaining) parts.push(remaining);
-  return parts;
 }

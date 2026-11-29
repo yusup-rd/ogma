@@ -169,7 +169,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           issues,
         });
       };
-      const budget = 4700 + Math.ceil(JSON.stringify(batch).length / 2);
+      const budget =
+        4700 +
+        Math.ceil(JSON.stringify(reviewResponse(batch).input).length / 2);
       try {
         if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
           const delay = this.tokensResetAt - Date.now();
@@ -230,6 +232,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
               ),
               id: `${rule}:${excerpt.id}`,
               source: "ai",
+              entryLabel: excerpt.entryLabel,
+              unitLabel: excerpt.unitLabel,
+              reviewUnitId: excerpt.id,
               weight:
                 (criteria.find((criterion) => criterion.id === rule)?.weight ??
                   0) / excerpts.length,

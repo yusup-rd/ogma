@@ -2,12 +2,6 @@ import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { providerFindings } from "./helpers/resume-ai-output.mjs";
-
-test("review part limits reject values that cannot make Unicode progress", () => {
-  for (const limit of [0, 1, -1, 2.5, NaN, Infinity])
-    assert.throws(() => splitReviewParagraph("😀 text", limit), RangeError);
-  assert.deepEqual(splitReviewParagraph("😀😀", 2), ["😀", "😀"]);
-});
 import { Buffer } from "node:buffer";
 import { setImmediate } from "node:timers/promises";
 import mammoth from "mammoth";
@@ -30,11 +24,7 @@ import {
   analysisConsentSchema,
   reportSchema,
 } from "@ogma/contracts/resume-report";
-import {
-  reviewParagraphs,
-  splitReviewParagraph,
-  reviewPartEdges,
-} from "../dist/resumes/ai/resume-review-text.js";
+import { reviewParagraphs } from "../dist/resumes/ai/resume-review-text.js";
 
 const empty = () => ({
   contact: {
@@ -210,10 +200,14 @@ test("imported award bullets join uppercase event continuations without consumin
     const original = JSON.stringify(content);
     const [part] = reportExcerpts(content);
     assert(part.excerpt.includes(`${start} ${continuation}`));
-    assert(part.excerpt.includes("\n• Received an academic distinction"));
+    assert(
+      reportExcerpts(content)[1].excerpt.includes(
+        "Received an academic distinction",
+      ),
+    );
     assert.equal(JSON.stringify(content), original);
     description.content.splice(1, 0, paragraph(""));
-    assert(reportExcerpts(content)[0].excerpt.includes(`${start}\n\n`));
+    assert(reportExcerpts(content)[0].context.includes(`${start}\n\n`));
   }
 });
 
@@ -266,7 +260,7 @@ test("project and education context retains proper names, acronyms and non-Latin
   const continued = reportExcerpts(content).filter(
     (item) => item.entryId === "portal",
   );
-  assert(continued.length > 1);
+  assert.equal(continued.length, 1);
   assert(
     continued.some((item) =>
       item.excerpt
@@ -324,37 +318,16 @@ test("AI text unwraps soft lines and hard breaks while keeping bullets, labels a
     "Builds reliable systems using TypeScript, PostgreSQL and distributed services.",
   );
   assert(
-    excerpts[1].excerpt.includes(
+    excerpts[1].context.includes(
       "\n• Built access controls for five user roles.\n\nLink:",
     ),
   );
   assert(
-    excerpts[1].excerpt.includes(
+    excerpts[1].context.includes(
       "Another complete paragraph.\n\nSeparate paragraph",
     ),
   );
   assert.equal(JSON.stringify(content), original);
-});
-
-test("long writing keeps complete sentences when possible and retains all remaining words and Unicode", () => {
-  const sentences = Array.from(
-    { length: 8 },
-    (_, index) =>
-      `Sentence ${index + 1} describes ${"reliable systems ".repeat(12)}clearly.`,
-  );
-  const text = sentences.join(" ");
-  const parts = splitReviewParagraph(text);
-  assert(parts.every((part) => part.length <= 600));
-  assert.equal(parts.join(" "), text);
-  assert(parts.every((part) => part.endsWith(".")));
-  const longSentence = "Разработка 🙂 ".repeat(100).trim();
-  const wordParts = splitReviewParagraph(longSentence);
-  assert.equal(wordParts.join(" "), longSentence);
-  assert(
-    wordParts.every(
-      (part) => part.length <= 600 && !/[\uD800-\uDBFF]$/.test(part),
-    ),
-  );
 });
 
 test("all consent text reaches bounded AI batches beyond twenty selections and one hundred findings", async (context) => {
@@ -419,6 +392,7 @@ test("all consent text reaches bounded AI batches beyond twenty selections and o
     sent.map((part) => {
       const excerpt = { ...part };
       delete excerpt.checks;
+      delete excerpt.contextRef;
       return excerpt;
     }),
     consent.excerpts,
@@ -667,7 +641,8 @@ test("Unicode excerpt limits never split a surrogate pair", () => {
   const content = empty();
   content.summary = "x".repeat(599) + "🙂";
   const excerpt = reportExcerpts(content)[0].excerpt;
-  assert.equal(excerpt.length, 599);
+  assert.equal(excerpt.length, 601);
+  assert(excerpt.endsWith("🙂"));
   assert(!/[\uD800-\uDBFF]$/.test(excerpt));
 });
 test("resolved selections remove unchecked bullets before consent or semantic evaluation", () => {
@@ -995,16 +970,6 @@ test("Word checks have independent renamed headings and linked-text expectations
   assert(Buffer.byteLength(expected.text) > 0);
 });
 
-test("word-boundary parts carry incomplete-thought flags without losing text", () => {
-  const value =
-    "Built " + "reliable ".repeat(100) + "systems. Maintained reports.";
-  const parts = splitReviewParagraph(value);
-  const edges = reviewPartEdges(value, parts);
-  assert.equal(edges[0].partialEnd, true);
-  assert.equal(edges[1].partialStart, true);
-  assert.equal(edges.at(-1).partialEnd, undefined);
-});
-
 test("labels preserve boundaries on both sides while ordinary wraps join", () => {
   const content = {
     type: "doc",
@@ -1016,43 +981,6 @@ test("labels preserve boundaries on both sides while ordinary wraps join", () =>
   };
   assert.deepEqual(reviewParagraphs(content), [
     "Tech: SQL\nBuilt useful reports.",
-  ]);
-});
-
-test("standalone labels and following-list prose retain real boundaries through splitting", () => {
-  const content = {
-    type: "doc",
-    content: [
-      {
-        type: "bulletList",
-        content: [
-          {
-            type: "listItem",
-            content: [
-              {
-                type: "paragraph",
-                content: [{ type: "text", text: "Built a service" }],
-              },
-            ],
-          },
-        ],
-      },
-      {
-        type: "paragraph",
-        content: [{ type: "text", text: "Independent paragraph." }],
-      },
-    ],
-  };
-  assert.deepEqual(reviewParagraphs(content), [
-    "• Built a service\n\nIndependent paragraph.",
-  ]);
-  const value = "Tech: SQL\nBuilt tools";
-  const parts = splitReviewParagraph(value, 11);
-  assert.deepEqual(parts, ["Tech: SQL", "Built tools"]);
-  assert.deepEqual(reviewPartEdges(value, parts), [{}, {}]);
-  assert.deepEqual(splitReviewParagraph("Tech:\nBuilt tools", 11), [
-    "Tech:",
-    "Built tools",
   ]);
 });
 
