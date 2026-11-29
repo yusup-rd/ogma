@@ -1,5 +1,6 @@
 "use client";
 
+import { ResumeSuggestion } from "./resume-suggestion";
 import { useState } from "react";
 import {
   LuCircleCheck,
@@ -7,20 +8,26 @@ import {
   LuInfo,
   LuMinus,
   LuArrowUpRight,
-  LuChevronDown,
 } from "react-icons/lu";
 import {
   ratingAnchors,
+  diagnosticState,
+  engineVersion,
   type EvidenceAnchor,
   type ReportDiagnostic,
   type ResumeReport,
 } from "@ogma/contracts/resume-report";
+import { Disclosure } from "@/components/ui/disclosure";
 import { formatPercent } from "@/lib/formatUtil";
 
 interface ResumeReportViewProps {
   report: ResumeReport;
   stale: boolean;
   onLocate: (anchor: EvidenceAnchor) => void;
+  resumeId: string;
+  dirty: boolean;
+  beforeRun: () => Promise<number | null>;
+  onApplied: () => void;
 }
 const stateLabels: Record<ReportDiagnostic["state"], string> = {
   good: "Good",
@@ -28,6 +35,22 @@ const stateLabels: Record<ReportDiagnostic["state"], string> = {
   advisory: "Advisory",
   "not-assessed": "Not assessed",
 };
+const stateColors: Record<ReportDiagnostic["state"], string> = {
+  good: "text-success",
+  "needs-attention": "text-warning",
+  advisory: "text-status-muted",
+  "not-assessed": "text-status-muted",
+};
+const stateSurfaces: Record<ReportDiagnostic["state"], string> = {
+  good: "aria-current:bg-success-soft",
+  "needs-attention": "aria-current:bg-warning-soft",
+  advisory: "aria-current:bg-status-muted-soft",
+  "not-assessed": "aria-current:bg-status-muted-soft",
+};
+const diagnosticLabel = (check: ReportDiagnostic) =>
+  check.state === "needs-attention" && check.rating === 4
+    ? "Could improve"
+    : stateLabels[check.state];
 const stateIcons = {
   good: LuCircleCheck,
   "needs-attention": LuCircleAlert,
@@ -39,22 +62,34 @@ export const ResumeReportView = ({
   report,
   stale,
   onLocate,
+  resumeId,
+  dirty,
+  beforeRun,
+  onApplied,
 }: ResumeReportViewProps) => {
   const [selected, setSelected] = useState<string>();
-  const priority = [...report.checks].sort(
+  const checks = report.checks.map((check) =>
+    ["good", "needs-attention"].includes(check.state) && check.rating !== null
+      ? { ...check, state: diagnosticState(check.rating) }
+      : check,
+  );
+  const priority = [...checks].sort(
     (a, b) =>
       Number(b.state === "needs-attention") -
       Number(a.state === "needs-attention"),
   );
-  const detail =
-    report.checks.find((check) => check.id === selected) ?? priority[0];
-  const attention = report.checks.filter(
+  const detail = checks.find((check) => check.id === selected) ?? priority[0];
+  const attention = checks.filter(
     (check) => check.state === "needs-attention",
   ).length;
-  const skipped = report.checks.filter(
+  const skipped = checks.filter(
     (check) => check.state === "not-assessed",
   ).length;
-  const good = report.checks.filter((check) => check.state === "good").length;
+  const good = checks.filter((check) => check.state === "good").length;
+  const unexplainedOldPartial =
+    detail?.source === "ai" &&
+    detail.rating === 4 &&
+    !report.engineVersion.startsWith(`${engineVersion}-`);
   const Icon = detail ? stateIcons[detail.state] : LuInfo;
   return (
     <div className="flex flex-col gap-5">
@@ -62,7 +97,7 @@ export const ResumeReportView = ({
         <div
           className="relative w-44 shrink-0 self-center text-center sm:self-auto"
           role="img"
-          aria-label={`Ogma score: ${report.score === null ? "not assessed" : `${report.score} out of 100`}`}
+          aria-label={`Score: ${report.score === null ? "not assessed" : `${report.score} out of 100`}`}
         >
           <svg viewBox="0 0 180 115" className="w-full" aria-hidden="true">
             <path
@@ -90,26 +125,24 @@ export const ResumeReportView = ({
               {report.score ?? "—"}
               <span className="text-sm font-normal text-muted"> /100</span>
             </span>
-            <span className="text-xs font-semibold text-muted">
-              Your Ogma estimate
-            </span>
+            <span className="text-xs font-semibold text-muted">Score</span>
           </div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h3 className="text-lg font-semibold">
-            {attention
-              ? "A clearer path to your next draft"
-              : "Your completed resume review"}
+            {attention ? "Improve your resume" : "Resume Check complete"}
           </h3>
           <p className="text-sm text-muted">
-            {attention} need attention · {good} good · {skipped} not assessed
+            <span className="text-warning">{attention} need attention</span> ·{" "}
+            <span className="text-success">{good} good</span> ·{" "}
+            <span className="text-status-muted">{skipped} not assessed</span>
           </p>
           <p className="text-xs leading-relaxed text-muted">
             {["complete", "partial"].includes(report.ai.status)
-              ? "Includes optional language analysis."
-              : "Deterministic checks only; unavailable language checks are excluded."}{" "}
-            This is an estimate of this export and its content, not an
-            employer’s ATS score.
+              ? "Includes AI writing feedback."
+              : "AI writing feedback is not included."}{" "}
+            Your ATS score covers the checks completed on this resume. Checks
+            that weren’t run don’t affect your score.
           </p>
           {report.ai.requested && (
             <p className="text-xs leading-relaxed text-muted">
@@ -123,10 +156,8 @@ export const ResumeReportView = ({
         className={`rounded-lg px-3 py-2 text-sm ${stale ? "bg-accent-soft text-accent" : "text-muted"}`}
       >
         {stale
-          ? "Previous report · the draft or analysis engine has changed. Run again before relying on this score."
+          ? "This report is out of date. Run Resume Check again for an updated score."
           : "Checked this saved draft."}{" "}
-        {report.format.toUpperCase()} · Revision {report.draftRevision} · Rubric{" "}
-        {report.rubricVersion}
       </p>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
         <nav
@@ -141,26 +172,20 @@ export const ResumeReportView = ({
               (check) => check.state === "needs-attention",
             ).length;
             return (
-              <details
+              <Disclosure
                 key={category.id}
-                open
-                className="group rounded-xl border border-line bg-paper"
-              >
-                <summary className="flex min-h-12 items-center justify-between gap-3 rounded-xl p-3 text-sm font-semibold active:bg-accent-soft">
-                  <span className="flex items-center gap-2">
-                    <LuChevronDown
-                      aria-hidden="true"
-                      className="size-3 shrink-0 group-open:rotate-180"
-                    />
-                    {category.label}
-                  </span>
+                defaultOpen
+                title={category.label}
+                contentClassName="p-2"
+                trailing={
                   <span className="text-accent tabular-nums">
                     {category.score === null
                       ? "—"
                       : formatPercent(category.score / 100)}
                   </span>
-                </summary>
-                <div className="flex flex-col gap-1 border-t border-line p-2">
+                }
+              >
+                <div className="flex flex-col gap-1">
                   <p className="px-2 py-1 text-xs text-muted">
                     {category.assessed}/{category.total} assessed ·{" "}
                     {issues
@@ -184,7 +209,7 @@ export const ResumeReportView = ({
                             .getElementById(`report-detail-${report.id}`)
                             ?.focus();
                         }}
-                        className="flex min-h-11 items-start gap-2 rounded-lg p-2 text-left text-xs hover:bg-canvas active:bg-accent-soft aria-current:bg-accent-soft aria-current:text-accent"
+                        className={`flex min-h-11 items-start gap-2 rounded-lg p-2 text-left text-xs hover:bg-canvas active:bg-accent-soft ${stateColors[check.state]} ${stateSurfaces[check.state]}`}
                       >
                         <StatusIcon
                           aria-hidden="true"
@@ -197,15 +222,18 @@ export const ResumeReportView = ({
                               {check.evidence[0].excerpt}
                             </span>
                           )}
-                          <span className="text-muted">
-                            {stateLabels[check.state]}
+                          <span className={stateColors[check.state]}>
+                            {check.rating !== null
+                              ? `${check.rating}/5 · `
+                              : ""}
+                            {diagnosticLabel(check)}
                           </span>
                         </span>
                       </button>
                     );
                   })}
                 </div>
-              </details>
+              </Disclosure>
             );
           })}
         </nav>
@@ -217,30 +245,38 @@ export const ResumeReportView = ({
               className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:sticky lg:top-20"
             >
               <div className="flex flex-col gap-3">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold text-accent">
+                <span
+                  className={`inline-flex items-center gap-2 text-xs font-semibold ${stateColors[detail.state]}`}
+                >
                   <Icon className="size-4" aria-hidden="true" />
-                  {stateLabels[detail.state]}
+                  {diagnosticLabel(detail)}
                 </span>
                 <h3 className="text-xl font-semibold tracking-tight">
                   {detail.label}
                 </h3>
-                <p className="text-sm leading-relaxed">{detail.reason}</p>
+                <p className="text-sm leading-relaxed">
+                  {unexplainedOldPartial
+                    ? "This earlier check gave 4/5 without recording a specific remaining gap. Run Resume Check again for an explanation and a suggested fix."
+                    : detail.reason}
+                </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted">
                 <span className="rounded-md bg-canvas px-2 py-1">
                   {detail.source === "ai"
-                    ? "Language analysis"
-                    : "Measured check"}
+                    ? "AI writing review"
+                    : "Resume check"}
                 </span>
                 <span className="rounded-md bg-canvas px-2 py-1">
                   {detail.rating === null
                     ? "Excluded from score"
                     : `${detail.rating}/5 · ${ratingAnchors[detail.rating]}`}
                 </span>
-                <span className="rounded-md bg-canvas px-2 py-1">
-                  Confidence {formatPercent(detail.confidence)}
-                  {detail.source === "ai" ? " · model estimate" : ""}
-                </span>
+                {detail.rating !== null && (
+                  <span className="rounded-md bg-canvas px-2 py-1">
+                    Confidence {formatPercent(detail.confidence)}
+                    {detail.source === "ai" ? " · model estimate" : ""}
+                  </span>
+                )}
               </div>
               <div className="flex flex-col gap-2">
                 <h4 className="text-sm font-semibold">Evidence</h4>
@@ -284,29 +320,39 @@ export const ResumeReportView = ({
                   {detail.state === "good" ? "Keep in mind" : "What to do next"}
                 </h4>
                 <p className="text-sm leading-relaxed text-muted">
-                  {detail.action}
+                  {unexplainedOldPartial
+                    ? "Run a new check to see what needs improvement. The older report did not explain the missing point."
+                    : detail.action}
                 </p>
               </div>
+              {detail.source === "ai" && detail.state === "needs-attention" && (
+                <ResumeSuggestion
+                  key={`${report.id}:${detail.id}`}
+                  resumeId={resumeId}
+                  reportId={report.id}
+                  checkId={detail.id}
+                  disabled={stale || dirty}
+                  beforeRun={beforeRun}
+                  onApplied={onApplied}
+                />
+              )}
             </article>
           )}
         </div>
       </div>
-      <details className="rounded-xl border border-line p-4">
-        <summary className="text-sm font-semibold">
-          How this score is calculated
-        </summary>
-        <div className="flex flex-col gap-3 pt-3 text-sm leading-relaxed text-muted">
+      <Disclosure title="How this score is calculated" highlight={false}>
+        <div className="flex flex-col gap-3 text-sm leading-relaxed text-muted">
           <p>
-            Each applicable criterion is rated from 0 to 5. Category weights are
-            export parsing 40%, sections and contact 20%, content evidence 25%,
-            and writing and consistency 15%. We normalize over assessed weights;
-            a confidence estimate below 75% is excluded.
+            Each completed check earns 0 to 5 points. Good means 5/5; 4/5 means
+            strong with room to improve. Readability counts for 40%, sections
+            and contact for 20%, content detail for 25%, and writing and
+            consistency for 15%. Skipped or uncertain checks are left out, and
+            the remaining checks make up your score.
           </p>
           <p>
-            Weights and thresholds are provisional. A high score means this
-            document passed most assessed Ogma checks. It does not predict
-            hiring outcomes. Scores with different assessed checks are not
-            directly comparable.
+            A higher score means your resume passed more of the completed ATS
+            checks. It does not guarantee an interview. Compare reports that
+            include the same checks; adding AI feedback can change the score.
           </p>
           <p>{report.ai.message}</p>
           <p>
@@ -318,7 +364,7 @@ export const ResumeReportView = ({
             job.
           </p>
         </div>
-      </details>
+      </Disclosure>
     </div>
   );
 };

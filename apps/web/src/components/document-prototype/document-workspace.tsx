@@ -6,10 +6,12 @@ import {
   LuPalette,
   LuListChecks,
 } from "react-icons/lu";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useCallback, useRef, useState } from "react";
+import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
+import { useResumeFindingFocus } from "@/hooks/resumes/use-resume-finding-focus";
 import type { SavedResume } from "@ogma/contracts/resume-workspace";
 import { ResumeLibraryDialog } from "@/components/content-library/resume-library-dialog";
 import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
@@ -77,10 +79,30 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     model.document,
     hasSectionDrafts,
   );
-  const [screen, setScreen] = useState<"Content" | "Design" | "Resume Check">(
-    "Content",
-  );
-  const [checkOpened, setCheckOpened] = useState(false);
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab");
+  const screen =
+    tab === "design"
+      ? "Design"
+      : tab === "resume-check"
+        ? "Resume Check"
+        : "Content";
+  const setScreen = (next: "Content" | "Design" | "Resume Check") => {
+    const url = new URL(window.location.href);
+    if (next === "Content") url.searchParams.delete("tab");
+    else
+      url.searchParams.set(
+        "tab",
+        next === "Design" ? "design" : "resume-check",
+      );
+    // Next copies its router state; the workspace history wrapper keeps its
+    // guard position. Passing Next's internal state would bypass URL syncing.
+    window.history.replaceState(null, "", url);
+  };
+  const [findingFocus, setFindingFocus] = useState<EvidenceAnchor | null>(null);
+  const clearFindingFocus = useCallback(() => setFindingFocus(null), []);
+  useResumeFindingFocus(findingFocus, screen, clearFindingFocus);
+  const [checkOpened, setCheckOpened] = useState(screen === "Resume Check");
   const [mobileView, setMobileView] = useState<"Edit" | "Preview">("Edit");
   const [leaving, setLeaving] = useState(false);
   const [leaveAfterPreview, setLeaveAfterPreview] = useState(false);
@@ -468,7 +490,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
               </>
             )}
             <div hidden={screen !== "Resume Check"}>
-              {checkOpened && (
+              {(checkOpened || screen === "Resume Check") && (
                 <ResumeCheck
                   resumeId={resume.id}
                   documentKey={JSON.stringify(model.document)}
@@ -477,48 +499,13 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   dirty={hasSectionDrafts || autosave.previewChanged}
                   beforeRun={requireSavedSections}
                   onConflict={autosave.reportConflict}
+                  onApplied={autosave.reloadFromServer}
                   onLocate={(anchor) => {
                     setScreen(
                       anchor.section === "design" ? "Design" : "Content",
                     );
                     setMobileView("Edit");
-                    requestAnimationFrame(() => {
-                      const section = Array.from(
-                        document.querySelectorAll<HTMLElement>(
-                          "[data-editor-section]",
-                        ),
-                      ).find(
-                        (element) =>
-                          element.dataset.editorSection === anchor.section,
-                      );
-                      const disclosure =
-                        section?.querySelector<HTMLButtonElement>(
-                          "[data-section-disclosure]",
-                        );
-                      if (disclosure?.getAttribute("aria-expanded") === "false")
-                        disclosure.click();
-                      disclosure?.focus();
-                      section?.scrollIntoView({ block: "center" });
-                      if (anchor.entryId)
-                        requestAnimationFrame(() => {
-                          const entry = Array.from(
-                            section?.querySelectorAll<HTMLElement>(
-                              "[data-editor-entry]",
-                            ) ?? [],
-                          ).find(
-                            (element) =>
-                              element.dataset.editorEntry === anchor.entryId,
-                          );
-                          const toggle =
-                            entry?.querySelector<HTMLButtonElement>(
-                              "button[aria-expanded]",
-                            );
-                          if (toggle?.getAttribute("aria-expanded") === "false")
-                            toggle.click();
-                          toggle?.focus();
-                          entry?.scrollIntoView({ block: "center" });
-                        });
-                    });
+                    setFindingFocus(anchor);
                   }}
                 />
               )}

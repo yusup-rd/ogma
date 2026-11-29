@@ -1,5 +1,6 @@
 "use client";
 
+import { LuLoaderCircle } from "react-icons/lu";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,7 +14,7 @@ import {
 } from "@ogma/contracts/resume-report";
 import { requestResume, ResumeRequestError } from "@/lib/resumes/resume-api";
 import { resumeReportQuery } from "@/lib/queries/resume-report-queries";
-import { formatDateTime } from "@/lib/formatUtil";
+import { formatReportDateTime } from "@/lib/formatUtil";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ResumeReportView } from "./resume-report";
@@ -28,6 +29,7 @@ interface ResumeCheckProps {
   beforeRun: () => Promise<number | null>;
   onConflict: () => void;
   onLocate: (anchor: EvidenceAnchor) => void;
+  onApplied: () => void;
 }
 
 const ResumeCheck = ({
@@ -39,6 +41,7 @@ const ResumeCheck = ({
   beforeRun,
   onConflict,
   onLocate,
+  onApplied,
 }: ResumeCheckProps) => {
   const client = useQueryClient();
   const [starting, setStarting] = useState(false);
@@ -157,13 +160,13 @@ const ResumeCheck = ({
       <div className="flex flex-col gap-2">
         <h2 className="text-2xl font-semibold tracking-tight">Resume Check</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-muted">
-          Understand what survives your export, where your experience needs more
-          detail, and what to improve next.
+          Check your resume for common ATS issues and get clear steps to improve
+          it.
         </p>
       </div>
       <div className="flex flex-col gap-3 rounded-xl border border-line p-4">
         <p className="text-sm text-muted">
-          PDF checks and AI writing feedback in one report. Your CV stays
+          Check your resume’s readability, structure, and writing. Your CV stays
           unchanged.
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -190,8 +193,7 @@ const ResumeCheck = ({
           </button>
         </div>
         <p className="text-xs text-muted">
-          Based on your PDF export. You’ll confirm before any CV text is sent
-          for AI review.
+          You’ll confirm before any CV text is sent for AI review.
         </p>
       </div>
       {notice && (
@@ -239,9 +241,18 @@ const ResumeCheck = ({
               <li
                 key={stage}
                 aria-current={active.stage === stage ? "step" : undefined}
-                className="rounded-md bg-paper px-2 py-1 aria-current:font-semibold aria-current:text-accent"
+                className="inline-flex items-center gap-1.5 rounded-md bg-paper px-2 py-1 aria-current:font-semibold aria-current:text-accent"
               >
-                {index < stages.indexOf(active.stage) ? "✓ " : ""}
+                {active.stage === stage ? (
+                  <LuLoaderCircle
+                    aria-hidden="true"
+                    className="size-3.5 animate-spin motion-reduce:animate-none"
+                  />
+                ) : index < stages.indexOf(active.stage) ? (
+                  "✓ "
+                ) : (
+                  ""
+                )}
                 {stageLabels[stage]}
               </li>
             ))}
@@ -263,9 +274,6 @@ const ResumeCheck = ({
           <p className="text-sm text-muted">
             Run your first detailed report to see category scores, findings and
             specific next steps.
-            {query.data?.legacyAvailable
-              ? " Your earlier basic reports remain stored; run again to use the new rubric."
-              : ""}
           </p>
         </div>
       )}
@@ -278,40 +286,19 @@ const ResumeCheck = ({
             onValueChange={setSelectedHistory}
             options={(query.data?.history ?? []).map((report) => ({
               value: report.id,
-              label: `Revision ${report.draftRevision} · ${formatDateTime(report.createdAt, "UTC")} UTC${report.status === "incomplete" ? " · incomplete" : ""}`,
+              label: `Revision ${report.draftRevision} · ${formatReportDateTime(report.createdAt)}${report.status === "incomplete" ? " · incomplete" : ""}`,
             }))}
           />
         </label>
-      )}
-      {query.data?.legacyResult && (
-        <details className="rounded-xl border border-line p-4">
-          <summary className="text-sm font-semibold">
-            Previous basic report · rubric 1 ·{" "}
-            {query.data.legacyResult.score ?? "incomplete"}/100
-          </summary>
-          <div className="flex flex-col gap-3 pt-3">
-            <p className="text-xs text-muted">
-              Stored for reference. Its binary score is not comparable with the
-              new graded rubric.
-            </p>
-            {query.data.legacyResult.checks.map((check) => (
-              <div
-                key={check.id}
-                className="flex flex-col gap-1 rounded-lg bg-canvas p-3"
-              >
-                <p className="text-sm font-medium">
-                  {check.label} · {check.status}
-                </p>
-                <p className="text-xs text-muted">{check.fix}</p>
-              </div>
-            ))}
-          </div>
-        </details>
       )}
       {result && (
         <ResumeReportView
           key={result.id}
           report={result}
+          resumeId={resumeId}
+          dirty={dirty}
+          beforeRun={beforeRun}
+          onApplied={onApplied}
           stale={stale}
           onLocate={onLocate}
         />

@@ -1,0 +1,91 @@
+import { useEffect } from "react";
+import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
+
+export function useResumeFindingFocus(
+  anchor: EvidenceAnchor | null,
+  screen: string,
+  onFocused: () => void,
+) {
+  useEffect(() => {
+    if (!anchor) return;
+    let finished = false;
+    const locate = () => {
+      if (finished) return;
+      const section = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-editor-section]"),
+      ).find((node) => node.dataset.editorSection === anchor.section);
+      const scope =
+        anchor.section === "design"
+          ? document.querySelector<HTMLElement>(
+              '[aria-label="Resume controls"]',
+            )
+          : section;
+      if (!scope || scope.closest("[hidden]")) return;
+      const sectionToggle = scope.querySelector<HTMLButtonElement>(
+        "[data-section-disclosure]",
+      );
+      if (sectionToggle?.getAttribute("aria-expanded") === "false") {
+        sectionToggle.click();
+        return;
+      }
+      let target = scope;
+      if (anchor.entryId) {
+        const entry = Array.from(
+          scope.querySelectorAll<HTMLElement>("[data-editor-entry]"),
+        ).find((node) => node.dataset.editorEntry === anchor.entryId);
+        if (!entry) return;
+        const toggle = entry.querySelector<HTMLButtonElement>(
+          "button[aria-expanded]",
+        );
+        if (toggle?.getAttribute("aria-expanded") === "false") {
+          toggle.click();
+          return;
+        }
+        target = entry;
+        if (anchor.field.startsWith("project:")) {
+          target =
+            Array.from(
+              entry.querySelectorAll<HTMLElement>("[data-editor-project]"),
+            ).find(
+              (node) => node.dataset.editorProject === anchor.field.slice(8),
+            ) ?? entry;
+        }
+      }
+      const control = target.querySelector<HTMLElement>(
+        anchor.section === "summary"
+          ? 'textarea[aria-label="Professional Summary"]'
+          : anchor.field === "description" ||
+              anchor.field.startsWith("project:")
+            ? '[contenteditable="true"][role="textbox"]'
+            : 'textarea, [contenteditable="true"][role="textbox"], input:not([type="checkbox"])',
+      );
+      if (!control || control.closest("[hidden]")) return;
+      finished = true;
+      control.focus({ preventScroll: true });
+      if (
+        control instanceof HTMLTextAreaElement ||
+        control instanceof HTMLInputElement
+      ) {
+        const start = control.value.indexOf(anchor.excerpt);
+        if (start >= 0)
+          control.setSelectionRange(start, start + anchor.excerpt.length);
+      }
+      control.scrollIntoView({ block: "center", behavior: "instant" });
+      onFocused();
+    };
+    const observer = new MutationObserver(locate);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "aria-expanded", "contenteditable"],
+    });
+    locate();
+    const timeout = window.setTimeout(() => observer.disconnect(), 8000);
+    return () => {
+      finished = true;
+      observer.disconnect();
+      window.clearTimeout(timeout);
+    };
+  }, [anchor, screen, onFocused]);
+}
