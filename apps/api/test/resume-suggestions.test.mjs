@@ -568,3 +568,58 @@ test("negation, Unicode metrics and distinct claim associations survive fact che
     }),
   );
 });
+
+test("a prose suggestion after a list never absorbs the preceding unfinished bullet", () => {
+  const source = document();
+  source.content.experience[0].description.content = [
+    {
+      type: "bulletList",
+      content: [
+        {
+          type: "listItem",
+          attrs: { id: "keep" },
+          content: [paragraph("Built a service")],
+        },
+      ],
+    },
+    paragraph("Maintained useful reports."),
+  ];
+  const before = globalThis.structuredClone(
+    source.content.experience[0].description.content[0],
+  );
+  const target = rewriteTarget(source, {
+    ...anchor,
+    excerpt: "useful reports",
+  });
+  assert.equal(target.before, "Maintained useful reports.");
+  const result = applyRewrite(source, target, "Maintained reports.");
+  assert.deepEqual(result.content.experience[0].description.content[0], before);
+  assert.equal(
+    result.content.experience[0].description.content[1].content[0].text,
+    "Maintained reports.",
+  );
+});
+
+test("metric rewrites preserve direction and action while article changes remain allowed", () => {
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced latency by 20%.",
+      "",
+      "Improved latency by 20%.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Increased conversion by 20%.",
+      "",
+      "Reduced conversion by 20%.",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Reduced latency by 20%.",
+      "",
+      "Reduced the latency by 20%.",
+    ),
+  );
+});

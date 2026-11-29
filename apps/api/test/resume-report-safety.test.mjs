@@ -1002,3 +1002,53 @@ test("standalone labels and following-list prose retain real boundaries through 
     "Built tools",
   ]);
 });
+
+test("summary edge flags use the same soft-wrap normalization as the sent text", () => {
+  const content = empty();
+  content.summary = "Built useful\nreports.";
+  const excerpts = reportExcerpts(content);
+  assert.equal(excerpts[0].excerpt, "Built useful reports.");
+  assert.equal(excerpts[0].partialStart, undefined);
+  assert.equal(excerpts[0].partialEnd, undefined);
+  const checks = validateSemanticFindings(
+    {
+      findings: [
+        {
+          excerptId: excerpts[0].id,
+          ruleId: "clarity",
+          observation: "wording-vague",
+          rating: 4,
+          confidence: 0.9,
+          quote: excerpts[0].excerpt,
+        },
+      ],
+    },
+    excerpts,
+  );
+  assert.equal(checks[0].rating, 4);
+});
+
+test("hard breaks retain bullet and label starts but ordinary hard wraps rejoin", () => {
+  const rich = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Built useful" },
+          { type: "hardBreak" },
+          { type: "text", text: "reports." },
+          { type: "hardBreak" },
+          { type: "text", text: "• Fixed defects." },
+          { type: "hardBreak" },
+          { type: "text", text: "Tech: SQL" },
+          { type: "hardBreak" },
+          { type: "text", text: "Maintained tools." },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(reviewParagraphs(rich), [
+    "Built useful reports.\n• Fixed defects.\nTech: SQL\nMaintained tools.",
+  ]);
+});

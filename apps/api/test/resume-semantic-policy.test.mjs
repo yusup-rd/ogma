@@ -234,3 +234,36 @@ test("prose evidence cannot approve rewriting several sentences; a single bullet
     4,
   );
 });
+
+test("technology and link labels cannot be penalized as accomplishments", () => {
+  for (const label of [
+    "Tech: SQL",
+    "Tech Stack: TypeScript",
+    "Tools: SQL",
+    "Link: https://example.test",
+  ]) {
+    const excerpt = {
+      id: "one",
+      section: "projects",
+      field: "description",
+      excerpt: label + "\nBuilt useful tools.",
+    };
+    const check = (quote) =>
+      validateSemanticFindings(
+        {
+          findings: [
+            findings(
+              excerpt,
+              "supporting-detail",
+              "outcome-context-limited",
+              quote,
+              4,
+            ),
+          ],
+        },
+        [excerpt],
+      ).find((item) => item.id.startsWith("supporting-detail:"));
+    assert.equal(check(label).rating, null);
+    assert.equal(check("Built useful tools.").rating, 4);
+  }
+});

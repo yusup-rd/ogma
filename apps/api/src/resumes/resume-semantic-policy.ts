@@ -40,6 +40,7 @@ export function quotesCompleteThought(quote: string, excerpt: AnalysisExcerpt) {
   const units = reviewUnits(excerpt.excerpt);
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
   return units.some((unit, index) => {
+    if (unit.contextOnly) return false;
     const text = normalize(unit.text);
     const partialStart = index === 0 && excerpt.partialStart;
     const partialEnd = index === units.length - 1 && excerpt.partialEnd;

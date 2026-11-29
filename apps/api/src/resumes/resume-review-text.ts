@@ -28,9 +28,8 @@ const unwrapReviewLines = (value: string) => {
 
 const paragraphText = (block: Extract<RichBlock, { type: "paragraph" }>) =>
   (block.content ?? [])
-    .map((inline) => (inline.type === "text" ? inline.text : " "))
+    .map((inline) => (inline.type === "text" ? inline.text : "\n"))
     .join("")
-    .replace(/\s+/gu, " ")
     .trim();
 
 const reviewBlocks = (blocks: RichBlock[]): string =>
@@ -62,8 +61,13 @@ export function reviewParagraphs(text: RichText): string[] {
 }
 
 export function reviewUnits(text: string) {
-  const units: { text: string; start: number; end: number; bullet: boolean }[] =
-    [];
+  const units: {
+    text: string;
+    start: number;
+    end: number;
+    bullet: boolean;
+    contextOnly: boolean;
+  }[] = [];
   const label = /^[^:\n]{1,50}:(?:\s|$)/u;
   const bullet = /^(?:[•●▪*-]\s|\d+[.)]\s)/u;
   let offset = 0;
@@ -84,7 +88,17 @@ export function reviewUnits(text: string) {
     ) {
       last.text = text.slice(last.start, end);
       last.end = end;
-    } else units.push({ text: line, start, end, bullet: bullet.test(line) });
+    } else
+      units.push({
+        text: line,
+        start,
+        end,
+        bullet: bullet.test(line),
+        contextOnly:
+          /^(?:tech(?:nology|nologies|\s*stack)?|stack|links?|tools|skills)\s*:(?:\s|$)/iu.test(
+            line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, ""),
+          ),
+      });
     previousLabel = label.test(line);
     if (line) separated = false;
     offset += raw.length + 1;
@@ -109,11 +123,14 @@ function reviewBoundaries(text: string) {
   return boundaries;
 }
 
-export function reviewPartEdges(text: string, parts: string[]) {
+export function reviewPartEdges(value: string, parts: string[]) {
+  const text = unwrapReviewLines(value);
   const boundaries = reviewBoundaries(text);
   let cursor = 0;
   return parts.map((part) => {
     const start = text.indexOf(part, cursor);
+    if (start < 0)
+      throw new Error("Review part does not match normalized text.");
     const end = start + part.length;
     cursor = end;
     // Whitespace at a split is not itself a thought boundary.

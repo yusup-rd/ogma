@@ -70,8 +70,9 @@ function flatten(value: string | RichText) {
   const runs: Run[] = [];
   const items: { start: number; end: number; markerEnd: number }[] = [];
   const walk = (blocks: RichBlock[]) => {
-    for (const block of blocks) {
+    for (const [index, block] of blocks.entries()) {
       if (block.type === "paragraph") {
+        if (index > 0 && blocks[index - 1].type !== "paragraph") text += "\n";
         for (const inline of block.content ?? []) {
           const start = text.length;
           text += inline.type === "text" ? inline.text : "\n";
@@ -165,8 +166,8 @@ export function rewriteTarget(
   if (nextBullet >= 0 && nextBullet < end) end = nextBullet;
   while (source.normalized[start] === " ") start++;
   while (source.normalized[end - 1] === " ") end--;
-  let rawStart = source.map[start],
-    rawEnd = source.map[end - 1] + 1;
+  let rawStart = Math.max(source.map[start], unit.start),
+    rawEnd = Math.min(source.map[end - 1] + 1, unit.end);
   // Sentence segmentation must never absorb an adjacent blank paragraph or
   // another list item. These boundaries refer to actual source blocks.
   for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
@@ -331,13 +332,20 @@ export function validateRewriteFacts(
     text
       .split(/[,;!?]|\.(?=\s|$)|\b(?:and|while)\b/iu)
       .filter((clause) => numbers(clause).length);
+  // Action and directional words carry the meaning of a metric. Only omit
+  // grammatical words here, even when a verb is allowed as general wording.
+  const metricGrammar = new Set(
+    words(
+      "a an the this that these those I my and or to of for with by in on at from into through was were is are as it its their our which while",
+    ),
+  );
   const signature = (text: string) =>
     words(
       text
         .replace(/^(?:used|using)\s+.+?\s+to\s+/iu, "")
         .replace(/\b(?:using|with|through)\s+[^,;.!?]+/giu, ""),
     )
-      .filter((word) => !neutral.includes(word))
+      .filter((word) => !metricGrammar.has(word))
       .join(" ");
   const originals = clauses(before + ";" + detail);
   if (
