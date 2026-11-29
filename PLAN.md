@@ -94,6 +94,8 @@ After the private builder release, add Clerk authentication for multiple users a
 
 ### Resume Check reliability and revision visibility
 
+- Completed: let the main report scroll reveal finding details while the desktop findings sidebar scrolls independently. Remove the redundant Suggested heading. Add concise AI reviewer notes in existing batch responses, context-aware rewrite explanations and editable hypothetical examples, optional follow-up details alongside supported rewrites, and readable consent passages. Replace positioned document bullets with native markers to preserve mixed paragraph/list extraction order; retain broader reading-order measurement as a separate release requirement.
+
 - Completed: replace the AI findings array with required per-check response slots; resolve whitespace-only evidence differences to original source text; repair supported imported bullet continuations; preserve exact exclusion reasons and per-batch coverage. Add synthetic regressions for malformed slots, changed claims, imported root-paragraph wraps and unchanged neighboring content. Broader fixture calibration remains a release requirement.
 
 - Completed: persist safe AI failure categories and request counts; distinguish provider limits, access/configuration errors, network/timeouts, malformed/truncated responses, unverified feedback, and insufficient evidence. Show semantic red incomplete-review messaging and clearly scoped Non-AI score / Partial score labels. Old reports without a reason remain readable and explicitly unknown.
