@@ -60,6 +60,10 @@ export function reviewParagraphs(text: RichText): string[] {
 // Keep contiguous context, preferring sentence boundaries when a request part
 // fills up. Very long sentences continue at a word or Unicode boundary.
 export function splitReviewParagraph(value: string, limit = 600): string[] {
+  if (!Number.isInteger(limit) || limit < 2)
+    throw new RangeError(
+      "Review part length must be an integer of at least 2.",
+    );
   let remaining = unwrapReviewLines(value);
   const parts: string[] = [];
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });

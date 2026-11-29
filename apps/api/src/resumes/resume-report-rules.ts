@@ -329,18 +329,25 @@ export function exportDiagnostics(
         destinationKey(target.url) === destinationKey(link.url),
     );
     if (position < 0) {
-      const sameDestination = remainingLinks.find(
+      const destinations = remainingLinks.filter(
         (target) => destinationKey(target.url) === destinationKey(link.url),
       );
-      const sameLabel = remainingLinks.find(
+      const labels = remainingLinks.filter(
         (target) => labelKey(target.label) === labelKey(link.label),
       );
-      const observed = sameDestination ?? sameLabel;
-      const problem = sameDestination
-        ? `The link is clickable, but its displayed text could not be verified. Detected text: “${sameDestination.label}”.`
+      const sameLabel = labels.length === 1 ? labels[0] : undefined;
+      const sameDestination =
+        destinations.length === 1 ? destinations[0] : undefined;
+      const ambiguous =
+        labels.length > 1 || (!sameLabel && destinations.length > 1);
+      const observed = ambiguous ? undefined : (sameLabel ?? sameDestination);
+      const problem = ambiguous
+        ? "Several exported links match this text or destination, so this link could not be verified."
         : sameLabel
           ? `The exported link opens ${sameLabel.url} instead.`
-          : "This clickable link was not found in the exported resume.";
+          : sameDestination
+            ? `The link is clickable, but its displayed text could not be verified. Detected text: “${sameDestination.label}”.`
+            : "This clickable link was not found in the exported resume.";
       linkProblems.push({
         section: "export",
         field: "Affected link",

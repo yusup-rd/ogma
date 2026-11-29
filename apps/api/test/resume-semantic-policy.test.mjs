@@ -135,3 +135,31 @@ test("four points is an actionable supported gap, never a perfect good result", 
   )[0];
   assert.equal(inconsistent.rating, null);
 });
+
+test("a complete bullet before a technology label remains eligible for a gap", () => {
+  const excerpt = {
+    id: "one",
+    section: "projects",
+    field: "description",
+    excerpt:
+      "• Built a service for customers\nTech: TypeScript\nLink: https://example.test",
+  };
+  const checks = validateSemanticFindings(
+    {
+      findings: [
+        findings(
+          excerpt,
+          "supporting-detail",
+          "outcome-context-limited",
+          "Built a service for customers",
+          4,
+        ),
+      ],
+    },
+    [excerpt],
+  );
+  assert.equal(
+    checks.find((check) => check.id.startsWith("supporting-detail:")).rating,
+    4,
+  );
+});

@@ -1,5 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+
+test("review part limits reject values that cannot make Unicode progress", () => {
+  for (const limit of [0, 1, -1, 2.5, NaN, Infinity])
+    assert.throws(() => splitReviewParagraph("😀 text", limit), RangeError);
+  assert.deepEqual(splitReviewParagraph("😀😀", 2), ["😀", "😀"]);
+});
 import { Buffer } from "node:buffer";
 import { setImmediate } from "node:timers/promises";
 import mammoth from "mammoth";

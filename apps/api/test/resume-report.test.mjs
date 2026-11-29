@@ -555,3 +555,18 @@ test("88 percent has visible room for improvement, while all Good means full poi
   assert(complete.every((check) => check.state === "good"));
   assert.equal(scoreReport(complete).score, 100);
 });
+
+test("excerpt counts cannot change relative criterion weights", () => {
+  const support = diagnostic("supporting-detail", 4, "Gap", "Clarify");
+  const ownership = diagnostic("ownership", 5, "Complete", "Keep");
+  for (const count of [1, 3, 20]) {
+    const checks = [
+      ownership,
+      ...Array.from({ length: count }, (_, index) => ({
+        ...support,
+        id: `supporting-detail:${index}`,
+      })),
+    ];
+    assert.equal(scoreReport(checks).score, 88);
+  }
+});

@@ -94,3 +94,39 @@ test("link findings identify only failures and explain the expected action", () 
   assert.match(check.evidence[2].excerpt, /clickable link was not found/);
   assert.match(check.action, /your contact details need no changes/);
 });
+
+test("swapped destinations identify the wrong target and repeated labels report uncertainty", () => {
+  const links = [
+    { label: "Portfolio", url: "https://example.test/work" },
+    { label: "Writing", url: "https://example.test/articles" },
+  ];
+  const inspection = {
+    text: "",
+    headings: [],
+    links,
+    overflow: false,
+    detachedHeadings: false,
+    smallText: false,
+    pageCount: 1,
+  };
+  const check = (observed) =>
+    exportDiagnostics(
+      { contact: { firstName: "", lastName: "", phone: "", email: "" } },
+      inspection,
+      { text: "", pageCount: 1, links: observed },
+      "pdf",
+    ).find((item) => item.id === "links");
+  const swapped = check([
+    { ...links[0], url: links[1].url },
+    { ...links[1], url: links[0].url },
+  ]);
+  assert.match(
+    swapped.evidence[0].excerpt,
+    /opens https:\/\/example.test\/articles instead/,
+  );
+  const ambiguous = check([
+    { label: "Portfolio", url: "https://example.test/one" },
+    { label: "Portfolio", url: "https://example.test/two" },
+  ]);
+  assert.match(ambiguous.evidence[0].excerpt, /Several exported links/);
+});

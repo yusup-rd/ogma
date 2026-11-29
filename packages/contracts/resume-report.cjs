@@ -150,11 +150,23 @@ function scoreReport(checks) {
         check.confidence >= 0.75 &&
         ["good", "needs-attention"].includes(check.state),
     );
-    const weight = assessed.reduce((sum, check) => sum + check.weight, 0);
-    const earned = assessed.reduce(
-      (sum, check) => sum + (check.weight * check.rating) / 5,
-      0,
-    );
+    // Average within each criterion first: more excerpts must not increase its
+    // share of the rubric relative to another assessed criterion.
+    let weight = 0;
+    let earned = 0;
+    for (const criterion of criteria.filter(
+      (item) => item.category === category.id,
+    )) {
+      const judgments = assessed.filter(
+        (check) => check.id.split(":")[0] === criterion.id,
+      );
+      if (!judgments.length) continue;
+      const average =
+        judgments.reduce((sum, check) => sum + check.rating, 0) /
+        judgments.length;
+      weight += criterion.weight;
+      earned += (criterion.weight * average) / 5;
+    }
     numerator += category.weight * earned;
     denominator += category.weight * weight;
     return {

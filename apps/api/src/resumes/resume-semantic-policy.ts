@@ -36,7 +36,9 @@ export function quotesCompleteThought(quote: string, excerpt: AnalysisExcerpt) {
       .trim()
       .replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, "");
   const target = normalize(quote);
-  const units = excerpt.excerpt.split(/\n(?=\s*(?:[•●▪*-]\s|\d+[.)]\s))/u);
+  const units = excerpt.excerpt.split(
+    /\n\s*\n|\n(?=\s*(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:\s))/u,
+  );
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
   return units.some((unit) => {
     const text = normalize(unit);
