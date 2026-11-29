@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { z } from "zod";
 import { engineVersion } from "@ogma/contracts/resume-report";
 
@@ -39,9 +39,19 @@ export const reportVersions = {
       "resume-word-report-inputs.js",
     ].map((file) => join(__dirname, file)),
     readModule.resolve("@ogma/contracts/resume-report"),
+    readModule.resolve("@ogma/contracts/resolve-resume"),
+    join(
+      dirname(readModule.resolve("@ogma/contracts/resolve-resume")),
+      "rich-text-flow.cjs",
+    ),
   ])}`,
   parserVersion: `pdfjs-${packageVersion("pdfjs-dist")}/mammoth-${packageVersion("mammoth")}/${fingerprint([join(__dirname, "../imports/extract-import-process.js")])}`,
   rendererVersion: `ogma-${fingerprint([
+    readModule.resolve("@ogma/contracts/resolve-resume"),
+    join(
+      dirname(readModule.resolve("@ogma/contracts/resolve-resume")),
+      "rich-text-flow.cjs",
+    ),
     ...readdirSync(layouts)
       .filter((file) => file.endsWith(".js"))
       .map((file) => join(layouts, file)),

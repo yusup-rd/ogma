@@ -85,7 +85,9 @@ export function linkedTextParts(text: string) {
     parts.push(
       { text: text.slice(start, match.index) },
       {
-        text: href ? displayWebUrl(label, true) : label,
+        text: href
+          ? displayWebUrl(label, new URL(href).pathname !== "/")
+          : label,
         href,
       },
     );

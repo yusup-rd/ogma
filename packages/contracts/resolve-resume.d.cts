@@ -2,6 +2,7 @@ import type {
   DraftContent,
   ResumeSectionId,
   RichText,
+  RichBlock,
   PageEdge,
 } from "./resume-content";
 import type { ResumeDocument, WorkspaceStyle } from "./resume-workspace.cjs";
@@ -23,6 +24,8 @@ export interface ResolvedResume {
 }
 
 export function sectionKey(id: "personal" | ResumeSectionId): string;
+export function continuesResumeBullet(previous: string, line: string): boolean;
+export function resumeFlowBlocks(blocks: RichBlock[]): RichBlock[];
 export function entryKey(id: string): string;
 export function projectBulletKey(
   entryId: string,

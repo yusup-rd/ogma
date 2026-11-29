@@ -1,6 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import {
   templateHeaderPadding,
+  resumeFlowBlocks,
   templatePhotoSize,
 } from "@ogma/contracts/resolve-resume";
 import { maxPicturePixels } from "@ogma/contracts/resume-content-schema";
@@ -366,7 +367,9 @@ export async function renderResumeWord(
         ];
       });
     }
-    return value?.content?.flatMap((node) => block(node)) ?? [];
+    return resumeFlowBlocks(value?.content ?? []).flatMap((node) =>
+      block(node),
+    );
   }
 
   function projectTable(entries: readonly ResumeEntry[]) {
