@@ -5,6 +5,7 @@ export default {
     "Antiplagiarism",
     "apos",
     "CEFR",
+    "contenteditable",
     "Enhancv",
     "Groq",
     "hashtextextended",
