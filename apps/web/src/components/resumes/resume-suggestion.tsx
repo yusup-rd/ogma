@@ -37,6 +37,7 @@ export const ResumeSuggestion = ({
   const primaryAction = useRef<HTMLButtonElement>(null);
   const focusNewQuestion = useRef(false);
   const detailInput = useRef<HTMLTextAreaElement>(null);
+  const suggestionHeading = useRef<HTMLHeadingElement>(null);
   const [preview, setPreview] = useState<RewritePreview | null>(null);
   const [suggestion, setSuggestion] = useState<RewriteSuggestion | null>(null);
   const [open, setOpen] = useState(false);
@@ -121,19 +122,24 @@ export const ResumeSuggestion = ({
           body: { expectedRevision: suggestion.expectedRevision },
         },
       );
-      await client.cancelQueries({
-        predicate: (query) =>
-          query.queryKey[0] === "resumes" && query.queryKey[2] === resumeId,
-      });
-      await cacheResumeSummary(client, saved);
-      await client.invalidateQueries({
-        queryKey: queryKeys.checkpoints(resumeId),
-        refetchType: "none",
-      });
-      await client.invalidateQueries({
-        queryKey: queryKeys.resumeReport(resumeId, "pdf"),
-        refetchType: "none",
-      });
+      try {
+        await client.cancelQueries({
+          predicate: (query) =>
+            query.queryKey[0] === "resumes" && query.queryKey[2] === resumeId,
+        });
+        await cacheResumeSummary(client, saved);
+        await client.invalidateQueries({
+          queryKey: queryKeys.checkpoints(resumeId),
+          refetchType: "none",
+        });
+        await client.invalidateQueries({
+          queryKey: queryKeys.resumeReport(resumeId, "pdf"),
+          refetchType: "none",
+        });
+      } catch {
+        // The write is already committed. Reloading reconciles server state
+        // even if updating this page's disposable query cache fails.
+      }
       setOpen(false);
       onApplied();
     } catch (cause) {
@@ -149,7 +155,13 @@ export const ResumeSuggestion = ({
   };
   return (
     <div className="flex flex-col gap-3">
-      <h4 className="text-sm font-semibold">Suggested</h4>
+      <h4
+        ref={suggestionHeading}
+        tabIndex={-1}
+        className="text-sm font-semibold"
+      >
+        Suggested
+      </h4>
       {suggestion?.replacement ? (
         <>
           <p className="rounded-xl border border-line bg-canvas p-3 text-sm leading-relaxed whitespace-pre-wrap">
@@ -234,13 +246,23 @@ export const ResumeSuggestion = ({
           size="xl"
           contentProps={{
             onCloseAutoFocus: (event) => {
-              event.preventDefault();
-              (focusNewQuestion.current
-                ? detailInput.current
-                : opener.current?.isConnected
-                  ? opener.current
-                  : primaryAction.current
-              )?.focus();
+              const candidates = [
+                focusNewQuestion.current ? detailInput.current : null,
+                opener.current,
+                primaryAction.current,
+                suggestionHeading.current,
+              ];
+              const target = candidates.find(
+                (node) =>
+                  node?.isConnected &&
+                  !node.matches(":disabled, [hidden], [aria-disabled=true]") &&
+                  !node.closest("[hidden], [inert]") &&
+                  node.getClientRects().length > 0,
+              );
+              if (target) {
+                event.preventDefault();
+                target.focus();
+              }
               focusNewQuestion.current = false;
             },
           }}
