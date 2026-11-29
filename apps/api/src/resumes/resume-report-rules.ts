@@ -1,5 +1,6 @@
 import {
   criteria,
+  diagnosticState,
   type EvidenceAnchor,
   type ReportDiagnostic,
 } from "@ogma/contracts/resume-report";
@@ -39,16 +40,11 @@ export function diagnostic(
   return {
     ...rule,
     rating,
-    state:
-      rating === null
-        ? "not-assessed"
-        : rating >= 4
-          ? "good"
-          : "needs-attention",
+    state: diagnosticState(rating),
     severity:
       rating !== null && rating <= 1
         ? "error"
-        : rating !== null && rating < 4
+        : rating !== null && rating < 5
           ? "warning"
           : "info",
     confidence: rating === null ? 0 : 1,
@@ -325,13 +321,36 @@ export function exportDiagnostics(
     }
   };
   const remainingLinks = [...extracted.links];
+  const linkProblems: EvidenceAnchor[] = [];
   const linkMatches = inspection.links.filter((link) => {
     const position = remainingLinks.findIndex(
       (target) =>
         labelKey(target.label) === labelKey(link.label) &&
         destinationKey(target.url) === destinationKey(link.url),
     );
-    if (position < 0) return false;
+    if (position < 0) {
+      const sameDestination = remainingLinks.find(
+        (target) => destinationKey(target.url) === destinationKey(link.url),
+      );
+      const sameLabel = remainingLinks.find(
+        (target) => labelKey(target.label) === labelKey(link.label),
+      );
+      const observed = sameDestination ?? sameLabel;
+      const problem = sameDestination
+        ? `The link is clickable, but its displayed text could not be verified. Detected text: “${sameDestination.label}”.`
+        : sameLabel
+          ? `The exported link opens ${sameLabel.url} instead.`
+          : "This clickable link was not found in the exported resume.";
+      linkProblems.push({
+        section: "export",
+        field: "Affected link",
+        excerpt: truncateReportExcerpt(
+          `Link text: ${link.label}\nShould open: ${link.url}\n${problem}`,
+        ),
+        ...(format === "pdf" && observed ? { page: observed.page } : {}),
+      });
+      return false;
+    }
     remainingLinks.splice(position, 1);
     return true;
   }).length;
@@ -371,8 +390,8 @@ export function exportDiagnostics(
     diagnostic(
       "entry-reading-order",
       null,
-      "Section headings alone do not verify the sequence of individual entries or text within columns. This measurement is not assessed.",
-      "Read the extracted text and downloaded document to confirm that entries and column content follow the intended sequence.",
+      "Ogma does not yet automatically verify the reading order within entries or across columns. This is a limitation of this check, not a problem found in your resume.",
+      "Check that entries and columns read in the right order in your downloaded resume. This check does not affect your score.",
     ),
     diagnostic(
       "links",
@@ -380,15 +399,14 @@ export function exportDiagnostics(
         ? coverageRating(linkMatches / inspection.links.length)
         : null,
       inspection.links.length
-        ? `${linkMatches} of ${inspection.links.length} expected links retained their text labels and destinations.`
+        ? linkProblems.length
+          ? `${linkProblems.length} of ${inspection.links.length} links could not be fully verified in your exported resume. See the affected links below. This checks clickable links, not whether your contact details are correct.`
+          : `All ${linkMatches} links kept their displayed text and open the expected address.`
         : "No links are included; this check does not apply.",
-      "Check missing labels and destinations in the downloaded document.",
-      extracted.links.slice(0, 3).map((link) => ({
-        section: "export",
-        field: "links",
-        excerpt: link.label.slice(0, 600),
-        ...(format === "pdf" ? { page: link.page } : {}),
-      })),
+      linkProblems.length
+        ? "Download your resume and click each affected link. Check that it opens the website, email app, or phone app shown below. If it works and the text looks correct, your contact details need no changes; this may be an export-reading issue. If it opens the wrong address, correct that link in Content and run Resume Check again."
+        : "Keep link text clear and check links after changing them.",
+      linkProblems,
     ),
     diagnostic(
       "page-fit",
