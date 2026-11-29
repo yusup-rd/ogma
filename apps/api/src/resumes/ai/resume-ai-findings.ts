@@ -216,6 +216,8 @@ export function validateSemanticFindings(
       id: key,
       confidence: finding.confidence,
       source: "ai",
+      // Diagnostic metadata is normalized across parts. Scoring independently
+      // averages ratings by criterion, then applies its configured rubric weight.
       weight: rule.weight / excerpts.length,
     });
   }

@@ -7,7 +7,11 @@ import {
 import { validateSemanticFindings } from "../dist/resumes/ai/resume-ai-findings.js";
 import { planReviewBatches } from "../dist/resumes/ai/resume-ai-batches.js";
 import { semanticRulesFor } from "../dist/resumes/ai/resume-semantic-policy.js";
-import { reportSchema, aiIssueMessage } from "@ogma/contracts/resume-report";
+import {
+  reportSchema,
+  aiIssueMessage,
+  scoreReport,
+} from "@ogma/contracts/resume-report";
 
 const service = () =>
   new ResumeAnalysisAiService({
@@ -157,7 +161,28 @@ test("provider failures retain safe actionable reasons and stop further requests
       "quota",
     ],
     [503, {}, "provider-error"],
-    [400, { error: { code: "json_validate_failed" } }, "invalid-response"],
+    [504, {}, "timeout"],
+    [402, {}, "quota"],
+    [
+      429,
+      {
+        error: {
+          code: "rate_limit_exceeded",
+          message: "Tokens per day exceeded",
+        },
+      },
+      "quota",
+    ],
+    [
+      400,
+      {
+        error: {
+          code: "json_validate_failed",
+          message: "Invalid generation about billing reports",
+        },
+      },
+      "invalid-response",
+    ],
   ];
   for (const [status, body, code] of cases) {
     next = new globalThis.Response(JSON.stringify(body), {
@@ -252,4 +277,35 @@ test("incomplete edge sentences cannot earn full credit, while complete later se
     )[0].rating,
     5,
   );
+});
+
+test("criterion scores are identical across uneven provider batches and a flat assessment", async (context) => {
+  const input = excerpts(5).map((part, index) => ({
+    ...part,
+    section: index === 0 ? "summary" : index === 3 ? "education" : "experience",
+  }));
+  const graded = (parts) =>
+    findings(parts).map((finding) => {
+      if (Number(finding.excerptId.split("-").at(-1)) % 2 === 0) return finding;
+      return {
+        ...finding,
+        rating: 3,
+        observation: {
+          clarity: "wording-vague",
+          ownership: "scope-limited",
+          "supporting-detail": "outcome-context-limited",
+        }[finding.ruleId],
+      };
+    });
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    const batch = JSON.parse(JSON.parse(options.body).messages[1].content);
+    return response(batch, graded(batch));
+  });
+  assert.deepEqual(
+    planReviewBatches(input).map((batch) => batch.length),
+    [2, 2, 1],
+  );
+  const batched = await service().analyze(input);
+  const flat = validateSemanticFindings({ findings: graded(input) }, input);
+  assert.deepEqual(scoreReport(batched), scoreReport(flat));
 });

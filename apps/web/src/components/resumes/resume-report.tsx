@@ -12,7 +12,6 @@ import {
 import {
   ratingAnchors,
   diagnosticState,
-  engineVersion,
   aiIssueMessage,
   type EvidenceAnchor,
   type ReportDiagnostic,
@@ -108,7 +107,7 @@ export const ResumeReportView = ({
   const unexplainedOldPartial =
     detail?.source === "ai" &&
     detail.rating === 4 &&
-    !report.engineVersion.startsWith(`${engineVersion}-`);
+    report.checks.find((check) => check.id === detail.id)?.state === "good";
   const Icon = detail ? stateIcons[detail.state] : LuInfo;
   return (
     <div className="flex flex-col gap-5">

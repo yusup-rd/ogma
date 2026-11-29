@@ -42,25 +42,29 @@ export function providerFailure(
       ? error.message
       : "";
   const quota =
-    /insufficient_quota|quota_exceeded|billing|daily.*limit|tokens per day|requests per day/i.test(
-      `${code} ${message}`,
-    );
+    /insufficient_quota|quota_exceeded|billing_hard_limit|credit_balance/i.test(
+      code,
+    ) ||
+    (status === 429 &&
+      /tokens per day|requests per day|daily(?: token| request)? (?:limit|quota)|insufficient credits/i.test(
+        message,
+      ));
   const invalidOutput =
     /json_validate_failed|failed_generation|invalid_json/i.test(code);
   const failure: AiIssue = {
     code:
       status === 401 || status === 403
         ? "authentication"
-        : quota || status === 402
-          ? "quota"
-          : status === 429
-            ? "rate-limit"
-            : status === 408 || status === 504
-              ? "timeout"
-              : status >= 500
-                ? "provider-error"
-                : invalidOutput
-                  ? "invalid-response"
+        : invalidOutput
+          ? "invalid-response"
+          : quota || status === 402
+            ? "quota"
+            : status === 429
+              ? "rate-limit"
+              : status === 408 || status === 504
+                ? "timeout"
+                : status >= 500
+                  ? "provider-error"
                   : "request-rejected",
     status,
   };
