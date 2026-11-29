@@ -1,0 +1,53 @@
+import { z } from "zod";
+import type { AnalysisExcerpt } from "@ogma/contracts/resume-report";
+import { semanticRulesFor } from "./resume-semantic-policy";
+import { findingSchema } from "./resume-ai-findings";
+
+// Required object keys give each requested judgment exactly one response slot.
+// An array cannot enforce uniqueness of an excerpt/criterion pair.
+export function reviewResponse(excerpts: AnalysisExcerpt[]) {
+  const tasks = excerpts.flatMap((excerpt) =>
+    semanticRulesFor(excerpt.section).map((ruleId) => ({
+      key: `${ruleId}:${excerpt.id}`,
+      excerptId: excerpt.id,
+      ruleId,
+    })),
+  );
+  const fields = Object.fromEntries(
+    tasks.map((task) => [
+      task.key,
+      findingSchema.omit({ ruleId: true, excerptId: true }).strict(),
+    ]),
+  );
+  const schema = z.object({ findings: z.object(fields).strict() }).strict();
+  return {
+    schema,
+    input: excerpts.map((excerpt) => ({
+      ...excerpt,
+      checks: tasks
+        .filter((task) => task.excerptId === excerpt.id)
+        .map(({ key, ruleId }) => ({ key, criterion: ruleId })),
+    })),
+    findings: (output: unknown) => {
+      // Validate each slot separately downstream so one bad value cannot erase
+      // supported neighboring feedback if a compatible provider ignores schema.
+      const record = z
+        .object({ findings: z.record(z.string(), z.unknown()) })
+        .parse(output).findings;
+      return {
+        findings: tasks.flatMap((task) => {
+          const value = record[task.key];
+          return Object.hasOwn(record, task.key)
+            ? [
+                {
+                  ...(typeof value === "object" && value !== null ? value : {}),
+                  ruleId: task.ruleId,
+                  excerptId: task.excerptId,
+                },
+              ]
+            : [];
+        }),
+      };
+    },
+  };
+}

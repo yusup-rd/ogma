@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { providerFindings } from "./helpers/resume-ai-output.mjs";
 import {
   ResumeAnalysisAiService,
   readAnalysisBody,
@@ -7,6 +8,7 @@ import {
 import { validateSemanticFindings } from "../dist/resumes/ai/resume-ai-findings.js";
 import { planReviewBatches } from "../dist/resumes/ai/resume-ai-batches.js";
 import { semanticRulesFor } from "../dist/resumes/ai/resume-semantic-policy.js";
+import { reviewResponse } from "../dist/resumes/ai/resume-ai-response.js";
 import {
   reportSchema,
   aiIssueMessage,
@@ -52,12 +54,96 @@ const response = (parts, changed) =>
         {
           finish_reason: "stop",
           message: {
-            content: JSON.stringify({ findings: changed ?? findings(parts) }),
+            content: JSON.stringify({
+              findings: providerFindings(changed ?? findings(parts)),
+            }),
           },
         },
       ],
     }),
   );
+
+test("required response slots bind one judgment to each eligible part and criterion", () => {
+  const parts = [
+    ...excerpts(1),
+    ...excerpts(1, "summary").map((p) => ({ ...p, id: "profile" })),
+  ];
+  const request = reviewResponse(parts);
+  const values = providerFindings(findings(parts));
+  assert.equal(
+    request.schema.parse({ findings: values }).findings["clarity:profile"]
+      .rating,
+    5,
+  );
+  assert.equal(Object.keys(values).length, 4);
+  const missing = { ...values };
+  delete missing["clarity:profile"];
+  assert.equal(request.schema.safeParse({ findings: missing }).success, false);
+  assert.equal(
+    request.schema.safeParse({
+      findings: { ...values, invented: values["clarity:profile"] },
+    }).success,
+    false,
+  );
+  const checks = validateSemanticFindings(
+    request.findings({
+      findings: {
+        ...values,
+        "clarity:profile": {
+          ...values["clarity:profile"],
+          confidence: "invalid",
+        },
+      },
+    }),
+    parts,
+  );
+  assert.equal(checks.filter((check) => check.rating === 5).length, 3);
+  assert.equal(
+    checks.find((check) => check.id === "clarity:profile").reviewIssue,
+    "invalid-response",
+  );
+  for (const value of [null, "invalid", 5]) {
+    const malformed = validateSemanticFindings(
+      request.findings({ findings: { ...values, "clarity:profile": value } }),
+      parts,
+    );
+    assert.equal(
+      malformed.find((check) => check.id === "clarity:profile").reviewIssue,
+      "invalid-response",
+    );
+  }
+});
+
+test("whitespace-only quote differences resolve to original evidence without accepting changed claims", () => {
+  const parts = excerpts(1);
+  parts[0].excerpt =
+    "• Built stock reports for\noperations staff.\n• Maintained imports.";
+  const quote = "Built stock reports for operations staff.";
+  const valid = findings(parts).map((f) => ({ ...f, quote }));
+  const checks = validateSemanticFindings({ findings: valid }, parts);
+  assert.equal(checks.filter((check) => check.rating === 5).length, 3);
+  assert.equal(
+    checks[0].evidence[0].excerpt,
+    "Built stock reports for\noperations staff.",
+  );
+  const invalid = validateSemanticFindings(
+    {
+      findings: valid.map((f) => ({
+        ...f,
+        quote: "Built stock reports for 100 operations staff.",
+      })),
+    },
+    parts,
+  );
+  assert(
+    invalid.every(
+      (check) =>
+        check.rating === null && check.reviewIssue === "quote-mismatch",
+    ),
+  );
+  const omitted = validateSemanticFindings({ findings: [] }, parts);
+  assert(omitted.every((check) => check.reviewIssue === "missing-findings"));
+});
 
 test("batches bound expected findings and retain every part, including non-Latin writing", () => {
   const input = excerpts(10);
@@ -168,6 +254,14 @@ test("unreadable model output is isolated to its batch while later valid batches
   assert.equal(result.filter((check) => check.rating === null).length, 6);
   assert.equal(progress.issues[0].code, "output-limit");
   assert.equal(progress.requests, 2);
+  assert.deepEqual(
+    progress.batches.map((batch) => [batch.assessed, batch.total]),
+    [
+      [0, 6],
+      [6, 6],
+    ],
+  );
+  assert.equal(progress.batches[0].issues[0].code, "output-limit");
 });
 
 test("provider failures retain safe actionable reasons and stop further requests", async (context) => {

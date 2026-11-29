@@ -18,7 +18,8 @@ import {
   semanticReviewInstructions,
   resumeRewriteInstructions,
 } from "./resume-ai-prompts";
-import { outputSchema, validateSemanticFindings } from "./resume-ai-findings";
+import { validateSemanticFindings } from "./resume-ai-findings";
+import { reviewResponse } from "./resume-ai-response";
 export {
   unavailableSemanticChecks,
   validateSemanticFindings,
@@ -131,6 +132,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       requests: 0,
       plannedRequests: batches.length,
       issues: [],
+      batches: [],
     };
     const update = async (issue?: AiIssue) => {
       if (
@@ -141,7 +143,11 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       )
         state.issues.push(issue);
       try {
-        await onUpdate?.({ ...state, issues: [...state.issues] });
+        await onUpdate?.({
+          ...state,
+          issues: [...state.issues],
+          batches: [...state.batches],
+        });
       } catch {
         cancelled.throwIfAborted();
       }
@@ -150,6 +156,19 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     let offset = 0;
     for (const batch of batches) {
       cancelled.throwIfAborted();
+      const recordBatch = (assessed: number, issues: AiIssue[]) => {
+        state.batches.push({
+          number: state.batches.length + 1,
+          firstPart: offset + 1,
+          lastPart: offset + batch.length,
+          assessed,
+          total: batch.reduce(
+            (sum, part) => sum + semanticRulesFor(part.section).length,
+            0,
+          ),
+          issues,
+        });
+      };
       const budget = 4700 + Math.ceil(JSON.stringify(batch).length / 2);
       try {
         if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
@@ -176,21 +195,23 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
             weight: (check.weight * batch.length) / excerpts.length,
           })),
         );
-        if (findings.some((check) => check.rating === null))
-          await update({
-            code: findings.some(
-              (check) =>
-                check.rating === null &&
-                !/insufficient context|not confident enough/i.test(
-                  check.reason,
-                ),
-            )
-              ? "unsupported-evidence"
-              : "insufficient-evidence",
-          });
+        const issues = [
+          ...new Set(
+            findings
+              .filter((check) => check.rating === null)
+              .map((check) => check.reviewIssue ?? "unsupported-evidence"),
+          ),
+        ].map((code) => ({ code }));
+        recordBatch(
+          findings.filter((check) => check.rating !== null).length,
+          issues,
+        );
+        for (const issue of issues) await update(issue);
+        if (!issues.length) await update();
       } catch (error) {
         cancelled.throwIfAborted();
         const issue = aiFailure(error);
+        recordBatch(0, [issue]);
         await update(issue);
         const recoverable = [
           "output-limit",
@@ -224,14 +245,15 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     excerpts: AnalysisExcerpt[],
     signal: AbortSignal = this.shutdown.signal,
   ) {
+    const response = reviewResponse(excerpts);
     const output = await this.structuredResponse(
       semanticReviewInstructions,
-      excerpts,
-      outputSchema,
+      response.input,
+      response.schema,
       "ogma_resume_findings",
       signal,
     );
-    return validateSemanticFindings(output, excerpts);
+    return validateSemanticFindings(response.findings(output), excerpts);
   }
 
   async suggestRewrite(input: {

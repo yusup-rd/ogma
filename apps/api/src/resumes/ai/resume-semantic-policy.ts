@@ -43,3 +43,32 @@ export function quotesCompleteThought(quote: string, excerpt: AnalysisExcerpt) {
     );
   });
 }
+// Whitespace changes are presentation differences, never permission to change
+// words or punctuation. Evidence always comes back from the original text.
+export function sourceReviewQuote(
+  source: string,
+  quote: string,
+): string | null {
+  const trimmed = quote.trim();
+  if (!trimmed) return null;
+  if (source.includes(trimmed)) return trimmed;
+  let normalized = "";
+  const offsets: number[] = [];
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index];
+    if (/\s/u.test(char)) {
+      if (!normalized.endsWith(" ")) {
+        normalized += " ";
+        offsets.push(index);
+      }
+    } else {
+      normalized += char;
+      offsets.push(index);
+    }
+  }
+  const target = trimmed.replace(/\s+/gu, " ");
+  const at = normalized.indexOf(target);
+  return at < 0
+    ? null
+    : source.slice(offsets[at], offsets[at + target.length - 1] + 1);
+}

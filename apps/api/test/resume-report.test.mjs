@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { providerFindings } from "./helpers/resume-ai-output.mjs";
 import { serialize, deserialize } from "node:v8";
 import { Buffer } from "node:buffer";
 import { setImmediate } from "node:timers/promises";
@@ -60,7 +61,9 @@ test("provider batches bounded requests and keeps earlier evidence after a later
         choices: [
           {
             finish_reason: "stop",
-            message: { content: JSON.stringify({ findings }) },
+            message: {
+              content: JSON.stringify({ findings: providerFindings(findings) }),
+            },
           },
         ],
       }),

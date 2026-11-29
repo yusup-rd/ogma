@@ -1,4 +1,5 @@
 import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
+import { validateSemanticFindings } from "../dist/resumes/ai/resume-ai-findings.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
@@ -100,6 +101,59 @@ const anchor = {
 };
 const replacement =
   "Used modular practices to reduce errors by 20% in new features.";
+
+test("imported list-to-paragraph wraps remain complete evidence and rewrite only the joined bullet", () => {
+  const source = document();
+  const blocks = source.content.experience[0].description.content;
+  const list = blocks[0];
+  list.content[0].content = [
+    paragraph("Upgraded modular features, reducing errors in new"),
+  ];
+  blocks.splice(1, 0, paragraph("features."));
+  blocks.unshift(paragraph("Tech Stack: TypeScript, SQL"));
+  const part = reportExcerpts(source.content).find(
+    (p) => p.section === "experience",
+  );
+  const quote = "Upgraded modular features, reducing errors in new features.";
+  assert(part.excerpt.includes(quote));
+  const [check] = validateSemanticFindings(
+    {
+      findings: [
+        {
+          ruleId: "supporting-detail",
+          excerptId: part.id,
+          quote,
+          rating: 4,
+          confidence: 0.9,
+          observation: "outcome-context-limited",
+        },
+      ],
+    },
+    [part],
+  );
+  assert.equal(check.rating, 4);
+  const target = rewriteTarget(source, check.evidence[0]);
+  assert(target.before.includes("new\n\nfeatures."));
+  const deliberateGap = globalThis.structuredClone(source);
+  deliberateGap.content.experience[0].description.content.splice(2, 0, {
+    type: "paragraph",
+    content: [],
+  });
+  assert.throws(
+    () => rewriteTarget(deliberateGap, check.evidence[0]),
+    /one sentence or bullet/,
+  );
+  const next = applyRewrite(
+    source,
+    target,
+    "Refined modular features to reduce errors in new features.",
+  );
+  assert.deepEqual(
+    next.content.experience[0].description.content.at(-1),
+    blocks.at(-1),
+  );
+  assert.deepEqual(next.content.summary, source.content.summary);
+});
 
 test("a suggestion expands a fragment to its sentence and changes only that passage across imported wraps", () => {
   const source = document();

@@ -1,6 +1,7 @@
 import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { providerFindings } from "./helpers/resume-ai-output.mjs";
 
 test("review part limits reject values that cannot make Unicode progress", () => {
   for (const limit of [0, 1, -1, 2.5, NaN, Infinity])
@@ -345,20 +346,22 @@ test("all consent text reaches bounded AI batches beyond twenty selections and o
             finish_reason: "stop",
             message: {
               content: JSON.stringify({
-                findings: batch.flatMap((excerpt) =>
-                  ["supporting-detail", "ownership", "clarity"].map(
-                    (ruleId) => ({
-                      ruleId,
-                      excerptId: excerpt.id,
-                      quote: excerpt.excerpt,
-                      rating: 5,
-                      confidence: 1,
-                      observation: {
-                        "supporting-detail": "specific-evidence",
-                        ownership: "clear-contribution",
-                        clarity: "clear-language",
-                      }[ruleId],
-                    }),
+                findings: providerFindings(
+                  batch.flatMap((excerpt) =>
+                    ["supporting-detail", "ownership", "clarity"].map(
+                      (ruleId) => ({
+                        ruleId,
+                        excerptId: excerpt.id,
+                        quote: excerpt.excerpt,
+                        rating: 5,
+                        confidence: 1,
+                        observation: {
+                          "supporting-detail": "specific-evidence",
+                          ownership: "clear-contribution",
+                          clarity: "clear-language",
+                        }[ruleId],
+                      }),
+                    ),
                   ),
                 ),
               }),
@@ -369,7 +372,14 @@ test("all consent text reaches bounded AI batches beyond twenty selections and o
     );
   });
   const checks = await provider().analyze(consent.excerpts);
-  assert.deepEqual(sent, consent.excerpts);
+  assert.deepEqual(
+    sent.map((part) => {
+      const excerpt = { ...part };
+      delete excerpt.checks;
+      return excerpt;
+    }),
+    consent.excerpts,
+  );
   assert.equal(checks.length, 108);
   assert.equal(
     reportSchema.parse({ ...storedReport(), checks }).checks.length,
@@ -763,7 +773,9 @@ test("transient progress-write failures retain prior semantic batches", async (c
           {
             finish_reason: "stop",
             message: {
-              content: JSON.stringify({ findings: findingsFor(excerpts) }),
+              content: JSON.stringify({
+                findings: providerFindings(findingsFor(excerpts)),
+              }),
             },
           },
         ],

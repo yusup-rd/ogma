@@ -168,10 +168,16 @@ export function rewriteTarget(
   while (source.normalized[end - 1] === " ") end--;
   let rawStart = Math.max(source.map[start], unit.start),
     rawEnd = Math.min(source.map[end - 1] + 1, unit.end);
-  // Sentence segmentation must never absorb an adjacent blank paragraph or
-  // another list item. These boundaries refer to actual source blocks.
+  // Keep actual paragraph and list boundaries, except a continuation already
+  // verified by the shared imported-bullet unit rules.
   for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
     const gapEnd = gap.index + gap[0].length;
+    if (
+      unit.importedContinuation &&
+      gap.index >= unit.start &&
+      gapEnd <= unit.end
+    )
+      continue;
     if (quoteStart < gap.index && quoteEnd > gapEnd)
       throw new Error("Choose a finding affecting one sentence or bullet.");
     if (gapEnd <= quoteStart) rawStart = Math.max(rawStart, gapEnd);
@@ -182,10 +188,13 @@ export function rewriteTarget(
     (item) => quoteStart >= item.start && quoteStart < item.end,
   );
   if (item) {
-    if (quoteEnd > item.end)
+    const end = unit.importedContinuation
+      ? Math.max(item.end, unit.end)
+      : item.end;
+    if (quoteEnd > end)
       throw new Error("Choose a finding affecting one sentence or bullet.");
     rawStart = Math.max(rawStart, item.markerEnd);
-    rawEnd = Math.min(rawEnd, item.end);
+    rawEnd = Math.min(rawEnd, end);
   }
   while (/\s/u.test(source.text[rawStart] ?? "") && rawStart < rawEnd)
     rawStart++;

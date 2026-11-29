@@ -1,10 +1,15 @@
-import type { AnalysisExcerpt, AiIssue } from "@ogma/contracts/resume-report";
+import type {
+  AnalysisExcerpt,
+  AiIssue,
+  AiBatchResult,
+} from "@ogma/contracts/resume-report";
 import { semanticRulesFor } from "./resume-semantic-policy";
 
 export interface AiReviewProgress {
   requests: number;
   plannedRequests: number;
   issues: AiIssue[];
+  batches: AiBatchResult[];
 }
 
 const responseBudget = (excerpts: AnalysisExcerpt[]) =>

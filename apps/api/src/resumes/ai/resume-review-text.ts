@@ -7,6 +7,13 @@ const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
 const accomplishmentStart =
   /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu;
+const continuesImportedBullet = (previous: string, line: string) =>
+  Boolean(line.trim()) &&
+  !/[.!?;:…。！？][”’"')\]]?$/u.test(previous.trimEnd()) &&
+  !accomplishmentStart.test(line) &&
+  !/^(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:(?:\s|$))/u.test(line) &&
+  (/^\p{Ll}/u.test(line) ||
+    /(?:[,]|\b(?:and|or|the|a|an|for|with|in|of|to|by))\s*$/iu.test(previous));
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
   !accomplishmentStart.test(line) &&
@@ -58,7 +65,12 @@ const reviewBlocks = (blocks: RichBlock[]): string =>
     .map((block, index) => {
       if (block.type === "paragraph") {
         const previous = blocks[index - 1];
-        return `${previous && previous.type !== "paragraph" ? "\n" : ""}${paragraphText(block)}`;
+        const text = paragraphText(block);
+        const previousText =
+          previous && previous.type !== "paragraph"
+            ? reviewBlocks(previous.content.at(-1)?.content ?? [])
+            : "";
+        return `${previous && previous.type !== "paragraph" && !continuesImportedBullet(previousText, text) ? "\n" : ""}${text}`;
       }
       return block.content
         .map((item, index) => {
@@ -88,12 +100,14 @@ export function reviewUnits(text: string) {
     end: number;
     bullet: boolean;
     contextOnly: boolean;
+    importedContinuation: boolean;
   }[] = [];
   const label = /^[^:\n]{1,50}:(?:\s|$)/u;
   const bullet = /^(?:[•●▪*-]\s|\d+[.)]\s)/u;
   let offset = 0;
   let previousLabel = false;
   let separated = true;
+  let blankLines = 0;
   let contextScope = false;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
@@ -106,18 +120,27 @@ export function reviewUnits(text: string) {
     const continuesContext = Boolean(
       last?.contextOnly && contextContinuation(last.text, line),
     );
+    const importedContinuation = Boolean(
+      last?.bullet &&
+      separated &&
+      blankLines === 1 &&
+      !last.contextOnly &&
+      continuesImportedBullet(last.text, line),
+    );
     if (!line) {
+      blankLines++;
       separated = true;
       contextScope = false;
     } else if (
       last &&
-      !separated &&
+      (!separated || importedContinuation) &&
       !bullet.test(line) &&
       !label.test(line) &&
       ((!previousLabel && !last.contextOnly) || continuesContext)
     ) {
       last.text = text.slice(last.start, end);
       last.end = end;
+      last.importedContinuation ||= importedContinuation;
     } else
       units.push({
         text: line,
@@ -125,13 +148,19 @@ export function reviewUnits(text: string) {
         end,
         bullet: bullet.test(line),
         contextOnly: contextLabel.test(value) || contextBullet,
+        importedContinuation: false,
       });
     if (line)
       contextScope = Boolean(
-        contextLabel.test(value) || contextBullet || continuesContext,
+        (contextLabel.test(value) && /^[^:\n]+:\s*$/u.test(value)) ||
+        contextBullet ||
+        continuesContext,
       );
     previousLabel = label.test(line);
-    if (line) separated = false;
+    if (line) {
+      separated = false;
+      blankLines = 0;
+    }
     offset += raw.length + 1;
   }
   return units;

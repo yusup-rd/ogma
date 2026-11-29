@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   criteria,
+  aiIssueMessage,
+  type AiIssue,
   type AnalysisExcerpt,
   type ReportDiagnostic,
 } from "@ogma/contracts/resume-report";
@@ -9,6 +11,7 @@ import {
   semanticRules,
   semanticRulesFor,
   quotesCompleteThought,
+  sourceReviewQuote,
 } from "./resume-semantic-policy";
 const observations = {
   "specific-evidence": {
@@ -85,7 +88,7 @@ const observations = {
       "Review the surrounding CV context manually. This finding does not affect the score.",
   },
 } as const;
-const findingSchema = z.object({
+export const findingSchema = z.object({
   ruleId: z.enum(semanticRules),
   excerptId: z.string().max(100),
   quote: z.string().min(1).max(600),
@@ -95,9 +98,6 @@ const findingSchema = z.object({
     Object.keys(observations) as (keyof typeof observations)[],
   ),
 });
-export const outputSchema = z
-  .object({ findings: z.array(findingSchema).max(60) })
-  .strict();
 export function unavailableSemanticChecks(
   message: string,
   excerpts?: AnalysisExcerpt[],
@@ -140,27 +140,41 @@ export function validateSemanticFindings(
     .parse(value);
   const seen = new Set<string>();
   const rejected = new Set<string>();
+  const failures = new Map<string, AiIssue["code"]>();
   const result: ReportDiagnostic[] = [];
   for (const raw of parsed.findings) {
     const parsedFinding = findingSchema.safeParse(raw);
-    if (!parsedFinding.success) continue;
+    if (!parsedFinding.success) {
+      const identity = findingSchema
+        .pick({ ruleId: true, excerptId: true })
+        .safeParse(raw);
+      if (identity.success)
+        failures.set(
+          `${identity.data.ruleId}:${identity.data.excerptId}`,
+          "invalid-response",
+        );
+      continue;
+    }
     const finding = parsedFinding.data;
     const excerpt = excerpts.find((item) => item.id === finding.excerptId);
     if (excerpt && !semanticRulesFor(excerpt.section).includes(finding.ruleId))
       continue;
     const key = `${finding.ruleId}:${finding.excerptId}`;
-    if (
-      !excerpt ||
-      !finding.quote.trim() ||
-      !excerpt.excerpt.includes(finding.quote) ||
-      rejected.has(key)
-    )
+    const quote = excerpt
+      ? sourceReviewQuote(excerpt.excerpt, finding.quote)
+      : null;
+    if (!excerpt || rejected.has(key)) continue;
+    if (!quote) {
+      failures.set(key, "quote-mismatch");
       continue;
+    }
     const rule = criteria.find((criterion) => criterion.id === finding.ruleId);
     if (!rule) continue;
     const observation = observations[finding.observation];
-    if (observation.rule !== null && observation.rule !== finding.ruleId)
+    if (observation.rule !== null && observation.rule !== finding.ruleId) {
+      failures.set(key, "inconsistent-rating");
       continue;
+    }
     const strong = [
       "specific-evidence",
       "clear-contribution",
@@ -182,7 +196,7 @@ export function validateSemanticFindings(
       finding.rating !== null &&
       (finding.rating < 5 || excerpt.partialStart || excerpt.partialEnd);
     const completeQuote =
-      !completeQuoteRequired || quotesCompleteThought(finding.quote, excerpt);
+      !completeQuoteRequired || quotesCompleteThought(quote, excerpt);
     const assessed =
       finding.rating !== null &&
       finding.confidence >= 0.75 &&
@@ -196,6 +210,7 @@ export function validateSemanticFindings(
       if (index >= 0) result.splice(index, 1);
       if (existingAssessed) {
         rejected.add(key);
+        failures.set(key, "duplicate-findings");
         seen.delete(key);
         continue;
       }
@@ -214,13 +229,25 @@ export function validateSemanticFindings(
       consistent || finding.rating === null
         ? observation.action
         : "Review the quoted text manually or run a fresh language analysis.",
-      [{ ...excerpt, excerpt: finding.quote }],
+      [{ ...excerpt, excerpt: quote }],
     );
     result.push({
       ...base,
       id: key,
       confidence: finding.confidence,
       source: "ai",
+      ...(!assessed
+        ? {
+            reviewIssue:
+              finding.confidence < 0.75
+                ? ("low-confidence" as const)
+                : !completeQuote
+                  ? ("incomplete-quote" as const)
+                  : observation.rule === null || finding.rating === null
+                    ? ("insufficient-evidence" as const)
+                    : ("inconsistent-rating" as const),
+          }
+        : {}),
       // Diagnostic metadata is normalized across parts. Scoring independently
       // averages ratings by criterion, then applies its configured rubric weight.
       weight: rule.weight / excerpts.length,
@@ -230,21 +257,24 @@ export function validateSemanticFindings(
     for (const excerpt of excerpts) {
       if (!semanticRulesFor(excerpt.section).includes(ruleId)) continue;
       const key = `${ruleId}:${excerpt.id}`;
-      if (!seen.has(key))
+      if (!seen.has(key)) {
+        const code = failures.get(key) ?? "missing-findings";
         result.push({
           ...diagnostic(
             ruleId,
             null,
-            "The provider did not assess this excerpt.",
+            aiIssueMessage({ code }),
             "Review it manually or retry the language analysis.",
             [excerpt],
           ),
           id: key,
           source: "ai",
+          reviewIssue: code,
           weight:
             (criteria.find((rule) => rule.id === ruleId)?.weight ?? 0) /
             excerpts.length,
         });
+      }
     }
   return result;
 }

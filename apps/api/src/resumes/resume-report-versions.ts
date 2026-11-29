@@ -31,6 +31,7 @@ export const reportVersions = {
       "ai/resume-semantic-policy.js",
       "ai/resume-ai-prompts.js",
       "ai/resume-ai-findings.js",
+      "ai/resume-ai-response.js",
       "ai/resume-ai-errors.js",
       "ai/resume-ai-batches.js",
       "ai/resume-ai-excerpts.js",
