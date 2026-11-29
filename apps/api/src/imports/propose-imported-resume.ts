@@ -1,3 +1,4 @@
+import { resumeFlowBlocks } from "@ogma/contracts/resolve-resume";
 import { randomUUID } from "node:crypto";
 import {
   resumeDocumentSchema,
@@ -106,27 +107,29 @@ const toDate = (value: string) =>
 function richText(lines: string[]): RichText {
   return {
     type: "doc",
-    content: lines.map((line) => {
-      const bullet = /^[•●▪*-]\s+/.test(line);
-      const paragraph = {
-        type: "paragraph" as const,
-        content: [
-          { type: "text" as const, text: line.replace(/^[•●▪*-]\s+/, "") },
-        ],
-      };
-      return bullet
-        ? {
-            type: "bulletList" as const,
-            content: [
-              {
-                type: "listItem" as const,
-                attrs: { id: randomUUID() },
-                content: [paragraph],
-              },
-            ],
-          }
-        : paragraph;
-    }),
+    content: resumeFlowBlocks(
+      lines.map((line) => {
+        const bullet = /^[•●▪*-]\s+/.test(line);
+        const paragraph = {
+          type: "paragraph" as const,
+          content: [
+            { type: "text" as const, text: line.replace(/^[•●▪*-]\s+/, "") },
+          ],
+        };
+        return bullet
+          ? {
+              type: "bulletList" as const,
+              content: [
+                {
+                  type: "listItem" as const,
+                  attrs: { id: randomUUID() },
+                  content: [paragraph],
+                },
+              ],
+            }
+          : paragraph;
+      }),
+    ),
   };
 }
 
@@ -168,7 +171,7 @@ export function proposeImportedResume(
   const blankContent = structuredClone(content);
   const lines = text
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => line.replace(/\s+/gu, " ").trim())
     .filter(Boolean);
   const sections = new Map<string, string[]>();
   let section = "header";
@@ -208,6 +211,10 @@ export function proposeImportedResume(
     headerText.match(/\+\d[\d ()-]{6,}\d/)?.[0]?.trim() ?? "";
   const candidates = [
     ...links
+      .map((link) => ({
+        ...link,
+        label: link.label.replace(/\s+/gu, " ").trim(),
+      }))
       .filter(
         (link) =>
           link.page === 1 &&
