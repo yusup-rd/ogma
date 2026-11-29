@@ -102,3 +102,10 @@ After the private builder release, add Clerk authentication for multiple users a
 - Completed: preserve valid findings when one judgment is rejected, continue after a localized model-output failure, and size batches by expected judgments/output instead of assuming three calls per CV. All approved writing remains included; provider POSTs are not automatically retried.
 - Completed: move AI workflow under `resumes/ai/`, centralize both prompts, remove provider-specific presentation naming, and show the acknowledged revision in the editor header and resume list.
 - Verification uses synthetic transport errors, invalid evidence, incomplete output, multiple batches and scripts, legacy metadata, and desktop/mobile UI. A live synthetic run completed twelve judgments over two requests with no issues. The precise cause of the earlier saved all-skipped report cannot be recovered because that engine discarded it; do not backfill a guessed reason.
+
+### Complete-entry review coverage
+
+- Completed: replace character chunks and representative quotations with complete per-bullet/passage judgments, full entry context, source-bound evidence, stable source ordering and grouped report navigation. Technical batches do not define scoring units. Keep normal entries together and repeat context when a large entry needs multiple response batches.
+- Completed: share imported paragraph-flow repair across preview, PDF, Word and review; verify native Select All and Copy from the editor preview; simplify root URL labels without changing destinations.
+- Rubric guidance follows the Harvard, Teal and Enhancv sources linked in ARCHITECTURE.md. Preserve useful qualitative evidence while identifying vague claims and opportunities for documented quantification. Do not tune scores to please one user or force every resume below 100.
+- Live synthetic smoke calibration assessed eighteen judgments in one request: deliberately vague bullets averaged 1.33/5, concrete supported bullets 5/5. This is a smoke check, not broad statistical calibration.
