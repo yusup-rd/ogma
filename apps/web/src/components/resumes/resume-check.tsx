@@ -61,10 +61,12 @@ const ResumeCheck = ({
     query.data?.result;
   // Autosave can acknowledge a newer revision while this page stays mounted.
   // Eligibility must follow that saved state rather than the navigation snapshot.
-  const stale =
+  const sourceStale =
     dirty ||
     result?.draftRevision !== savedRevision ||
-    savedDocumentKey !== documentKey ||
+    savedDocumentKey !== documentKey;
+  const stale =
+    sourceStale ||
     result?.engineVersion !== query.data?.versions.engineVersion ||
     result?.parserVersion !== query.data?.versions.parserVersion ||
     result?.rendererVersion !== query.data?.versions.rendererVersion;
@@ -256,6 +258,7 @@ const ResumeCheck = ({
           beforeRun={beforeRun}
           onApplied={onApplied}
           stale={stale}
+          suggestionsDisabled={sourceStale}
           onLocate={onLocate}
         />
       )}

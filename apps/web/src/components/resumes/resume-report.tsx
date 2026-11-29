@@ -22,6 +22,7 @@ import { formatPercent } from "@/lib/formatUtil";
 interface ResumeReportViewProps {
   report: ResumeReport;
   stale: boolean;
+  suggestionsDisabled: boolean;
   onLocate: (anchor: EvidenceAnchor) => void;
   resumeId: string;
   dirty: boolean;
@@ -31,6 +32,7 @@ interface ResumeReportViewProps {
 export const ResumeReportView = ({
   report,
   stale,
+  suggestionsDisabled,
   onLocate,
   resumeId,
   dirty,
@@ -189,7 +191,9 @@ export const ResumeReportView = ({
         className={`rounded-lg px-3 py-2 text-sm ${stale ? "bg-accent-soft text-accent" : "text-muted"}`}
       >
         {stale
-          ? "This report is out of date. Run Resume Check again for an updated score."
+          ? suggestionsDisabled
+            ? "This report is out of date. Run Resume Check again for an updated score."
+            : "This report uses an earlier checker version. Suggestions are still available for this saved resume."
           : "Checked this saved draft."}{" "}
       </p>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
@@ -352,7 +356,7 @@ export const ResumeReportView = ({
                   resumeId={resumeId}
                   reportId={report.id}
                   checkId={detail.id}
-                  disabled={stale || dirty}
+                  disabled={suggestionsDisabled || dirty}
                   beforeRun={beforeRun}
                   onApplied={onApplied}
                 />

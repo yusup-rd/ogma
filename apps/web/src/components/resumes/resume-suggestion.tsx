@@ -50,6 +50,7 @@ export const ResumeSuggestion = ({
   const [regenerating, setRegenerating] = useState(false);
   const [expired, setExpired] = useState(false);
   const reviewing = Boolean(suggestion?.replacement) && !regenerating;
+  const showDetailForm = Boolean(suggestion);
   const base = `/${resumeId}/analysis-runs/${reportId}`;
   useEffect(() => {
     if (!focusInlineResult.current || busy || open) return;
@@ -191,9 +192,18 @@ export const ResumeSuggestion = ({
     >
       {suggestion?.replacement ? (
         <>
+          <p className="text-sm font-semibold">AI draft</p>
           <p className="rounded-xl border border-line bg-canvas p-3 text-sm leading-relaxed whitespace-pre-wrap">
             {suggestion.replacement}
           </p>
+          {suggestion.reviewNote && (
+            <p
+              role="status"
+              className="rounded-lg bg-warning-soft p-3 text-sm leading-relaxed text-warning"
+            >
+              {suggestion.reviewNote}
+            </p>
+          )}
           <button
             ref={primaryAction}
             type="button"
@@ -209,18 +219,8 @@ export const ResumeSuggestion = ({
           >
             Use suggested
           </button>
-          {!suggestion.question && (
-            <button
-              type="button"
-              disabled={disabled || busy}
-              onClick={(event) => void prepare(event.currentTarget)}
-              className="min-h-11 self-start rounded-lg border border-line px-3 text-sm font-semibold active:bg-canvas disabled:opacity-50"
-            >
-              Generate another suggestion
-            </button>
-          )}
         </>
-      ) : !suggestion?.question ? (
+      ) : !showDetailForm ? (
         <>
           <button
             ref={primaryAction}
@@ -239,13 +239,13 @@ export const ResumeSuggestion = ({
           </button>
         </>
       ) : null}
-      {suggestion?.question && (
+      {showDetailForm && suggestion && (
         <form
-          aria-label="Additional detail for AI suggestion"
+          aria-label="AI draft instructions"
           aria-busy={busy}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!busy && !disabled && detail.trim()) void generate();
+            if (!busy && !disabled) void generate();
           }}
           className="flex flex-col gap-3 text-sm"
         >
@@ -262,7 +262,7 @@ export const ResumeSuggestion = ({
           )}
           {suggestion.example && (
             <div className="flex flex-col gap-2 rounded-xl bg-canvas p-3 text-sm leading-relaxed">
-              <p className="font-medium">Example detail, only if true</p>
+              <p className="font-medium">Example you can adapt</p>
               <p>{suggestion.example}</p>
               <button
                 type="button"
@@ -280,10 +280,12 @@ export const ResumeSuggestion = ({
           <label className="flex flex-col gap-2">
             {suggestion.replacement && (
               <span className="text-xs text-muted">
-                Optional: add detail for another suggestion
+                Add instructions for another draft
               </span>
             )}
-            <span className="font-semibold">{suggestion.question}</span>
+            <span className="font-semibold">
+              {suggestion.question ?? "Your instructions (optional)"}
+            </span>
             <textarea
               ref={detailInput}
               value={detail}
@@ -295,13 +297,13 @@ export const ResumeSuggestion = ({
             />
           </label>
           <p id={detailHelpId} className="text-xs text-muted">
-            AI will use your answer and the resume text you already approved.
-            You’ll review the suggestion before changing your CV.
+            Tell AI what to change, add details, or ask for an example. You’ll
+            review the draft before changing your CV.
           </p>
           <button
             ref={suggestion.replacement ? undefined : primaryAction}
             type="submit"
-            disabled={disabled || busy || !detail.trim()}
+            disabled={disabled || busy}
             className="inline-flex min-h-11 items-center justify-center gap-2 self-start rounded-lg bg-accent px-4 text-sm font-semibold text-white active:bg-accent-hover disabled:opacity-50"
           >
             {busy && (
@@ -356,13 +358,21 @@ export const ResumeSuggestion = ({
           }}
         >
           <Dialog.Title className="text-xl font-semibold">
-            {reviewing ? "Use this suggestion?" : "Suggest a fix with AI?"}
+            {reviewing ? "Use this draft?" : "Suggest a fix with AI?"}
           </Dialog.Title>
           <Dialog.Description className="text-sm leading-relaxed text-muted">
             {reviewing
               ? "Only this sentence or bullet will change. A checkpoint will let you restore the previous version. Run Resume Check again when you’re ready."
               : "AI will use the passage and context below to suggest clearer wording. No changes are made until you approve them."}
           </Dialog.Description>
+          {reviewing && suggestion?.reviewNote && (
+            <p
+              role="status"
+              className="rounded-xl bg-warning-soft p-3 text-sm text-warning"
+            >
+              {suggestion.reviewNote}
+            </p>
+          )}
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-semibold">Before</h4>
             <p className="rounded-xl border border-line bg-canvas p-3 text-sm whitespace-pre-wrap">
@@ -377,14 +387,27 @@ export const ResumeSuggestion = ({
               </p>
             </div>
           ) : (
-            <Disclosure title="Context sent to AI">
-              <p className="text-sm whitespace-pre-wrap">{preview?.context}</p>
-              {detail && (
-                <p className="pt-3 text-sm whitespace-pre-wrap">
-                  Your additional detail: {detail}
+            <>
+              <label className="flex flex-col gap-2 text-sm">
+                <span className="font-semibold">Instructions (optional)</span>
+                <textarea
+                  value={detail}
+                  maxLength={1000}
+                  disabled={busy}
+                  onChange={(event) => setDetail(event.currentTarget.value)}
+                  className="min-h-24 rounded-lg border border-line bg-paper p-3 disabled:opacity-50"
+                />
+                <span className="text-xs text-muted">
+                  Tell AI what you want changed. You’ll review its draft before
+                  applying it.
+                </span>
+              </label>
+              <Disclosure title="Context sent to AI">
+                <p className="text-sm whitespace-pre-wrap">
+                  {preview?.context}
                 </p>
-              )}
-            </Disclosure>
+              </Disclosure>
+            </>
           )}
           {disabled && (
             <p role="status" className="text-sm text-warning">
