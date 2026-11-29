@@ -207,6 +207,36 @@ test("the provider rewrite adapter accepts a replacement with optional guidance 
   );
 });
 
+test("implementation-vague survives provider decoding, evidence validation and report scoring", async (context) => {
+  const parts = excerpts(1);
+  context.mock.method(globalThis, "fetch", async () =>
+    response(
+      parts,
+      findings(parts).map((f) =>
+        f.ruleId === "supporting-detail"
+          ? {
+              ...f,
+              rating: 4,
+              observation: "implementation-vague",
+              reviewerNote:
+                "The outcome is stated. Name the concrete code change.",
+            }
+          : f,
+      ),
+    ),
+  );
+  const checks = await service().analyze(parts);
+  const detail = checks.find((check) =>
+    check.id.startsWith("supporting-detail:"),
+  );
+  assert.equal(detail.rating, 4);
+  assert.equal(detail.state, "needs-attention");
+  assert(detail.reason.includes("broad practice"));
+  assert(detail.action.includes("do not need to add another result"));
+  assert(detail.reviewerNote);
+  assert(scoreReport(checks).score < 100);
+});
+
 test("batches bound expected findings and retain every part, including non-Latin writing", () => {
   const input = excerpts(10);
   const batches = planReviewBatches(input);
