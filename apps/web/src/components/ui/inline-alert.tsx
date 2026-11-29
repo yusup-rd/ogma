@@ -8,7 +8,7 @@ interface InlineAlertProps {
 
 const InlineAlert = ({ children, className = "" }: InlineAlertProps) => {
   return (
-    <p role="alert" className={twMerge("text-sm text-red-800", className)}>
+    <p role="alert" className={twMerge("text-sm text-danger", className)}>
       {children}
     </p>
   );

@@ -131,7 +131,7 @@ const EntrySection = <Entry extends { id: string; description?: RichText }>({
                             draft.filter((item) => item.id !== entry.id),
                           );
                         }}
-                        className="min-h-10 self-start rounded-md px-2 text-xs font-semibold text-red-800 hover:bg-red-50"
+                        className="min-h-10 self-start rounded-md px-2 text-xs font-semibold text-danger hover:bg-danger-soft"
                       >
                         Remove {singular}
                       </button>

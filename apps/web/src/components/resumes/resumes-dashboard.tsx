@@ -487,7 +487,7 @@ const ResumesDashboard = ({
                           variant="secondary"
                           type="button"
                           disabled={busy}
-                          className="text-red-800 hover:bg-red-50"
+                          className="text-danger hover:bg-danger-soft"
                           aria-label={`Delete ${row.title}`}
                         >
                           <LuTrash2 aria-hidden="true" className="size-4" />

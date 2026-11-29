@@ -10,6 +10,15 @@
   --color-accent-soft: #f1e8fa;
   --color-line: #e1dcd4;
   --color-preview: #ece8e1;
+  --color-success: #24653e;
+  --color-success-soft: #edf7ef;
+  --color-warning: #855b0a;
+  --color-warning-soft: #fff5d7;
+  --color-danger: #a52b36;
+  --color-danger-hover: #87222c;
+  --color-danger-soft: #fff0f1;
+  --color-status-muted: #626862;
+  --color-status-muted-soft: #efeeeb;
 }
 
 @theme inline {
