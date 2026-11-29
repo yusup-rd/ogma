@@ -496,6 +496,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             <div hidden={screen !== "Resume Check"}>
               {(checkOpened || screen === "Resume Check") && (
                 <ResumeCheck
+                  locked={autosave.locked}
                   resumeId={resume.id}
                   documentKey={JSON.stringify(model.document)}
                   savedRevision={autosave.revision}
@@ -505,7 +506,10 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   dirty={hasSectionDrafts || autosave.previewChanged}
                   beforeRun={requireSavedSections}
                   onConflict={autosave.reportConflict}
-                  onApplied={autosave.reloadFromServer}
+                  onApplied={(saved) => {
+                    if (autosave.acceptAppliedSuggestion(saved))
+                      model.setDocument(() => saved.document);
+                  }}
                   onLocate={(anchor) => {
                     setScreen(
                       anchor.section === "design" ? "Design" : "Content",

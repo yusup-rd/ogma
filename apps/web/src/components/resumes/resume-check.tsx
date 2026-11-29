@@ -18,22 +18,26 @@ import { ResumeReportView } from "./resume-report";
 import { ResumeAnalysisConsent } from "./resume-analysis-consent";
 import { ResumeCheckProgress } from "./resume-check-progress";
 
+import type { SavedResume } from "@ogma/contracts/resume-workspace";
+
 interface ResumeCheckProps {
   resumeId: string;
   documentKey: string;
   dirty: boolean;
+  locked: boolean;
   savedRevision: number;
   savedDocumentKey: string;
   beforeRun: () => Promise<number | null>;
   onConflict: () => void;
   onLocate: (anchor: EvidenceAnchor) => void;
-  onApplied: () => void;
+  onApplied: (saved: SavedResume) => void;
 }
 
 const ResumeCheck = ({
   resumeId,
   documentKey,
   dirty,
+  locked,
   savedRevision,
   savedDocumentKey,
   beforeRun,
@@ -255,10 +259,11 @@ const ResumeCheck = ({
           report={result}
           resumeId={resumeId}
           dirty={dirty}
+          locked={locked}
           beforeRun={beforeRun}
           onApplied={onApplied}
           stale={stale}
-          suggestionsDisabled={sourceStale}
+          savedRevision={savedRevision}
           onLocate={onLocate}
         />
       )}

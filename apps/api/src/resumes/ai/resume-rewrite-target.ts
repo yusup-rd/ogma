@@ -68,7 +68,12 @@ function fieldFor(
 function flatten(value: string | RichText) {
   let text = "";
   const runs: Run[] = [];
-  const items: { start: number; end: number; markerEnd: number }[] = [];
+  const items: {
+    start: number;
+    end: number;
+    markerEnd: number;
+    id?: string;
+  }[] = [];
   const walk = (blocks: RichBlock[]) => {
     for (const [index, block] of blocks.entries()) {
       if (block.type === "paragraph") {
@@ -93,7 +98,12 @@ function flatten(value: string | RichText) {
               : "• ";
           const markerEnd = text.length;
           walk(item.content);
-          items.push({ start, markerEnd, end: text.length });
+          items.push({
+            start,
+            markerEnd,
+            end: text.length,
+            id: item.attrs?.id,
+          });
         }
     }
   };
@@ -210,6 +220,67 @@ export function rewriteTarget(
     before,
     fieldHash: hash(field),
   };
+}
+
+// Historical scores stay immutable. Use stable list IDs to recognize an edited
+// bullet even after nearby bullets are moved, added, or independently fixed.
+export function compareReviewedPassage(
+  original: ResumeDocument,
+  current: ResumeDocument,
+  anchor: EvidenceAnchor,
+  requireWholePassage = false,
+) {
+  const changed = { status: "changed" as const, currentText: null };
+  try {
+    const target = rewriteTarget(original, anchor);
+    const previous = flatten(fieldFor(original, anchor));
+    const latest = flatten(fieldFor(current, anchor));
+    const item = previous.items.find(
+      (item) => item.markerEnd <= target.start && target.start < item.end,
+    );
+    const matches = item?.id
+      ? latest.items.filter((other) => other.id === item.id)
+      : [];
+    if (item?.id && matches.length !== 1) return changed;
+    const normalize = (text: string) => text.replace(/\s+/gu, " ").trim();
+    if (
+      requireWholePassage &&
+      normalize(anchor.excerpt).replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, "") !==
+        normalize(target.before)
+    )
+      return changed;
+    try {
+      const now = rewriteTarget(current, anchor);
+      if (
+        normalize(now.before) === normalize(target.before) &&
+        (!item?.id ||
+          (matches[0].markerEnd <= now.start && now.start < matches[0].end))
+      )
+        return { status: "available" as const };
+    } catch {
+      // The original quote normally disappears after a successful rewrite.
+    }
+    if (matches.length === 1) {
+      const currentText = normalize(
+        latest.text.slice(matches[0].markerEnd, matches[0].end),
+      );
+      return { status: "changed" as const, currentText: currentText || null };
+    }
+    // For plain text, show the replacement only when both surrounding ranges
+    // still match. A removed entry or ambiguous edit has no reliable replacement.
+    const prefix = previous.text.slice(0, target.start);
+    const suffix = previous.text.slice(target.end);
+    if (latest.text.startsWith(prefix) && latest.text.endsWith(suffix)) {
+      const currentText = normalize(
+        latest.text.slice(prefix.length, latest.text.length - suffix.length),
+      );
+      if (currentText && currentText.length <= 4000)
+        return { status: "changed" as const, currentText };
+    }
+  } catch {
+    // Deleted, hidden, repeated or unsupported writing cannot be safely targeted.
+  }
+  return changed;
 }
 
 export function applyRewrite(

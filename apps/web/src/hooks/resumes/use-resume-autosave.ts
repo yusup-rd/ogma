@@ -307,6 +307,28 @@ export function useResumeAutosave(
     conflictOpen,
     setConflictOpen,
     flush,
+    acceptAppliedSuggestion: (result: SavedResume) => {
+      const state = queue.current;
+      if (
+        state.conflict ||
+        state.request ||
+        state.hasSectionDrafts ||
+        state.changingLock ||
+        result.draftRevision !== state.revision + 1 ||
+        !sameContent(state.latest, state.saved)
+      ) {
+        reportConflict();
+        return false;
+      }
+      const snapshot = { title: result.title, document: result.document };
+      state.saved = snapshot;
+      state.latest = snapshot;
+      state.revision = result.draftRevision;
+      setAcknowledged(snapshot);
+      setRevision(result.draftRevision);
+      setPhase("saved");
+      return true;
+    },
     reloadFromServer,
     saveCopy,
     reportConflict,

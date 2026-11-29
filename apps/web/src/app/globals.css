@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* A disabled control never acknowledges a pointer action. */
+@custom-variant active (&:active:not(:disabled, [aria-disabled="true"], [data-disabled]));
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   --color-canvas: #f6f4ef;
   --color-paper: #ffffff;
@@ -130,8 +140,13 @@
     transform 140ms var(--ease-out);
 }
 
+.pressable-action:is(:disabled, [aria-disabled="true"], [data-disabled]) {
+  transition: none;
+}
+
 .pressable-action:active:not(
     :disabled,
+    [data-disabled],
     :focus-visible,
     [aria-disabled="true"]
   ) {

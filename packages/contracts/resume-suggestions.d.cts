@@ -17,5 +17,8 @@ export interface RewriteSuggestion {
   explanation?: string | null;
   expectedRevision: number;
 }
+export type SuggestionSource =
+  RewritePreview | { status: "changed"; currentText: string | null };
+export const suggestionSourceSchema: z.ZodType<SuggestionSource>;
 export const rewritePreviewSchema: z.ZodType<RewritePreview>;
 export const rewriteSuggestionSchema: z.ZodType<RewriteSuggestion>;

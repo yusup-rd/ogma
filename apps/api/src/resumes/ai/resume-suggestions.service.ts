@@ -24,6 +24,7 @@ import { ResumeCheckpointsService } from "../resume-checkpoints.service";
 import { semanticRulesFor } from "./resume-semantic-policy";
 import { reportContentForDraft } from "../resume-report-content";
 import {
+  compareReviewedPassage,
   rewriteTarget,
   applyRewrite,
   validateRewriteFacts,
@@ -75,7 +76,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         "Unlock the resume before applying suggestions.",
       );
     if (
-      report.draftRevision !== saved.draftRevision ||
+      report.draftRevision > saved.draftRevision ||
       report.status !== "complete"
     )
       throw new ConflictException(
@@ -85,7 +86,8 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       (check) =>
         check.id === checkId &&
         check.source === "ai" &&
-        check.state === "needs-attention",
+        (check.state === "needs-attention" ||
+          (check.state === "good" && check.rating === 4)),
     );
     const anchor = finding?.evidence[0];
     if (!finding || !anchor)
@@ -106,18 +108,37 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     const entryParts = reportExcerpts(
       reportContentForDraft(snapshot.draft, snapshot.layout),
     );
-    const context = entryParts.find(
+    const newer = report.draftRevision < saved.draftRevision;
+    const checkpoint = newer
+      ? await this.checkpoints.firstDocumentSinceReview(
+          ownerId,
+          resumeId,
+          report.draftRevision,
+          saved.draftRevision,
+        )
+      : null;
+    if (checkpoint) {
+      const state = compareReviewedPassage(
+        checkpoint.document,
+        saved.document,
+        anchor,
+        checkpoint.revision !== report.draftRevision,
+      );
+      if (state.status === "changed") return { changed: state };
+    }
+    const candidates = entryParts.filter(
       (excerpt) =>
-        finding.id.endsWith(`:${excerpt.id}`) &&
         excerpt.section === anchor.section &&
         excerpt.entryId === anchor.entryId &&
         excerpt.field === anchor.field &&
-        excerpt.excerpt.includes(anchor.excerpt),
+        excerpt.excerpt.includes(anchor.excerpt) &&
+        (newer
+          ? checkpoint !== null || excerpt.excerpt === anchor.excerpt
+          : finding.id.endsWith(`:${excerpt.id}`)),
     );
+    const context = candidates.length === 1 ? candidates[0] : undefined;
     if (!context)
-      throw new ConflictException(
-        "The reviewed writing changed. Run Resume Check again.",
-      );
+      return { changed: { status: "changed" as const, currentText: null } };
     const included = new Set([context.id]);
     let length = context.excerpt.length;
     for (const part of entryParts) {
@@ -181,7 +202,8 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     runId: string,
     checkId: string,
   ) {
-    return (await this.source(ownerId, resumeId, runId, checkId)).preview;
+    const source = await this.source(ownerId, resumeId, runId, checkId);
+    return source.changed ?? source.preview;
   }
 
   async generate(
@@ -198,12 +220,10 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       );
     this.generating.add(ownerId);
     try {
-      const { target, finding, preview } = await this.source(
-        ownerId,
-        resumeId,
-        runId,
-        checkId,
-      );
+      const source = await this.source(ownerId, resumeId, runId, checkId);
+      if (source.changed)
+        throw new ConflictException("This passage has changed.");
+      const { target, finding, preview } = source;
       if (fingerprint !== preview.fingerprint)
         throw new ConflictException(
           "The text or AI settings changed. Review the text again.",
@@ -221,7 +241,9 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           context: preview.context,
           section: target.anchor.section,
           rule: finding.id.split(":")[0],
-          issue: `${finding.reason} ${finding.action}`,
+          issue: [finding.reason, finding.reviewerNote, finding.action]
+            .filter(Boolean)
+            .join(" "),
           detail,
           label: preview.label,
         });

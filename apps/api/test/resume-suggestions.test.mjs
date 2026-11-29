@@ -281,6 +281,7 @@ function fixture(
   };
   let calls = 0;
   const checkpoints = [];
+  const snapshots = new Map();
   const resumes = {
     get: async () => globalThis.structuredClone(saved),
     getRenderSnapshot: async () => snapshot(),
@@ -303,7 +304,21 @@ function fixture(
         return typeof result === "function" ? result(input, calls) : result;
       },
     },
-    { create: async (...args) => checkpoints.push(args) },
+    {
+      create: async (...args) => {
+        snapshots.set(
+          saved.draftRevision,
+          globalThis.structuredClone(saved.document),
+        );
+        checkpoints.push(args);
+      },
+      firstDocumentSinceReview: async (_owner, _resume, start, end) => {
+        for (const [revision, document] of snapshots)
+          if (revision >= start && revision < end)
+            return { revision, document };
+        return null;
+      },
+    },
   );
   return { saved, report, service, checkId, checkpoints, calls: () => calls };
 }
@@ -756,19 +771,19 @@ test("negation, Unicode metrics and distinct claim associations survive fact che
   );
   assert.throws(() =>
     validateRewriteFacts(
-      "Reduced errors by ٢٠٪.",
+      "Reduced errors by ЩўЩ ЩЄ.",
       "",
-      "Reduced errors by ٥٠٪.",
+      "Reduced errors by ЩҐЩ ЩЄ.",
     ),
   );
   assert.throws(() =>
-    validateRewriteFacts("Reduced errors by ٢٠٪.", "", "Reduced errors."),
+    validateRewriteFacts("Reduced errors by ЩўЩ ЩЄ.", "", "Reduced errors."),
   );
   assert.doesNotThrow(() =>
     validateRewriteFacts(
-      "Reduced errors by ٢٠٪.",
+      "Reduced errors by ЩўЩ ЩЄ.",
       "",
-      "Reduced errors by ٢٠٪!",
+      "Reduced errors by ЩўЩ ЩЄ!",
     ),
   );
   assert.throws(() =>
@@ -1019,5 +1034,83 @@ test("a scoring-engine update does not block drafts for an unchanged current sou
   );
   assert.equal(draft.replacement, replacement);
   f.saved.draftRevision++;
-  await assert.rejects(f.service.preview("owner", "resume", "run", f.checkId));
+  assert.equal(
+    (await f.service.preview("owner", "resume", "run", f.checkId)).status,
+    "changed",
+  );
+});
+
+test("one report can fix consecutive bullets, preserving updated text and rejecting obsolete evidence", async () => {
+  const f = fixture(({ before }) => ({
+    replacement: before.includes("SQL")
+      ? "Maintained monthly SQL reports."
+      : replacement,
+    question: null,
+  }));
+  const secondId =
+    "clarity:" +
+    reportExcerpts(f.saved.document.content).find((part) =>
+      part.excerpt.includes("Maintained SQL"),
+    ).id;
+  f.report.checks.push({
+    ...f.report.checks[0],
+    id: secondId,
+    evidence: [{ ...anchor, excerpt: "Maintained SQL reports." }],
+  });
+  async function fix(id) {
+    const source = await f.service.preview("owner", "resume", "run", id);
+    const draft = await f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      id,
+      source.fingerprint,
+      "",
+    );
+    await f.service.apply("owner", "resume", draft.id, source.expectedRevision);
+  }
+  await fix(f.checkId);
+  assert.deepEqual(
+    await f.service.preview("owner", "resume", "run", f.checkId),
+    { status: "changed", currentText: replacement },
+  );
+  await fix(secondId);
+  assert.equal(f.saved.draftRevision, 3);
+  assert.equal(f.calls(), 2);
+  assert.equal(
+    (await f.service.preview("owner", "resume", "run", f.checkId)).currentText,
+    replacement,
+  );
+  assert.equal(
+    (await f.service.preview("owner", "resume", "run", secondId)).currentText,
+    "Maintained monthly SQL reports.",
+  );
+  await assert.rejects(
+    f.service.generate("owner", "resume", "run", f.checkId, "obsolete", ""),
+  );
+  assert.equal(f.calls(), 2);
+  f.service.onModuleDestroy();
+});
+
+test("an unrelated save before the first fix still leaves a durable comparison", async () => {
+  const f = fixture(undefined, undefined, undefined, {
+    ...anchor,
+    excerpt: "\u2022 Maintained SQL reports.",
+  });
+  f.saved.draftRevision++;
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const draft = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  await f.service.apply("owner", "resume", draft.id, 2);
+  assert.equal(
+    (await f.service.preview("owner", "resume", "run", f.checkId)).currentText,
+    replacement,
+  );
+  f.service.onModuleDestroy();
 });

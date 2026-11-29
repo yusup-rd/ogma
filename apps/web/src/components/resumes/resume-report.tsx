@@ -19,23 +19,27 @@ import {
 import { Disclosure } from "@/components/ui/disclosure";
 import { formatPercent } from "@/lib/formatUtil";
 
+import type { SavedResume } from "@ogma/contracts/resume-workspace";
+
 interface ResumeReportViewProps {
   report: ResumeReport;
   stale: boolean;
-  suggestionsDisabled: boolean;
+  savedRevision: number;
   onLocate: (anchor: EvidenceAnchor) => void;
   resumeId: string;
   dirty: boolean;
+  locked: boolean;
   beforeRun: () => Promise<number | null>;
-  onApplied: () => void;
+  onApplied: (saved: SavedResume) => void;
 }
 export const ResumeReportView = ({
   report,
   stale,
-  suggestionsDisabled,
+  savedRevision,
   onLocate,
   resumeId,
   dirty,
+  locked,
   beforeRun,
   onApplied,
 }: ResumeReportViewProps) => {
@@ -191,8 +195,10 @@ export const ResumeReportView = ({
         className={`rounded-lg px-3 py-2 text-sm ${stale ? "bg-accent-soft text-accent" : "text-muted"}`}
       >
         {stale
-          ? suggestionsDisabled
-            ? "This report is out of date. Run Resume Check again for an updated score."
+          ? report.draftRevision !== savedRevision || dirty
+            ? "This score is from revision " +
+              report.draftRevision +
+              ". You can still improve passages that match the report."
             : "This report uses an earlier checker version. Suggestions are still available for this saved resume."
           : "Checked this saved draft."}{" "}
       </p>
@@ -352,11 +358,14 @@ export const ResumeReportView = ({
               </div>
               {detail.source === "ai" && detail.state === "needs-attention" && (
                 <ResumeSuggestion
-                  key={`${report.id}:${detail.id}`}
+                  key={`${report.id}:${detail.id}:${savedRevision}`}
                   resumeId={resumeId}
                   reportId={report.id}
                   checkId={detail.id}
-                  disabled={suggestionsDisabled || dirty}
+                  disabled={dirty}
+                  locked={locked}
+                  savedRevision={savedRevision}
+                  olderReport={savedRevision !== report.draftRevision}
                   beforeRun={beforeRun}
                   onApplied={onApplied}
                 />

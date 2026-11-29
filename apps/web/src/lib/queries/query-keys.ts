@@ -9,6 +9,13 @@ export const queryKeys = {
   checkpoints: (id: string) => ["resumes", "checkpoints", id] as const,
   resumeReport: (id: string, format: "pdf" | "docx") =>
     ["resumes", "analysis", id, format] as const,
+  suggestionSource: (
+    id: string,
+    reportId: string,
+    checkId: string,
+    revision: number,
+  ) =>
+    ["resumes", "suggestion-source", id, reportId, checkId, revision] as const,
   library: ["library"] as const,
   libraryList: (archived: boolean) => ["library", "list", archived] as const,
   libraryStatus: ["library", "status"] as const,

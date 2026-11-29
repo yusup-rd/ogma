@@ -6,6 +6,13 @@ const rewritePreviewSchema = z.object({
   context: z.string().max(6000),
   label: z.string().max(160),
 });
+const suggestionSourceSchema = z.union([
+  rewritePreviewSchema,
+  z.object({
+    status: z.literal("changed"),
+    currentText: z.string().nullable(),
+  }),
+]);
 const rewriteSuggestionSchema = z.object({
   outcome: z.enum(["suggested", "needs-detail", "needs-review"]).optional(),
   id: z.uuid().nullable(),
@@ -17,4 +24,8 @@ const rewriteSuggestionSchema = z.object({
   explanation: z.string().max(600).nullable().optional(),
   expectedRevision: z.int().positive(),
 });
-module.exports = { rewritePreviewSchema, rewriteSuggestionSchema };
+module.exports = {
+  rewritePreviewSchema,
+  rewriteSuggestionSchema,
+  suggestionSourceSchema,
+};
