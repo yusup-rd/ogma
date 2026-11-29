@@ -1,5 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import type { AnalysisConsent } from "@ogma/contracts/resume-report";
+import { Disclosure } from "@/components/ui/disclosure";
 import { DialogFrame } from "@/components/ui/dialog-frame";
 
 interface ResumeAnalysisConsentProps {
@@ -43,17 +44,12 @@ export const ResumeAnalysisConsent = ({
           Run Resume Check with AI?
         </Dialog.Title>
         <Dialog.Description className="text-sm leading-relaxed text-muted">
-          We’ll check your PDF and ask {consent?.provider} to review selected
-          text from this CV. Contact fields and photos are excluded. Your CV
-          won’t be changed.
+          AI will review your resume’s writing. Contact fields and photos are
+          excluded. Your CV won’t be changed.
         </Dialog.Description>
-        <details className="rounded-xl border border-line bg-canvas p-3">
-          <summary className="min-h-10 content-center rounded-md text-sm font-semibold active:bg-accent-soft">
-            View text being sent
-          </summary>
-          <p className="py-2 text-xs text-muted">
-            Only the text below is sent. AI reviews up to 20 short parts of your
-            CV.
+        <Disclosure title="View text being sent" className="bg-canvas">
+          <p className="pb-3 text-xs text-muted">
+            This is the text AI will review.
           </p>
           <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
             {consent?.excerpts.map((excerpt) => (
@@ -62,7 +58,8 @@ export const ResumeAnalysisConsent = ({
                 className="flex flex-col gap-1 rounded-lg bg-paper p-3"
               >
                 <p className="text-xs font-semibold text-muted">
-                  {excerpt.section} · {excerpt.field}
+                  {excerpt.label ??
+                    excerpt.section[0].toUpperCase() + excerpt.section.slice(1)}
                 </p>
                 <p className="text-sm wrap-anywhere whitespace-pre-wrap">
                   {excerpt.excerpt}
@@ -75,7 +72,7 @@ export const ResumeAnalysisConsent = ({
               </p>
             )}
           </div>
-        </details>
+        </Disclosure>
         {changed && (
           <p role="status" className="text-sm text-accent">
             The draft changed. Close this dialog and review a fresh selection
