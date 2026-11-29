@@ -361,6 +361,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         question: z.string().max(400).nullable(),
         example: z.string().max(400).nullable(),
         explanation: z.string().max(600).nullable(),
+        needsFactReview: z.boolean(),
       })
       .strict();
     return this.structuredResponse(

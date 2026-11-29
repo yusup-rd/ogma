@@ -7,6 +7,8 @@ export interface RewritePreview {
   label: string;
 }
 export interface RewriteSuggestion {
+  outcome?: "suggested" | "needs-detail" | "needs-review";
+  reviewNote?: string | null;
   id: string | null;
   before: string;
   replacement: string | null;

@@ -377,6 +377,7 @@ test("the provider rewrite adapter accepts a replacement with optional guidance 
     question: "Which reports did you maintain?",
     example: "Stock movement reports.",
     explanation: "The audience is clear. A report type can add useful detail.",
+    needsFactReview: false,
   };
   context.mock.method(
     globalThis,

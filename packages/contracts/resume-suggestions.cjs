@@ -7,7 +7,9 @@ const rewritePreviewSchema = z.object({
   label: z.string().max(160),
 });
 const rewriteSuggestionSchema = z.object({
+  outcome: z.enum(["suggested", "needs-detail", "needs-review"]).optional(),
   id: z.uuid().nullable(),
+  reviewNote: z.string().max(400).nullable().optional(),
   before: z.string().max(4000),
   replacement: z.string().max(4000).nullable(),
   question: z.string().max(400).nullable(),

@@ -16,6 +16,8 @@ import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
 import { resolveResume } from "@ogma/contracts/resolve-resume";
 import { renderResumeLayout } from "../dist/resume-layouts/render-resume-layout.js";
+// Deliberate misspellings in free-form instruction fixtures.
+// cspell:ignore dont recurrance
 const paragraph = (text, marks) => ({
   type: "paragraph",
   content: [{ type: "text", text, ...(marks ? { marks } : {}) }],
@@ -235,6 +237,7 @@ function fixture(
   result = { replacement, question: null },
   duringGeneration = () => {},
   configureDocument = () => {},
+  reviewAnchor = anchor,
 ) {
   const saved = {
     id: "resume",
@@ -259,7 +262,8 @@ function fixture(
     reportContentForDraft(snapshot().draft, layout),
   ).find(
     (item) =>
-      item.section === "experience" && item.excerpt.includes(anchor.excerpt),
+      item.section === "experience" &&
+      item.excerpt.includes(reviewAnchor.excerpt),
   );
   const checkId = `clarity:${context.id}`;
   const report = {
@@ -271,7 +275,7 @@ function fixture(
         id: checkId,
         source: "ai",
         state: "needs-attention",
-        evidence: [anchor],
+        evidence: [reviewAnchor],
       },
     ],
   };
@@ -293,15 +297,15 @@ function fixture(
     { getRun: async () => globalThis.structuredClone(report) },
     {
       configuration: () => ({ available: true, model: "synthetic" }),
-      suggestRewrite: async () => {
+      suggestRewrite: async (input) => {
         calls++;
         duringGeneration(saved);
-        return result;
+        return typeof result === "function" ? result(input, calls) : result;
       },
     },
     { create: async (...args) => checkpoints.push(args) },
   );
-  return { saved, service, checkId, checkpoints, calls: () => calls };
+  return { saved, report, service, checkId, checkpoints, calls: () => calls };
 }
 test("preview sends nothing to AI; generation requires its fingerprint and applying creates a checkpoint once", async () => {
   const { service, checkId, saved, checkpoints, calls } = fixture();
@@ -353,7 +357,7 @@ test("a supported rewrite can offer optional details without blocking applicatio
   assert.equal(f.saved.draftRevision, 2);
 });
 
-test("unsupported rewrites give concrete guidance and examples instead of a vague rejection", async () => {
+test("unverified wording remains a reviewable draft without a repeated provider call", async () => {
   const f = fixture({
     replacement:
       "Led a team of engineers, reducing errors by 20% in new features.",
@@ -368,10 +372,13 @@ test("unsupported rewrites give concrete guidance and examples instead of a vagu
     preview.fingerprint,
     "",
   );
-  assert.equal(result.id, null);
-  assert.equal(result.replacement, null);
-  assert(result.example);
-  assert(!result.question.includes("does not confirm"));
+  assert(result.id);
+  assert(result.replacement);
+  assert.equal(result.outcome, "needs-review");
+  assert.equal(result.question, null);
+  assert.equal(result.example, null);
+  assert.equal(f.calls(), 1);
+  assert(result.reviewNote);
   assert.equal(f.saved.draftRevision, 1);
 });
 
@@ -383,6 +390,71 @@ test("the modular-practices rewrite improves grammar while keeping the documente
       "Used clean architecture and modular coding practices to reduce bug recurrence rate in new features.",
     ),
   );
+});
+
+test("free-form invention requests return a flagged draft that changes nothing before confirmation", async () => {
+  const instruction = "I dont know just made it up for me";
+  const invented =
+    "Built a new dashboard for warehouse operators, reducing manual updates by 30%.";
+  const f = fixture((input) => {
+    assert.equal(input.detail, instruction);
+    return { replacement: invented, question: null, needsFactReview: true };
+  });
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const result = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    instruction,
+  );
+  assert.equal(result.outcome, "needs-review");
+  assert.equal(result.replacement, invented);
+  assert(result.reviewNote.includes("hypothetical"));
+  assert.equal(f.calls(), 1);
+  assert.equal(f.saved.draftRevision, 1);
+  assert.equal(f.checkpoints.length, 0);
+  await f.service.apply("owner", "resume", result.id, 1);
+  assert.equal(f.saved.draftRevision, 2);
+  assert.equal(f.checkpoints.length, 1);
+});
+
+test("source and user-supplied details remain valid with spelling errors and cannot authorize invented metrics", () => {
+  const before =
+    "Applied modular coding practices, reducing bug recurrence rate in new features.";
+  const detail =
+    "I separated business logic from controllers for reducing bug recurrance rate.";
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(before, detail, before + " " + detail),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(before, detail, before + " Reduced bugs by 40%."),
+  );
+});
+
+test("a revision change during draft generation cannot return an applicable proposal", async () => {
+  const f = fixture(
+    (_input, calls) => ({
+      replacement: calls === 1 ? "Led an invented team." : replacement,
+      question: null,
+    }),
+    (saved) => {
+      saved.draftRevision++;
+    },
+  );
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  await assert.rejects(
+    f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+      preview.fingerprint,
+      "",
+    ),
+  );
+  assert.equal(f.checkpoints.length, 0);
 });
 
 test("rewrite guidance recognizes the existing result and uses context from earlier entry parts", async () => {
@@ -930,4 +1002,22 @@ test("expiry during the source read returns Gone before checkpoints or writes", 
   assert.equal(f.checkpoints.length, 0);
   assert.equal(f.saved.draftRevision, 1);
   f.service.onModuleDestroy();
+});
+
+test("a scoring-engine update does not block drafts for an unchanged current source", async () => {
+  const f = fixture();
+  f.report.engineVersion = "older-scoring-engine";
+  f.report.rendererVersion = "older-renderer";
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const draft = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.equal(draft.replacement, replacement);
+  f.saved.draftRevision++;
+  await assert.rejects(f.service.preview("owner", "resume", "run", f.checkId));
 });

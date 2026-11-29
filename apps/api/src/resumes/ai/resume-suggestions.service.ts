@@ -1,5 +1,5 @@
 import { reportExcerpts } from "./resume-ai-excerpts";
-import { rewriteGuidance } from "./resume-rewrite-guidance";
+import { rewriteGuidance, rewriteReviewNote } from "./resume-rewrite-guidance";
 import {
   BadRequestException,
   ConflictException,
@@ -21,13 +21,12 @@ import { ResumesService } from "../resumes.service";
 import { ResumeAnalysisService } from "../resume-analysis.service";
 import { ResumeAnalysisAiService } from "./resume-analysis-ai.service";
 import { ResumeCheckpointsService } from "../resume-checkpoints.service";
-import { reportVersions } from "../resume-report-versions";
+import { semanticRulesFor } from "./resume-semantic-policy";
 import { reportContentForDraft } from "../resume-report-content";
 import {
   rewriteTarget,
   applyRewrite,
   validateRewriteFacts,
-  RewriteNeedsDetailsError,
   type RewriteTarget,
 } from "./resume-rewrite-target";
 
@@ -77,9 +76,6 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       );
     if (
       report.draftRevision !== saved.draftRevision ||
-      report.engineVersion !== reportVersions.engineVersion ||
-      report.parserVersion !== reportVersions.parserVersion ||
-      report.rendererVersion !== reportVersions.rendererVersion ||
       report.status !== "complete"
     )
       throw new ConflictException(
@@ -94,6 +90,14 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     const anchor = finding?.evidence[0];
     if (!finding || !anchor)
       throw new BadRequestException("Choose a current writing finding.");
+    if (
+      !semanticRulesFor(anchor.section).some(
+        (rule) => rule === finding.id.split(":")[0],
+      )
+    )
+      throw new BadRequestException(
+        "This writing check no longer supports suggestions.",
+      );
     const snapshot = await this.resumes.getRenderSnapshot(
       ownerId,
       resumeId,
@@ -209,6 +213,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         question: string | null;
         example?: string | null;
         explanation?: string | null;
+        needsFactReview?: boolean;
       };
       try {
         result = await this.ai.suggestRewrite({
@@ -222,39 +227,32 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         });
       } catch {
         throw new ServiceUnavailableException(
-          "AI could not prepare a suggestion. Try again later.",
+          "AI could not prepare a draft. Your instructions are still here. Try again later.",
         );
       }
       if (!result.replacement?.trim() && !result.question?.trim())
         throw new ServiceUnavailableException(
-          "AI could not prepare a supported suggestion. Try again.",
+          "AI did not return a draft. Try again.",
         );
       const current = await this.resumes.get(ownerId, resumeId);
       if (current.locked || current.draftRevision !== preview.expectedRevision)
         throw new ConflictException(
-          "The resume changed or was locked. Run Resume Check again.",
+          "The resume changed or was locked. Review its current version before using this draft.",
         );
-      const id = result.replacement ? randomUUID() : null;
-      if (result.replacement && id) {
+      let reviewNote: string | null = result.needsFactReview
+        ? "This draft includes hypothetical or unverified details. Check them before applying."
+        : null;
+      if (result.replacement?.trim()) {
         try {
           validateRewriteFacts(preview.before, detail, result.replacement);
         } catch (error) {
-          if (error instanceof RewriteNeedsDetailsError)
-            return rewriteSuggestionSchema.parse({
-              id: null,
-              before: preview.before,
-              replacement: null,
-              ...rewriteGuidance(
-                finding.id.split(":")[0],
-                preview.context,
-                preview.before,
-              ),
-              expectedRevision: preview.expectedRevision,
-            });
-          throw new ServiceUnavailableException(
-            "The suggestion could not be verified against your facts. Try again or edit the passage in Content.",
-          );
+          // Free-form editing instructions may deliberately add or change facts.
+          // Preserve the draft for explicit human review; never auto-apply it.
+          reviewNote ??= rewriteReviewNote(error);
         }
+      }
+      const id = result.replacement ? randomUUID() : null;
+      if (result.replacement && id) {
         for (const [key, pending] of this.pending)
           if (
             (pending.ownerId === ownerId && pending.resumeId === resumeId) ||
@@ -275,6 +273,12 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         });
       }
       return rewriteSuggestionSchema.parse({
+        outcome: result.replacement
+          ? reviewNote
+            ? "needs-review"
+            : "suggested"
+          : "needs-detail",
+        reviewNote,
         id,
         before: preview.before,
         replacement: result.replacement,

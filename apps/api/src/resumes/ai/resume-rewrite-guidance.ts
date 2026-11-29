@@ -1,3 +1,14 @@
+import { RewriteNeedsDetailsError } from "./resume-rewrite-target";
+
+export const rewriteReviewNote = (error?: unknown) => {
+  if (
+    error instanceof RewriteNeedsDetailsError &&
+    error.reason === "unsupported-wording"
+  )
+    return "This draft includes wording we couldn’t verify. Check any added details before applying it.";
+  return "This draft adds or changes details. Check that it describes your experience accurately before applying it.";
+};
+
 export function rewriteGuidance(rule: string, context = "", before = "") {
   if (
     /clean architecture|modular coding/iu.test(before) &&

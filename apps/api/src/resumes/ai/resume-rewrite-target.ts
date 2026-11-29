@@ -324,7 +324,18 @@ export function applyRewrite(
   return next;
 }
 
-export class RewriteNeedsDetailsError extends Error {}
+export class RewriteNeedsDetailsError extends Error {
+  constructor(
+    message: string,
+    readonly reason:
+      | "negative-claim"
+      | "unsupported-wording"
+      | "claim-order"
+      | "metric-association",
+  ) {
+    super(message);
+  }
+}
 
 export function validateRewriteFacts(
   before: string,
@@ -380,11 +391,13 @@ export function validateRewriteFacts(
   if (negativeClaims(before).join("|") !== negativeClaims(after).join("|"))
     throw new RewriteNeedsDetailsError(
       "The suggestion changes a negative statement. Please confirm what you did or did not do.",
+      "negative-claim",
     );
   const allowedWords = new Set([...words(before + " " + detail), ...neutral]);
   if (words(after).some((word) => !allowedWords.has(word)))
     throw new RewriteNeedsDetailsError(
       "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
+      "unsupported-wording",
     );
   // Vocabulary membership alone cannot preserve who did what. Keep the ordered
   // claim terms and their counts, allowing grammatical edits, supported added
@@ -444,6 +457,7 @@ export function validateRewriteFacts(
   if (unsupportedClaim || priorClaims.length > 0)
     throw new RewriteNeedsDetailsError(
       "The suggestion may change who did what or the meaning of a result. Please confirm the exact contribution and outcome.",
+      "claim-order",
     );
   // Bind each metric to its clause. Multiple metrics in one clause require
   // unchanged wording or an explicitly supplied clause: swapping values is not
@@ -490,6 +504,7 @@ export function validateRewriteFacts(
   )
     throw new RewriteNeedsDetailsError(
       "Please confirm which result each number describes so AI can keep the facts correct.",
+      "metric-association",
     );
   const urls = (text: string) =>
     linkedTextParts(text).flatMap((part) => (part.href ? [part.href] : []));
