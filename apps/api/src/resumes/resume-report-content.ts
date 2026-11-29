@@ -7,6 +7,7 @@ import type {
 import { designDefaults } from "../resume-layouts/design-options";
 import type { LayoutDraft } from "../resume-layouts/layout-draft";
 import type { ResumeLayout } from "../resume-layouts/layout-catalog";
+import { reviewParagraphs, splitReviewParagraph } from "./resume-review-text";
 
 export const reportContentForDraft = (
   draft: LayoutDraft,
@@ -38,14 +39,19 @@ export const reportParagraphs = (text: RichText) =>
     .map((value) => value.trim())
     .filter(Boolean);
 
-// Bounded, explicit excerpts are also the complete AI consent payload. No contact fields or photos.
-export function reportTextAnchors(content: DraftContent): AnalysisExcerpt[] {
+// Build field anchors without contact fields or photos. AI selections are
+// prepared separately below; deterministic checks keep the original paragraphs.
+function textAnchors(
+  content: DraftContent,
+  getParagraphs: (text: RichText) => string[],
+): AnalysisExcerpt[] {
   const excerpts: AnalysisExcerpt[] = [];
   const add = (
     section: string,
     entryId: string | undefined,
     field: string,
     text: string,
+    label: string,
   ) => {
     const excerpt = text.trim();
     if (!excerpt) return;
@@ -55,9 +61,10 @@ export function reportTextAnchors(content: DraftContent): AnalysisExcerpt[] {
       entryId,
       field,
       excerpt,
+      label: truncateReportExcerpt(label, 160),
     });
   };
-  add("summary", undefined, "summary", content.summary);
+  add("summary", undefined, "summary", content.summary, "Summary");
   for (const section of [
     "experience",
     "projects",
@@ -66,24 +73,52 @@ export function reportTextAnchors(content: DraftContent): AnalysisExcerpt[] {
     "publications",
   ] as const) {
     for (const entry of content[section]) {
-      for (const text of reportParagraphs(entry.description))
-        add(section, entry.id, "description", text);
+      const sectionLabel = section[0].toUpperCase() + section.slice(1);
+      const title =
+        "position" in entry
+          ? [entry.position, entry.employer].filter(Boolean).join(" at ")
+          : "degree" in entry
+            ? [entry.degree, entry.university].filter(Boolean).join(" at ")
+            : "involvement" in entry
+              ? [entry.involvement, entry.organization]
+                  .filter(Boolean)
+                  .join(" at ")
+              : entry.name;
+      const label = title ? `${sectionLabel} — ${title}` : sectionLabel;
+      for (const text of getParagraphs(entry.description))
+        add(section, entry.id, "description", text, label);
       if ("projects" in entry)
         for (const project of entry.projects ?? [])
-          for (const text of reportParagraphs(project.description))
-            add(section, entry.id, `project:${project.id}`, text);
+          for (const text of getParagraphs(project.description))
+            add(
+              section,
+              entry.id,
+              `project:${project.id}`,
+              text,
+              `${label} · ${project.name}`,
+            );
     }
   }
   return excerpts;
 }
 
+export const reportTextAnchors = (content: DraftContent) =>
+  textAnchors(content, reportParagraphs);
+
 export const reportExcerpts = (content: DraftContent) =>
-  reportTextAnchors(content)
-    .slice(0, 20)
-    .map((anchor) => ({
-      ...anchor,
-      excerpt: truncateReportExcerpt(anchor.excerpt),
-    }));
+  textAnchors(content, reviewParagraphs)
+    .flatMap((anchor) => {
+      const parts = splitReviewParagraph(anchor.excerpt);
+      return parts.map((excerpt, index) => ({
+        ...anchor,
+        excerpt,
+        label:
+          parts.length > 1
+            ? `${truncateReportExcerpt(anchor.label ?? "Resume text", 130)} · Part ${index + 1} of ${parts.length}`
+            : anchor.label,
+      }));
+    })
+    .map((anchor, index) => ({ ...anchor, id: `excerpt-${index + 1}` }));
 
 export function truncateReportExcerpt(value: string, limit = 600) {
   const excerpt = value.slice(0, limit);

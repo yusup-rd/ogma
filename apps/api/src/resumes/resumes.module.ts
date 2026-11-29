@@ -7,6 +7,7 @@ import { ResumeCheckpointsService } from "./resume-checkpoints.service";
 import { ResumeAnalysisService } from "./resume-analysis.service";
 import { ResumeAnalysisAiService } from "./resume-analysis-ai.service";
 import { ImportsModule } from "../imports/imports.module";
+import { ResumeSuggestionsService } from "./resume-suggestions.service";
 import { ResumeImportService } from "./resume-import.service";
 
 @Module({
@@ -18,6 +19,7 @@ import { ResumeImportService } from "./resume-import.service";
     ResumeAnalysisService,
     ResumeAnalysisAiService,
     ResumeImportService,
+    ResumeSuggestionsService,
   ],
 })
 export class ResumesModule {}

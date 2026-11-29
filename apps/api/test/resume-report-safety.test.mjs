@@ -21,6 +21,14 @@ import { wordReportInputs } from "../dist/resumes/resume-word-report-inputs.js";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
 import { resolveResume, bulletKey } from "@ogma/contracts/resolve-resume";
+import {
+  analysisConsentSchema,
+  reportSchema,
+} from "@ogma/contracts/resume-report";
+import {
+  reviewParagraphs,
+  splitReviewParagraph,
+} from "../dist/resumes/resume-review-text.js";
 
 const empty = () => ({
   contact: {
@@ -74,7 +82,7 @@ const findingsFor = (excerpts) =>
       ruleId,
       excerptId: excerpt.id,
       quote: excerpt.excerpt,
-      rating: 4,
+      rating: 5,
       confidence: 0.9,
       observation: {
         "supporting-detail": "specific-evidence",
@@ -104,6 +112,257 @@ const storedReport = (status = "complete") => ({
   categories: [],
   skills: [],
   ai: { requested: false, model: null, status: "not-requested", message: "" },
+});
+
+test("review context keeps uppercase continuations, explicit bullets and separate entries without changing the CV", () => {
+  const paragraph = (text) => rich(text).content[0];
+  const bullet = (text, id) => ({
+    type: "bulletList",
+    content: [{ type: "listItem", attrs: { id }, content: [paragraph(text)] }],
+  });
+  const description = {
+    type: "doc",
+    content: [
+      paragraph("Tech Stack: TypeScript, PostgreSQL"),
+      bullet("Improved API response", "first"),
+      paragraph("time by 25% through query tuning."),
+      bullet("supported five user", "second"),
+      paragraph("roles."),
+      bullet("maintained test coverage.", "third"),
+      paragraph("Separate unfinished paragraph"),
+      paragraph(""),
+      paragraph("another separate paragraph"),
+    ],
+  };
+  const original = JSON.stringify(description);
+  const [rawContext] = reviewParagraphs(description);
+  const context = rawContext;
+  assert(
+    context.includes("Improved API response time by 25% through query tuning."),
+  );
+  assert(context.includes("• supported five user roles."));
+  assert(context.includes("• maintained test coverage."));
+  assert(context.includes("Separate unfinished paragraph"));
+  assert(context.includes("another separate paragraph"));
+  assert.equal(JSON.stringify(description), original);
+  const content = empty();
+  content.experience = [
+    { id: "one", position: "Engineer", employer: "Example", description },
+    {
+      id: "two",
+      position: "Tester",
+      employer: "Second",
+      description: rich("roles at a different employer."),
+    },
+  ];
+  const excerpts = reportExcerpts(content);
+  assert.equal(excerpts.at(-1).excerpt, "roles at a different employer.");
+  assert.equal(excerpts[0].label, "Experience — Engineer at Example");
+  assert.equal(excerpts.at(-1).label, "Experience — Tester at Second");
+});
+
+test("project and education context retains proper names, acronyms and non-Latin continuation lines", () => {
+  const content = empty();
+  const description = (...lines) => ({
+    type: "doc",
+    content: lines.map((text) => rich(text).content[0]),
+  });
+  content.projects = [
+    {
+      id: "portal",
+      name: "Auto Portal",
+      description: description(
+        "Built a customer portal serving organizations across the",
+        "Northern Region (NR) and United Arab Emirates (UAE).",
+        "Fixed production issues in PHP.",
+      ),
+    },
+  ];
+  content.education = [
+    {
+      id: "school",
+      degree: "Computing",
+      university: "Example University",
+      description: description(
+        "Received an award for organizing UNIVERSITY",
+        "International Arts Night 2024 (IAN2024)",
+        "Подготовил материалы для",
+        "Центральной Азии и Европы.",
+      ),
+    },
+  ];
+  const selections = reportExcerpts(content);
+  assert.equal(selections.length, 2);
+  assert(selections[0].excerpt.includes("across the Northern Region (NR)"));
+  assert(
+    selections[1].excerpt.includes(
+      "UNIVERSITY International Arts Night 2024 (IAN2024)",
+    ),
+  );
+  assert(selections[1].excerpt.includes("для Центральной Азии"));
+  assert.equal(selections[0].entryId, "portal");
+  assert.equal(selections[1].entryId, "school");
+  content.projects[0].description = description(
+    `${"Supported regional teams ".repeat(15)}successfully.`,
+    `${"Developed reliable features ".repeat(7)}serving organizations across the`,
+    "Northern Region (NR) and United Arab Emirates (UAE).",
+  );
+  const continued = reportExcerpts(content).filter(
+    (item) => item.entryId === "portal",
+  );
+  assert(continued.length > 1);
+  assert(
+    continued.some((item) =>
+      item.excerpt
+        .replace(/\s+/gu, " ")
+        .includes("across the Northern Region (NR)"),
+    ),
+  );
+});
+
+test("AI text unwraps soft lines and hard breaks while keeping bullets, labels and paragraph gaps", () => {
+  const content = empty();
+  content.summary =
+    "Builds reliable systems using TypeScript,\nPostgreSQL and distributed services.";
+  content.experience = [
+    {
+      id: "work",
+      position: "Engineer",
+      description: {
+        type: "doc",
+        content: [
+          rich("Tech: TypeScript, PostgreSQL").content[0],
+          {
+            type: "bulletList",
+            content: [
+              {
+                type: "listItem",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "text",
+                        text: "Built access controls for five user",
+                      },
+                      { type: "hardBreak" },
+                      { type: "text", text: "roles." },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          rich("Link: https://example.test").content[0],
+          rich("Another complete paragraph.").content[0],
+          { type: "paragraph" },
+          rich("Separate paragraph after a blank line").content[0],
+        ],
+      },
+    },
+  ];
+  const original = JSON.stringify(content);
+  const excerpts = reportExcerpts(content);
+  assert.equal(
+    excerpts[0].excerpt,
+    "Builds reliable systems using TypeScript, PostgreSQL and distributed services.",
+  );
+  assert(
+    excerpts[1].excerpt.includes(
+      "\n• Built access controls for five user roles.\nLink:",
+    ),
+  );
+  assert(
+    excerpts[1].excerpt.includes(
+      "Another complete paragraph.\n\nSeparate paragraph",
+    ),
+  );
+  assert.equal(JSON.stringify(content), original);
+});
+
+test("long writing keeps complete sentences when possible and retains all remaining words and Unicode", () => {
+  const sentences = Array.from(
+    { length: 8 },
+    (_, index) =>
+      `Sentence ${index + 1} describes ${"reliable systems ".repeat(12)}clearly.`,
+  );
+  const text = sentences.join(" ");
+  const parts = splitReviewParagraph(text);
+  assert(parts.every((part) => part.length <= 600));
+  assert.equal(parts.join(" "), text);
+  assert(parts.every((part) => part.endsWith(".")));
+  const longSentence = "Разработка 🙂 ".repeat(100).trim();
+  const wordParts = splitReviewParagraph(longSentence);
+  assert.equal(wordParts.join(" "), longSentence);
+  assert(
+    wordParts.every(
+      (part) => part.length <= 600 && !/[\uD800-\uDBFF]$/.test(part),
+    ),
+  );
+});
+
+test("all consent text reaches bounded AI batches beyond twenty selections and one hundred findings", async (context) => {
+  const content = empty();
+  content.contact.email = "PRIVATE_CONTACT";
+  content.experience = Array.from({ length: 36 }, (_, index) => ({
+    id: `job-${index}`,
+    position: "Coordinator",
+    employer: "Example",
+    description: rich(`Coordinated deliveries for ${index + 1} sites.`),
+  }));
+  const excerpts = reportExcerpts(content);
+  const consent = analysisConsentSchema.parse({
+    expectedRevision: 1,
+    excerpts,
+    fingerprint: "a".repeat(64),
+    provider: "Fixture",
+    model: "synthetic",
+    available: true,
+  });
+  assert.equal(consent.excerpts.length, 36);
+  assert(!JSON.stringify(consent).includes("PRIVATE_CONTACT"));
+  const sent = [];
+  context.mock.method(globalThis, "fetch", async (_url, options) => {
+    const batch = JSON.parse(JSON.parse(options.body).messages[1].content);
+    assert(batch.length <= 4);
+    sent.push(...batch);
+    return new globalThis.Response(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                findings: batch.flatMap((excerpt) =>
+                  ["supporting-detail", "ownership", "clarity"].map(
+                    (ruleId) => ({
+                      ruleId,
+                      excerptId: excerpt.id,
+                      quote: excerpt.excerpt,
+                      rating: 5,
+                      confidence: 1,
+                      observation: {
+                        "supporting-detail": "specific-evidence",
+                        ownership: "clear-contribution",
+                        clarity: "clear-language",
+                      }[ruleId],
+                    }),
+                  ),
+                ),
+              }),
+            },
+          },
+        ],
+      }),
+    );
+  });
+  const checks = await provider().analyze(consent.excerpts);
+  assert.deepEqual(sent, consent.excerpts);
+  assert.equal(checks.length, 108);
+  assert.equal(
+    reportSchema.parse({ ...storedReport(), checks }).checks.length,
+    108,
+  );
 });
 
 test("orphan recovery cannot overwrite a report completed between its read and conditional update", async () => {

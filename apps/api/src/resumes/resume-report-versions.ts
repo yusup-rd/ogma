@@ -27,6 +27,8 @@ export const reportVersions = {
       "resume-analysis.service.js",
       "resume-analysis-ai.service.js",
       "resume-report-content.js",
+      "resume-review-text.js",
+      "resume-semantic-policy.js",
       "resume-report-rules.js",
       "resume-word-report-inputs.js",
     ].map((file) => join(__dirname, file)),

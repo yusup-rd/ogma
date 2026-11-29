@@ -1,0 +1,338 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
+import {
+  rewriteTarget,
+  applyRewrite,
+  validateRewriteFacts,
+} from "../dist/resumes/resume-rewrite-target.js";
+import { ResumeSuggestionsService } from "../dist/resumes/resume-suggestions.service.js";
+import {
+  reportExcerpts,
+  reportContentForDraft,
+} from "../dist/resumes/resume-report-content.js";
+import { reportVersions } from "../dist/resumes/resume-report-versions.js";
+import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
+import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
+import { resolveResume } from "@ogma/contracts/resolve-resume";
+const paragraph = (text, marks) => ({
+  type: "paragraph",
+  content: [{ type: "text", text, ...(marks ? { marks } : {}) }],
+});
+const document = () =>
+  resumeDocumentSchema.parse({
+    schemaVersion: 1,
+    layoutId: "classic",
+    settings: {},
+    hidden: [],
+    content: {
+      contact: {
+        firstName: "Alex",
+        lastName: "Morgan",
+        pronouns: "",
+        email: "alex@example.test",
+        phone: "",
+        address: "",
+        website: "",
+        github: "",
+        linkedin: "",
+      },
+      targetTitle: "Engineer",
+      summary: "Engineer with 3 years of experience. Builds reliable software.",
+      experience: [
+        {
+          id: "work",
+          position: "Engineer",
+          employer: "Example",
+          location: "",
+          employmentType: "",
+          startDate: "2022-01",
+          endDate: "",
+          current: true,
+          projects: [],
+          description: {
+            type: "doc",
+            content: [
+              {
+                type: "bulletList",
+                content: [
+                  {
+                    type: "listItem",
+                    attrs: { id: "bullet" },
+                    content: [
+                      paragraph(
+                        "Applied modular practices, reducing errors by 20% in new",
+                      ),
+                    ],
+                  },
+                ],
+              },
+              paragraph("features."),
+              {
+                type: "bulletList",
+                content: [
+                  {
+                    type: "listItem",
+                    attrs: { id: "second" },
+                    content: [
+                      paragraph("Maintained SQL reports.", [{ type: "bold" }]),
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      projects: [],
+      education: [],
+      volunteering: [],
+      publications: [],
+      skills: [],
+      certifications: [],
+      awards: [],
+    },
+  });
+const anchor = {
+  section: "experience",
+  entryId: "work",
+  field: "description",
+  excerpt: "reducing errors by 20%",
+};
+const replacement =
+  "Used modular practices to reduce errors by 20% in new features.";
+
+test("a suggestion expands a fragment to its sentence and changes only that passage across imported wraps", () => {
+  const source = document();
+  const original = globalThis.structuredClone(source);
+  const target = rewriteTarget(source, anchor);
+  assert.equal(
+    target.before,
+    "Applied modular practices, reducing errors by 20% in new\nfeatures.",
+  );
+  const next = applyRewrite(source, target, replacement);
+  assert.deepEqual(source, original);
+  assert.equal(next.content.summary, source.content.summary);
+  assert.equal(
+    next.content.experience[0].description.content[0].content[0].attrs.id,
+    "bullet",
+  );
+  assert.equal(
+    next.content.experience[0].description.content[0].content[0].content[0]
+      .content[0].text,
+    replacement,
+  );
+  assert.deepEqual(
+    next.content.experience[0].description.content[1],
+    source.content.experience[0].description.content[2],
+  );
+  assert.deepEqual(next.hidden, source.hidden);
+  const changed = globalThis.structuredClone(source);
+  changed.content.experience[0].description.content[1].content[0].text =
+    "a different feature.";
+  assert.throws(() => applyRewrite(changed, target, replacement), /changed/);
+});
+test("summary edits stay within one sentence; repeated passages are rejected", () => {
+  const source = document();
+  const target = rewriteTarget(source, {
+    section: "summary",
+    field: "summary",
+    excerpt: "3 years",
+  });
+  const next = applyRewrite(
+    source,
+    target,
+    "Software engineer with 3 years of experience.",
+  );
+  assert.equal(
+    next.content.summary,
+    "Software engineer with 3 years of experience. Builds reliable software.",
+  );
+  source.content.summary += " Engineer with 3 years of experience.";
+  assert.throws(
+    () =>
+      rewriteTarget(source, {
+        section: "summary",
+        field: "summary",
+        excerpt: "3 years",
+      }),
+    /repeated/,
+  );
+});
+test("new metrics, removed metrics, invented names and placeholders cannot be applied as supported rewrites", () => {
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Reduced errors by 20% using SQL.",
+      "",
+      "Used SQL to reduce errors by 20%.",
+    ),
+  );
+  for (const after of [
+    "Reduced errors by 50% using SQL.",
+    "Reduced errors using SQL.",
+    "Reduced errors by 20% at Acme.",
+    "Reduced errors by 20% for [team size] users.",
+  ])
+    assert.throws(() =>
+      validateRewriteFacts("Reduced errors by 20% using SQL.", "", after),
+    );
+});
+function fixture(result = { replacement, question: null }) {
+  const saved = {
+    id: "resume",
+    title: "Synthetic resume",
+    draftRevision: 1,
+    document: document(),
+    locked: false,
+    archived: false,
+    updatedAt: new Date().toISOString(),
+    templateName: "Classic",
+    paper: "A4",
+    pageCount: null,
+  };
+  const layout = getResumeLayout("classic");
+  const snapshot = () => ({
+    draft: layoutDraftSchema.parse(resolveResume(saved.document, layout)),
+    layout,
+    revision: saved.draftRevision,
+  });
+  const context = reportExcerpts(
+    reportContentForDraft(snapshot().draft, layout),
+  ).find((item) => item.section === "experience");
+  const checkId = `clarity:${context.id}`;
+  const report = {
+    ...reportVersions,
+    draftRevision: 1,
+    status: "complete",
+    checks: [
+      {
+        id: checkId,
+        source: "ai",
+        state: "needs-attention",
+        evidence: [anchor],
+      },
+    ],
+  };
+  let calls = 0;
+  const checkpoints = [];
+  const resumes = {
+    get: async () => globalThis.structuredClone(saved),
+    getRenderSnapshot: async () => snapshot(),
+    save: async (_owner, _resume, revision, title, next) => {
+      if (revision !== saved.draftRevision) throw new Error("conflict");
+      saved.document = next;
+      saved.title = title;
+      saved.draftRevision++;
+      return globalThis.structuredClone(saved);
+    },
+  };
+  const service = new ResumeSuggestionsService(
+    resumes,
+    { getRun: async () => globalThis.structuredClone(report) },
+    {
+      configuration: () => ({ available: true, model: "synthetic" }),
+      suggestRewrite: async () => {
+        calls++;
+        return result;
+      },
+    },
+    { create: async (...args) => checkpoints.push(args) },
+  );
+  return { saved, service, checkId, checkpoints, calls: () => calls };
+}
+test("preview sends nothing to AI; generation requires its fingerprint and applying creates a checkpoint once", async () => {
+  const { service, checkId, saved, checkpoints, calls } = fixture();
+  const preview = await service.preview("owner", "resume", "run", checkId);
+  assert.equal(calls(), 0);
+  await assert.rejects(
+    service.generate("owner", "resume", "run", checkId, "a".repeat(64), ""),
+  );
+  assert.equal(calls(), 0);
+  const suggestion = await service.generate(
+    "owner",
+    "resume",
+    "run",
+    checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.equal(calls(), 1);
+  await assert.rejects(
+    service.apply("other-owner", "resume", suggestion.id, 1),
+  );
+  const result = await service.apply("owner", "resume", suggestion.id, 1);
+  assert.equal(result.draftRevision, 2);
+  assert.equal(saved.draftRevision, 2);
+  assert.equal(checkpoints.length, 1);
+  await assert.rejects(service.apply("owner", "resume", suggestion.id, 1));
+});
+test("missing facts produce a question instead of a replacement; locked and stale drafts cannot be changed", async () => {
+  const f = fixture({
+    replacement: null,
+    question: "Which recurring defect did the modular change prevent?",
+  });
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const suggestion = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.equal(suggestion.id, null);
+  assert(suggestion.question);
+  assert.equal(f.saved.draftRevision, 1);
+  const g = fixture();
+  const p = await g.service.preview("owner", "resume", "run", g.checkId);
+  const s = await g.service.generate(
+    "owner",
+    "resume",
+    "run",
+    g.checkId,
+    p.fingerprint,
+    "",
+  );
+  g.saved.locked = true;
+  await assert.rejects(g.service.apply("owner", "resume", s.id, 1));
+  g.saved.locked = false;
+  g.saved.draftRevision = 2;
+  await assert.rejects(g.service.apply("owner", "resume", s.id, 1));
+  assert.equal(g.checkpoints.length, 0);
+});
+
+test("expired proposals cannot apply, and concurrent apply requests cannot create duplicate checkpoints", async (context) => {
+  const f = fixture();
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const suggestion = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  const outcomes = await Promise.allSettled([
+    f.service.apply("owner", "resume", suggestion.id, 1),
+    f.service.apply("owner", "resume", suggestion.id, 1),
+  ]);
+  assert.equal(
+    outcomes.filter((item) => item.status === "fulfilled").length,
+    1,
+  );
+  assert.equal(f.checkpoints.length, 1);
+  const g = fixture();
+  const p = await g.service.preview("owner", "resume", "run", g.checkId);
+  const s = await g.service.generate(
+    "owner",
+    "resume",
+    "run",
+    g.checkId,
+    p.fingerprint,
+    "",
+  );
+  const future = Date.now() + 11 * 60_000;
+  context.mock.method(Date, "now", () => future);
+  await assert.rejects(g.service.apply("owner", "resume", s.id, 1));
+  assert.equal(g.checkpoints.length, 0);
+});

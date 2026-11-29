@@ -1,0 +1,88 @@
+import type {
+  RichBlock,
+  RichText,
+} from "../../../../packages/contracts/resume-content";
+
+// Keep deliberate list, label, blank-line and completed-paragraph boundaries.
+// Other line breaks are wrapping within a thought, regardless of capitalization.
+const unwrapReviewLines = (value: string) => {
+  const lines = value.replace(/\r\n?/g, "\n").split("\n");
+  const result: string[] = [];
+  const label = /^[^:]{1,50}:\s/u;
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\s+/gu, " ").trim();
+    const previous = result.at(-1);
+    if (
+      previous &&
+      line &&
+      !/^(?:[•●▪*-]\s|\d+[.)]\s)/u.test(line) &&
+      !label.test(line) &&
+      !/[.!?;:…。！？][”’"')\]]?$/u.test(previous)
+    )
+      result[result.length - 1] = `${previous} ${line}`;
+    else result.push(line);
+  }
+  return result.join("\n").trim();
+};
+
+const paragraphText = (block: Extract<RichBlock, { type: "paragraph" }>) =>
+  (block.content ?? [])
+    .map((inline) => (inline.type === "text" ? inline.text : " "))
+    .join("")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+const reviewBlocks = (blocks: RichBlock[]): string =>
+  blocks
+    .map((block) => {
+      if (block.type === "paragraph") return paragraphText(block);
+      return block.content
+        .map((item, index) => {
+          const marker =
+            block.type === "orderedList"
+              ? `${(block.attrs?.start ?? 1) + index}.`
+              : "•";
+          return `${marker} ${reviewBlocks(item.content)}`;
+        })
+        .join("\n");
+    })
+    .join("\n")
+    .trim();
+
+// Imported lines can start with any letter, numeral or proper name. Keep the
+// whole entry as context instead of guessing boundaries from capitalization.
+// Explicit list items retain markers and line breaks. The CV stays untouched.
+export function reviewParagraphs(text: RichText): string[] {
+  const context = unwrapReviewLines(reviewBlocks(text.content ?? []));
+  return context ? [context] : [];
+}
+
+// Keep contiguous context, preferring sentence boundaries when a request part
+// fills up. Very long sentences continue at a word or Unicode boundary.
+export function splitReviewParagraph(value: string, limit = 600): string[] {
+  let remaining = unwrapReviewLines(value);
+  const parts: string[] = [];
+  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+  while (remaining.length > limit) {
+    let end = 0;
+    for (const segment of segmenter.segment(remaining.replace(/\n/g, " "))) {
+      const boundary = segment.index + segment.segment.trimEnd().length;
+      if (boundary > limit) break;
+      if (boundary > 0) end = boundary;
+    }
+    if (!end)
+      end = Math.max(
+        remaining.lastIndexOf(" ", limit),
+        remaining.lastIndexOf("\n", limit),
+      );
+    if (end <= 0) {
+      end = limit;
+      const last = remaining.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff) end--;
+    }
+    parts.push(remaining.slice(0, end).trimEnd());
+    remaining = remaining.slice(end).trimStart();
+  }
+  if (remaining) parts.push(remaining);
+  return parts;
+}

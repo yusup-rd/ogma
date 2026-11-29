@@ -46,7 +46,7 @@ test("provider batches bounded requests and keeps earlier evidence after a later
         ruleId,
         excerptId: excerpt.id,
         quote: excerpt.excerpt,
-        rating: 4,
+        rating: 5,
         confidence: 1,
         observation: {
           "supporting-detail": "specific-evidence",
@@ -78,7 +78,7 @@ test("provider batches bounded requests and keeps earlier evidence after a later
   const checks = await provider.analyze(excerpts);
   assert.equal(calls, 2);
   assert.equal(checks.length, 24);
-  assert.equal(checks.filter((check) => check.rating === 4).length, 12);
+  assert.equal(checks.filter((check) => check.rating === 5).length, 12);
   assert.equal(
     checks.filter((check) => check.state === "not-assessed").length,
     12,
@@ -275,7 +275,7 @@ test("structure uses contextual entries, supports students, and never penalizes 
     5,
   );
 });
-test("consent excerpts exclude contact fields, preserve Cyrillic, and are bounded", () => {
+test("consent includes writing beyond twenty parts without dropping long text or contact privacy", () => {
   const content = fixture();
   content.summary = "Разработка интерфейсов";
   content.contact.phone = "PRIVATE_CONTACT";
@@ -285,10 +285,19 @@ test("consent excerpts exclude contact fields, preserve Cyrillic, and are bounde
     description: rich("x".repeat(900)),
   }));
   const excerpts = reportExcerpts(content);
-  assert.equal(excerpts.length, 20);
+  assert.equal(excerpts.length, 61);
   assert(excerpts.every((item) => item.excerpt.length <= 600));
   assert.equal(excerpts[0].excerpt, content.summary);
   assert(!JSON.stringify(excerpts).includes("PRIVATE_CONTACT"));
+  for (let index = 0; index < 30; index++) {
+    assert.equal(
+      excerpts
+        .filter((item) => item.entryId === `job-${index}`)
+        .map((item) => item.excerpt)
+        .join(""),
+      "x".repeat(900),
+    );
+  }
 });
 test("AI evidence must cite the exact selected excerpt and preserve missing judgments", () => {
   const excerpts = reportExcerpts(fixture());
@@ -296,13 +305,13 @@ test("AI evidence must cite the exact selected excerpt and preserve missing judg
     ruleId: "supporting-detail",
     excerptId: excerpts[0].id,
     quote: "Coordinated supply deliveries",
-    rating: 4,
+    rating: 5,
     confidence: 0.9,
     observation: "specific-evidence",
   };
   const checks = validateSemanticFindings({ findings: [finding] }, excerpts);
   assert.equal(checks.length, 3);
-  assert.equal(checks[0].rating, 4);
+  assert.equal(checks[0].rating, 5);
   assert.equal(checks[1].state, "not-assessed");
   assert.throws(() =>
     validateSemanticFindings(
@@ -522,4 +531,27 @@ test("actual async run persists stages and completes deterministic scoring after
   );
   assert.deepEqual(result.skills, ["Logistics"]);
   assert(result.artifactFingerprint);
+});
+
+test("88 percent has visible room for improvement, while all Good means full points", () => {
+  const rules = criteria.filter(
+    (criterion) => criterion.category === "evidence",
+  );
+  const checks = [
+    diagnostic(rules[0].id, 4, "Specific remaining gap", "Clarify purpose"),
+    diagnostic(rules[1].id, 5, "Complete", "Keep"),
+  ];
+  assert.equal(
+    scoreReport(checks).categories.find(
+      (category) => category.id === "evidence",
+    ).score,
+    88,
+  );
+  assert(checks.some((check) => check.state === "needs-attention"));
+  assert.equal(checks[0].rating, 4);
+  const complete = rules.map((rule) =>
+    diagnostic(rule.id, 5, "Complete", "Keep"),
+  );
+  assert(complete.every((check) => check.state === "good"));
+  assert.equal(scoreReport(complete).score, 100);
 });

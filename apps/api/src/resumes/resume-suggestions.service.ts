@@ -1,0 +1,279 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  resumeDocumentSchema,
+  type ResumeDocument,
+} from "@ogma/contracts/resume-workspace";
+import {
+  rewritePreviewSchema,
+  rewriteSuggestionSchema,
+} from "@ogma/contracts/resume-suggestions";
+import { ResumesService } from "./resumes.service";
+import { ResumeAnalysisService } from "./resume-analysis.service";
+import { ResumeAnalysisAiService } from "./resume-analysis-ai.service";
+import { ResumeCheckpointsService } from "./resume-checkpoints.service";
+import { reportVersions } from "./resume-report-versions";
+import { reportExcerpts, reportContentForDraft } from "./resume-report-content";
+import {
+  rewriteTarget,
+  applyRewrite,
+  validateRewriteFacts,
+  type RewriteTarget,
+} from "./resume-rewrite-target";
+
+interface PendingRewrite {
+  id: string;
+  ownerId: string;
+  resumeId: string;
+  revision: number;
+  target: RewriteTarget;
+  replacement: string;
+  expiresAt: number;
+}
+@Injectable()
+export class ResumeSuggestionsService {
+  private readonly pending = new Map<string, PendingRewrite>();
+  private readonly generating = new Set<string>();
+  private readonly applying = new Set<string>();
+  constructor(
+    private readonly resumes: ResumesService,
+    private readonly analysis: ResumeAnalysisService,
+    private readonly ai: ResumeAnalysisAiService,
+    private readonly checkpoints: ResumeCheckpointsService,
+  ) {}
+
+  private async source(
+    ownerId: string,
+    resumeId: string,
+    runId: string,
+    checkId: string,
+  ) {
+    const report = await this.analysis.getRun(ownerId, resumeId, runId);
+    const saved = await this.resumes.get(ownerId, resumeId);
+    if (saved.locked)
+      throw new ConflictException(
+        "Unlock the resume before applying suggestions.",
+      );
+    if (
+      report.draftRevision !== saved.draftRevision ||
+      report.engineVersion !== reportVersions.engineVersion ||
+      report.parserVersion !== reportVersions.parserVersion ||
+      report.rendererVersion !== reportVersions.rendererVersion ||
+      report.status !== "complete"
+    )
+      throw new ConflictException(
+        "Run Resume Check again before requesting a suggestion.",
+      );
+    const finding = report.checks.find(
+      (check) =>
+        check.id === checkId &&
+        check.source === "ai" &&
+        check.state === "needs-attention",
+    );
+    const anchor = finding?.evidence[0];
+    if (!finding || !anchor)
+      throw new BadRequestException("Choose a current writing finding.");
+    const snapshot = await this.resumes.getRenderSnapshot(
+      ownerId,
+      resumeId,
+      saved.draftRevision,
+    );
+    const context = reportExcerpts(
+      reportContentForDraft(snapshot.draft, snapshot.layout),
+    ).find(
+      (excerpt) =>
+        finding.id.endsWith(`:${excerpt.id}`) &&
+        excerpt.section === anchor.section &&
+        excerpt.entryId === anchor.entryId &&
+        excerpt.field === anchor.field &&
+        excerpt.excerpt.includes(anchor.excerpt),
+    );
+    if (!context)
+      throw new ConflictException(
+        "The reviewed writing changed. Run Resume Check again.",
+      );
+    let target: RewriteTarget;
+    try {
+      target = rewriteTarget(saved.document, anchor);
+    } catch {
+      throw new BadRequestException(
+        "This passage cannot be safely isolated. Open it in Content to edit it directly.",
+      );
+    }
+    const configuration = this.ai.configuration();
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify({
+          revision: saved.draftRevision,
+          finding,
+          target,
+          context,
+          configuration,
+        }),
+      )
+      .digest("hex");
+    return {
+      target,
+      finding,
+      preview: rewritePreviewSchema.parse({
+        expectedRevision: saved.draftRevision,
+        fingerprint,
+        before: target.before,
+        context: context.excerpt,
+        label: context.label ?? "Resume writing",
+      }),
+    };
+  }
+  async preview(
+    ownerId: string,
+    resumeId: string,
+    runId: string,
+    checkId: string,
+  ) {
+    return (await this.source(ownerId, resumeId, runId, checkId)).preview;
+  }
+
+  async generate(
+    ownerId: string,
+    resumeId: string,
+    runId: string,
+    checkId: string,
+    fingerprint: string,
+    detail: string,
+  ) {
+    if (this.generating.has(ownerId))
+      throw new ServiceUnavailableException(
+        "Wait for your current suggestion to finish.",
+      );
+    this.generating.add(ownerId);
+    try {
+      const { target, finding, preview } = await this.source(
+        ownerId,
+        resumeId,
+        runId,
+        checkId,
+      );
+      if (fingerprint !== preview.fingerprint)
+        throw new ConflictException(
+          "The text or AI settings changed. Review the text again.",
+        );
+      let result: { replacement: string | null; question: string | null };
+      try {
+        result = await this.ai.suggestRewrite({
+          before: preview.before,
+          context: preview.context,
+          section: target.anchor.section,
+          rule: finding.id.split(":")[0],
+          issue: `${finding.reason} ${finding.action}`,
+          detail,
+        });
+      } catch {
+        throw new ServiceUnavailableException(
+          "AI could not prepare a suggestion. Try again later.",
+        );
+      }
+      if (
+        Boolean(result.replacement?.trim()) === Boolean(result.question?.trim())
+      )
+        throw new ServiceUnavailableException(
+          "AI could not prepare a supported suggestion. Try again.",
+        );
+      const id = result.replacement ? randomUUID() : null;
+      if (result.replacement && id) {
+        try {
+          validateRewriteFacts(preview.before, detail, result.replacement);
+        } catch {
+          throw new ServiceUnavailableException(
+            "The suggestion could not be verified against your facts. Try again or edit the passage in Content.",
+          );
+        }
+        for (const [key, pending] of this.pending)
+          if (pending.ownerId === ownerId || pending.expiresAt < Date.now())
+            this.pending.delete(key);
+        this.pending.set(id, {
+          id,
+          ownerId,
+          resumeId,
+          revision: preview.expectedRevision,
+          target,
+          replacement: result.replacement,
+          expiresAt: Date.now() + 10 * 60_000,
+        });
+      }
+      return rewriteSuggestionSchema.parse({
+        id,
+        before: preview.before,
+        replacement: result.replacement,
+        question: result.question,
+        expectedRevision: preview.expectedRevision,
+      });
+    } finally {
+      this.generating.delete(ownerId);
+    }
+  }
+
+  async apply(
+    ownerId: string,
+    resumeId: string,
+    id: string,
+    expectedRevision: number,
+  ) {
+    if (this.applying.has(id))
+      throw new ConflictException("This suggestion is already being applied.");
+    this.applying.add(id);
+    try {
+      const pending = this.pending.get(id);
+      if (
+        !pending ||
+        pending.ownerId !== ownerId ||
+        pending.resumeId !== resumeId ||
+        pending.expiresAt < Date.now()
+      )
+        throw new BadRequestException(
+          "This suggestion expired. Generate a new one.",
+        );
+      const saved = await this.resumes.get(ownerId, resumeId);
+      if (
+        saved.locked ||
+        saved.draftRevision !== pending.revision ||
+        expectedRevision !== pending.revision
+      )
+        throw new ConflictException(
+          "The resume changed or was locked. Generate a new suggestion.",
+        );
+      let document: ResumeDocument;
+      try {
+        document = resumeDocumentSchema.parse(
+          applyRewrite(saved.document, pending.target, pending.replacement),
+        );
+      } catch {
+        throw new ConflictException(
+          "The passage changed. Generate a new suggestion.",
+        );
+      }
+      await this.checkpoints.create(
+        ownerId,
+        resumeId,
+        randomUUID(),
+        "Before AI suggestion",
+        expectedRevision,
+      );
+      const summary = await this.resumes.save(
+        ownerId,
+        resumeId,
+        expectedRevision,
+        saved.title,
+        document,
+      );
+      this.pending.delete(id);
+      return { ...summary, document };
+    } finally {
+      this.applying.delete(id);
+    }
+  }
+}

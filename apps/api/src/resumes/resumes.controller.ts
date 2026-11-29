@@ -29,6 +29,7 @@ import { renderResumeLayout } from "../resume-layouts/render-resume-layout";
 import { ResumesService } from "./resumes.service";
 import { ResumeCheckpointsService } from "./resume-checkpoints.service";
 import { ResumeAnalysisService } from "./resume-analysis.service";
+import { ResumeSuggestionsService } from "./resume-suggestions.service";
 import { ResumeImportService } from "./resume-import.service";
 import { libraryEntryContentSchema } from "@ogma/contracts/content-library";
 
@@ -36,6 +37,13 @@ const createSchema = z.object({
   id: z.uuid(),
   title: titleSchema,
   document: resumeDocumentSchema.optional(),
+});
+const suggestionSourceSchema = z.object({
+  checkId: z.string().min(1).max(100),
+});
+const suggestionGenerateSchema = suggestionSourceSchema.extend({
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  detail: z.string().trim().max(1000).default(""),
 });
 const duplicateSchema = z.object({ id: z.uuid() });
 const archiveSchema = z.object({ archived: z.boolean() });
@@ -75,6 +83,7 @@ export class ResumesController {
     private readonly checkpoints: ResumeCheckpointsService,
     private readonly analysis: ResumeAnalysisService,
     private readonly imports: ResumeImportService,
+    private readonly suggestions: ResumeSuggestionsService,
   ) {}
 
   @Get()
@@ -162,6 +171,52 @@ export class ResumesController {
   ) {
     const { expectedRevision } = readBody(exportSchema, body);
     return this.analysis.consent(ownerIdFor(request), id, expectedRevision);
+  }
+
+  @Post(":id/analysis-runs/:runId/suggestion-preview")
+  suggestionPreview(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("runId", ParseUUIDPipe) runId: string,
+    @Body() body: unknown,
+  ) {
+    const { checkId } = readBody(suggestionSourceSchema, body);
+    return this.suggestions.preview(ownerIdFor(request), id, runId, checkId);
+  }
+  @Post(":id/analysis-runs/:runId/suggestions")
+  generateSuggestion(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("runId", ParseUUIDPipe) runId: string,
+    @Body() body: unknown,
+  ) {
+    const { checkId, fingerprint, detail } = readBody(
+      suggestionGenerateSchema,
+      body,
+    );
+    return this.suggestions.generate(
+      ownerIdFor(request),
+      id,
+      runId,
+      checkId,
+      fingerprint,
+      detail,
+    );
+  }
+  @Post(":id/suggestions/:suggestionId/apply")
+  applySuggestion(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("suggestionId", ParseUUIDPipe) suggestionId: string,
+    @Body() body: unknown,
+  ) {
+    const { expectedRevision } = readBody(exportSchema, body);
+    return this.suggestions.apply(
+      ownerIdFor(request),
+      id,
+      suggestionId,
+      expectedRevision,
+    );
   }
 
   @Get(":id/analysis-runs/:runId")

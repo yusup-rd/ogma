@@ -352,12 +352,12 @@ export class ResumeAnalysisService implements OnModuleInit {
               : assessed
                 ? "partial"
                 : "unavailable";
-          report.ai.message = `Language analysis assessed ${assessed} of ${findings.length} criterion/excerpt pairs across ${excerpts.length} selected excerpts. Unavailable or uncertain checks are excluded. Other text was not sent.`;
+          report.ai.message = `AI completed ${assessed} of ${findings.length} writing checks on ${excerpts.length} selected parts of your resume. Checks that could not be completed or verified do not affect your score. Only the text you approved was sent.`;
         } catch {
           signal.throwIfAborted();
           report.ai.status = "unavailable";
           report.ai.message =
-            "Language analysis could not finish. The provider may be busy, rate-limited, or unavailable. These checks are excluded; retry later.";
+            "AI writing review could not finish. Your other results are ready, and skipped checks do not affect your score. Try again later.";
           report.checks.push(...unavailableSemanticChecks(report.ai.message));
         }
       } else {
@@ -365,8 +365,8 @@ export class ResumeAnalysisService implements OnModuleInit {
           ? "unavailable"
           : "not-requested";
         report.ai.message = report.ai.requested
-          ? "No eligible excerpts were available."
-          : "Language analysis was not requested. Only deterministic checks contribute to this report.";
+          ? "There was no writing available for AI to review."
+          : "AI writing review was skipped. Your score is based on the other completed resume checks.";
         report.checks.push(...unavailableSemanticChecks(report.ai.message));
       }
       await stage("skills");
