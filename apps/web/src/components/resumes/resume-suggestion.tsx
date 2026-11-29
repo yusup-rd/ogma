@@ -45,6 +45,7 @@ export const ResumeSuggestion = ({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState("");
   const [regenerating, setRegenerating] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -68,7 +69,12 @@ export const ResumeSuggestion = ({
     setBusy(true);
     setError("");
     try {
-      if ((await beforeRun()) === null) return;
+      if ((await beforeRun()) === null) {
+        setError(
+          "Couldn’t confirm the saved resume. Check its save status and try again. Your answer is still here.",
+        );
+        return;
+      }
       setPreview(
         await requestResume(
           `${base}/suggestion-preview`,
@@ -88,8 +94,15 @@ export const ResumeSuggestion = ({
     if (!preview) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const revision = await beforeRun();
+      if (revision === null) {
+        setError(
+          "Couldn’t confirm the saved resume. Check its save status and try again. Your answer is still here.",
+        );
+        return;
+      }
       if (revision !== preview.expectedRevision) {
         setError(
           "Your resume changed. Close this dialog and run Resume Check again.",
@@ -106,6 +119,11 @@ export const ResumeSuggestion = ({
       );
       focusInlineResult.current = !open;
       setSuggestion(next);
+      if (!next.replacement && detail.trim()) {
+        setNotice(
+          "AI didn’t return a verified rewrite. Your answer is still here; you can adjust it and try again.",
+        );
+      }
       setExpired(false);
       focusNewQuestion.current = !next.replacement && Boolean(next.question);
       setRegenerating(false);
@@ -233,6 +251,14 @@ export const ResumeSuggestion = ({
         >
           {suggestion.explanation && (
             <p className="leading-relaxed">{suggestion.explanation}</p>
+          )}
+          {notice && (
+            <p
+              role="status"
+              className="rounded-lg bg-accent-soft p-3 text-sm leading-relaxed"
+            >
+              {notice}
+            </p>
           )}
           {suggestion.example && (
             <div className="flex flex-col gap-2 rounded-xl bg-canvas p-3 text-sm leading-relaxed">

@@ -22,8 +22,8 @@ interface ResumeCheckProps {
   resumeId: string;
   documentKey: string;
   dirty: boolean;
-  initialRevision: number;
-  initialDocumentKey: string;
+  savedRevision: number;
+  savedDocumentKey: string;
   beforeRun: () => Promise<number | null>;
   onConflict: () => void;
   onLocate: (anchor: EvidenceAnchor) => void;
@@ -34,8 +34,8 @@ const ResumeCheck = ({
   resumeId,
   documentKey,
   dirty,
-  initialRevision,
-  initialDocumentKey,
+  savedRevision,
+  savedDocumentKey,
   beforeRun,
   onConflict,
   onLocate,
@@ -51,9 +51,6 @@ const ResumeCheck = ({
     key: string;
   } | null>(null);
   const [selectedHistory, setSelectedHistory] = useState("");
-  const [checkedKeys, setCheckedKeys] = useState(
-    () => new Map<string, string>(),
-  );
   const options = resumeReportQuery(resumeId, "pdf");
   const query = useQuery(options);
   const active = query.data?.latestRun;
@@ -62,20 +59,17 @@ const ResumeCheck = ({
   const result =
     query.data?.history.find((report) => report.id === selectedHistory) ??
     query.data?.result;
-  const resultKey = result
-    ? (checkedKeys.get(result.id) ??
-      (result.draftRevision === initialRevision
-        ? initialDocumentKey
-        : undefined))
-    : undefined;
+  // Autosave can acknowledge a newer revision while this page stays mounted.
+  // Eligibility must follow that saved state rather than the navigation snapshot.
   const stale =
     dirty ||
-    resultKey !== documentKey ||
+    result?.draftRevision !== savedRevision ||
+    savedDocumentKey !== documentKey ||
     result?.engineVersion !== query.data?.versions.engineVersion ||
     result?.parserVersion !== query.data?.versions.parserVersion ||
     result?.rendererVersion !== query.data?.versions.rendererVersion;
 
-  const start = async (revision: number, key: string, ai: boolean) => {
+  const start = async (revision: number, ai: boolean) => {
     const report = await requestResume(
       `/${resumeId}/analysis/pdf`,
       reportSchema,
@@ -90,7 +84,6 @@ const ResumeCheck = ({
         },
       },
     );
-    setCheckedKeys((previous) => new Map(previous).set(report.id, key));
     await client.cancelQueries({ queryKey: options.queryKey });
     client.setQueryData<ReportEnvelope>(options.queryKey, (previous) => ({
       result: previous?.result ?? null,
@@ -118,7 +111,7 @@ const ResumeCheck = ({
     try {
       if (mode === "confirm") {
         if (!consent || dirty || consent.key !== documentKey) return;
-        await start(consent.value.expectedRevision, consent.key, true);
+        await start(consent.value.expectedRevision, true);
       } else {
         const revision = await beforeRun();
         if (revision === null) return;
@@ -131,14 +124,14 @@ const ResumeCheck = ({
           if (value.available && value.excerpts.length) {
             setConsent({ value, key: documentKey });
           } else {
-            await start(revision, documentKey, false);
+            await start(revision, false);
             setNotice(
               value.available
                 ? "No writing is included yet. This report checks your PDF’s text, layout, and structure."
                 : "AI review is unavailable right now. This report checks your PDF’s text, layout, and structure.",
             );
           }
-        } else await start(revision, documentKey, false);
+        } else await start(revision, false);
       }
     } catch (cause) {
       setConsent(null);

@@ -498,8 +498,10 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                 <ResumeCheck
                   resumeId={resume.id}
                   documentKey={JSON.stringify(model.document)}
-                  initialRevision={resume.draftRevision}
-                  initialDocumentKey={JSON.stringify(resume.document)}
+                  savedRevision={autosave.revision}
+                  savedDocumentKey={JSON.stringify(
+                    autosave.savedSnapshot.document,
+                  )}
                   dirty={hasSectionDrafts || autosave.previewChanged}
                   beforeRun={requireSavedSections}
                   onConflict={autosave.reportConflict}
