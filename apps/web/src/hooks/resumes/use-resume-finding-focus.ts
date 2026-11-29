@@ -64,7 +64,8 @@ export function useResumeFindingFocus(
       control.focus({ preventScroll: true });
       if (
         control instanceof HTMLTextAreaElement ||
-        control instanceof HTMLInputElement
+        (control instanceof HTMLInputElement &&
+          ["text", "search", "tel", "url", "password"].includes(control.type))
       ) {
         const start = control.value.indexOf(anchor.excerpt);
         if (start >= 0)

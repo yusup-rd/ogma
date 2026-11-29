@@ -33,7 +33,9 @@ export const ResumeSuggestion = ({
   onApplied,
 }: ResumeSuggestionProps) => {
   const client = useQueryClient();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const primaryAction = useRef<HTMLButtonElement>(null);
+  const focusNewQuestion = useRef(false);
   const detailInput = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState<RewritePreview | null>(null);
   const [suggestion, setSuggestion] = useState<RewriteSuggestion | null>(null);
@@ -42,13 +44,16 @@ export const ResumeSuggestion = ({
   const [error, setError] = useState("");
   const [detail, setDetail] = useState("");
   const [regenerating, setRegenerating] = useState(false);
+  const [expired, setExpired] = useState(false);
   const reviewing = Boolean(suggestion?.replacement) && !regenerating;
   const base = `/${resumeId}/analysis-runs/${reportId}`;
   const message = (cause: unknown) =>
     cause instanceof ResumeRequestError && cause.status === 409
       ? "Your resume or AI settings changed. Close this dialog and run Resume Check again."
       : "Couldn’t prepare or apply this suggestion. Try again, or edit the passage in Content.";
-  const prepare = async () => {
+  const prepare = async (button: HTMLButtonElement) => {
+    opener.current = button;
+    focusNewQuestion.current = false;
     setBusy(true);
     setError("");
     try {
@@ -89,6 +94,8 @@ export const ResumeSuggestion = ({
         },
       );
       setSuggestion(next);
+      setExpired(false);
+      focusNewQuestion.current = Boolean(next.question);
       setRegenerating(false);
       setOpen(false);
     } catch (cause) {
@@ -130,7 +137,12 @@ export const ResumeSuggestion = ({
       setOpen(false);
       onApplied();
     } catch (cause) {
-      setError(message(cause));
+      if (cause instanceof ResumeRequestError && cause.status === 410) {
+        setSuggestion(null);
+        setExpired(true);
+        setOpen(false);
+        setError("This suggestion expired. Generate another suggestion.");
+      } else setError(message(cause));
     } finally {
       setBusy(false);
     }
@@ -144,10 +156,12 @@ export const ResumeSuggestion = ({
             {suggestion.replacement}
           </p>
           <button
-            ref={trigger}
+            ref={primaryAction}
             type="button"
             disabled={disabled || busy}
-            onClick={() => {
+            onClick={(event) => {
+              opener.current = event.currentTarget;
+              focusNewQuestion.current = false;
               setError("");
               setRegenerating(false);
               setOpen(true);
@@ -159,7 +173,7 @@ export const ResumeSuggestion = ({
           <button
             type="button"
             disabled={disabled || busy}
-            onClick={() => void prepare()}
+            onClick={(event) => void prepare(event.currentTarget)}
             className="min-h-11 self-start rounded-lg border border-line px-3 text-sm font-semibold active:bg-canvas disabled:opacity-50"
           >
             Generate another suggestion
@@ -184,14 +198,14 @@ export const ResumeSuggestion = ({
             </label>
           )}
           <button
-            ref={trigger}
+            ref={primaryAction}
             type="button"
             disabled={
               disabled ||
               busy ||
               Boolean(suggestion?.question && !detail.trim())
             }
-            onClick={() => void prepare()}
+            onClick={(event) => void prepare(event.currentTarget)}
             className="inline-flex min-h-11 items-center gap-2 self-start rounded-lg border border-line px-3 text-sm font-semibold text-accent active:bg-accent-soft disabled:opacity-50"
           >
             {busy && (
@@ -200,7 +214,7 @@ export const ResumeSuggestion = ({
                 className="size-4 animate-spin motion-reduce:animate-none"
               />
             )}
-            Suggest a fix with AI
+            {expired ? "Generate another suggestion" : "Suggest a fix with AI"}
           </button>
         </>
       )}
@@ -221,10 +235,13 @@ export const ResumeSuggestion = ({
           contentProps={{
             onCloseAutoFocus: (event) => {
               event.preventDefault();
-              (suggestion?.question
+              (focusNewQuestion.current
                 ? detailInput.current
-                : trigger.current
+                : opener.current?.isConnected
+                  ? opener.current
+                  : primaryAction.current
               )?.focus();
+              focusNewQuestion.current = false;
             },
           }}
         >
