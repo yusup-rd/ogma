@@ -303,6 +303,8 @@ export function validateRewriteFacts(
   const neutral = words(
     "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
   );
+  // Contraction stems below are intentional regex fragments.
+  // cspell:ignore didn doesn wasn weren
   const negation =
     /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
   const negativeClaims = (text: string) =>
