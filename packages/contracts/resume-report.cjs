@@ -2,7 +2,7 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-2.2";
+const engineVersion = "ogma-report-2.3";
 const aiIssueSchema = z.object({
   code: z.enum([
     "configuration",
@@ -17,6 +17,12 @@ const aiIssueSchema = z.object({
     "output-limit",
     "refused",
     "unsupported-evidence",
+    "missing-findings",
+    "quote-mismatch",
+    "duplicate-findings",
+    "inconsistent-rating",
+    "incomplete-quote",
+    "low-confidence",
     "insufficient-evidence",
     "unknown",
     "internal-error",
@@ -47,6 +53,18 @@ function aiIssueMessage(issue) {
       "The AI service declined to review some text. Review that text yourself.",
     "unsupported-evidence":
       "Some AI feedback could not be verified against the approved text and was excluded.",
+    "missing-findings":
+      "AI left out requested writing checks. Those checks were excluded from your score.",
+    "quote-mismatch":
+      "AI quoted wording that does not match your resume. That feedback was excluded.",
+    "duplicate-findings":
+      "AI returned conflicting answers for the same writing check. Those answers were excluded.",
+    "inconsistent-rating":
+      "Some AI scores disagreed with their explanations. That feedback was excluded.",
+    "incomplete-quote":
+      "AI quoted an incomplete thought instead of a whole sentence or bullet. That feedback was excluded.",
+    "low-confidence":
+      "AI was not confident enough about some writing checks. Those checks were excluded.",
     "insufficient-evidence":
       "AI did not have enough supported context to assess some writing checks.",
     unknown:
@@ -114,6 +132,7 @@ const diagnosticSchema = z.object({
   action: z.string().max(1000),
   evidence: z.array(anchorSchema).max(30),
   source: z.enum(["measured", "ai", "advisory"]),
+  reviewIssue: aiIssueSchema.shape.code.optional(),
 });
 const stages = ["preparing", "parsing", "content", "skills", "recommendations"];
 const stageLabels = {
@@ -161,9 +180,21 @@ const reportSchema = z.object({
       "unavailable",
     ]),
     message: z.string().max(500),
-    issues: z.array(aiIssueSchema).max(16).optional(),
+    issues: z.array(aiIssueSchema).max(32).optional(),
     requests: z.int().nonnegative().optional(),
     plannedRequests: z.int().nonnegative().optional(),
+    batches: z
+      .array(
+        z.object({
+          number: z.int().positive(),
+          firstPart: z.int().positive(),
+          lastPart: z.int().positive(),
+          assessed: z.int().nonnegative(),
+          total: z.int().positive(),
+          issues: z.array(aiIssueSchema).max(16),
+        }),
+      )
+      .optional(),
   }),
   skills: z.array(z.string().max(300)).max(400),
 });

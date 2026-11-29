@@ -29,6 +29,7 @@ export interface ReportDiagnostic {
   action: string;
   evidence: EvidenceAnchor[];
   source: "measured" | "ai" | "advisory";
+  reviewIssue?: AiIssue["code"];
 }
 export interface CategoryScore {
   id: ReportCategory;
@@ -66,6 +67,7 @@ export interface ResumeReport {
     issues?: AiIssue[];
     requests?: number;
     plannedRequests?: number;
+    batches?: AiBatchResult[];
   };
 }
 export interface AiIssue {
@@ -82,11 +84,25 @@ export interface AiIssue {
     | "output-limit"
     | "refused"
     | "unsupported-evidence"
+    | "missing-findings"
+    | "quote-mismatch"
+    | "duplicate-findings"
+    | "inconsistent-rating"
+    | "incomplete-quote"
+    | "low-confidence"
     | "insufficient-evidence"
     | "unknown"
     | "internal-error";
   status?: number;
   retryAfterSeconds?: number;
+}
+export interface AiBatchResult {
+  number: number;
+  firstPart: number;
+  lastPart: number;
+  assessed: number;
+  total: number;
+  issues: AiIssue[];
 }
 export const aiIssueSchema: z.ZodType<AiIssue>;
 export function aiIssueMessage(issue: AiIssue): string;
