@@ -263,11 +263,14 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     rule: string;
     issue: string;
     detail: string;
+    label?: string;
   }) {
     const schema = z
       .object({
         replacement: z.string().max(4000).nullable(),
         question: z.string().max(400).nullable(),
+        example: z.string().max(400).nullable(),
+        explanation: z.string().max(600).nullable(),
       })
       .strict();
     return this.structuredResponse(

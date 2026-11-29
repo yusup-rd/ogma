@@ -16,7 +16,10 @@ export function reviewResponse(excerpts: AnalysisExcerpt[]) {
   const fields = Object.fromEntries(
     tasks.map((task) => [
       task.key,
-      findingSchema.omit({ ruleId: true, excerptId: true }).strict(),
+      findingSchema
+        .omit({ ruleId: true, excerptId: true })
+        .extend({ reviewerNote: z.string().max(240).nullable() })
+        .strict(),
     ]),
   );
   const schema = z.object({ findings: z.object(fields).strict() }).strict();

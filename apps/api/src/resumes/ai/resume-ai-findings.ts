@@ -14,6 +14,13 @@ import {
   sourceReviewQuote,
 } from "./resume-semantic-policy";
 const observations = {
+  "implementation-vague": {
+    rule: "supporting-detail",
+    reason:
+      "The result is stated, but the action is described as a broad practice rather than a concrete change.",
+    action:
+      "Explain what you changed in the code or process. For example, name the responsibilities you separated or the modules you made reusable. You do not need to add another result or a number.",
+  },
   "specific-evidence": {
     rule: "supporting-detail",
     reason:
@@ -94,6 +101,7 @@ export const findingSchema = z.object({
   quote: z.string().min(1).max(600),
   rating: z.int().min(0).max(5).nullable(),
   confidence: z.number().min(0).max(1),
+  reviewerNote: z.string().max(240).nullable().optional(),
   observation: z.enum(
     Object.keys(observations) as (keyof typeof observations)[],
   ),
@@ -236,6 +244,9 @@ export function validateSemanticFindings(
       id: key,
       confidence: finding.confidence,
       source: "ai",
+      ...(assessed && finding.reviewerNote?.trim()
+        ? { reviewerNote: finding.reviewerNote.trim() }
+        : {}),
       ...(!assessed
         ? {
             reviewIssue:

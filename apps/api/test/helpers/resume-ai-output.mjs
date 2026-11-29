@@ -1,7 +1,7 @@
 export const providerFindings = (findings) =>
   Object.fromEntries(
-    findings.map(({ ruleId, excerptId, ...value }) => [
+    findings.map(({ ruleId, excerptId, reviewerNote = null, ...value }) => [
       `${ruleId}:${excerptId}`,
-      value,
+      { ...value, reviewerNote },
     ]),
   );

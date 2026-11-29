@@ -20,7 +20,7 @@ const responseBudget = (excerpts: AnalysisExcerpt[]) =>
         tokens + (char.charCodeAt(0) < 128 ? 1 / 3 : char.length),
       0,
     );
-    return sum + semanticRulesFor(excerpt.section).length * (textTokens + 80);
+    return sum + semanticRulesFor(excerpt.section).length * (textTokens + 160);
   }, 0);
 
 // Bound both input parts and expected judgments: four work entries can require

@@ -145,6 +145,68 @@ test("whitespace-only quote differences resolve to original evidence without acc
   assert(omitted.every((check) => check.reviewIssue === "missing-findings"));
 });
 
+test("tailored notes survive only alongside supported judgments and remain optional for old results", () => {
+  const parts = excerpts(1);
+  const note =
+    "The action and audience are clear. The named stock reports explain the scope without needing a numeric result.";
+  const checks = validateSemanticFindings(
+    { findings: findings(parts).map((f) => ({ ...f, reviewerNote: note })) },
+    parts,
+  );
+  assert(checks.every((check) => check.reviewerNote === note));
+  const unsupported = validateSemanticFindings(
+    {
+      findings: findings(parts).map((f) => ({
+        ...f,
+        quote: "Invented claim.",
+        reviewerNote: note,
+      })),
+    },
+    parts,
+  );
+  assert(unsupported.every((check) => !check.reviewerNote));
+  assert(
+    validateSemanticFindings({ findings: findings(parts) }, parts).every(
+      (check) => !check.reviewerNote,
+    ),
+  );
+});
+
+test("the provider rewrite adapter accepts a replacement with optional guidance together", async (context) => {
+  const result = {
+    replacement: "Built stock reports for operations staff.",
+    question: "Which reports did you maintain?",
+    example: "Stock movement reports.",
+    explanation: "The audience is clear. A report type can add useful detail.",
+  };
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new globalThis.Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: JSON.stringify(result) },
+            },
+          ],
+        }),
+      ),
+  );
+  assert.deepEqual(
+    await service().suggestRewrite({
+      before: result.replacement,
+      context: result.replacement,
+      section: "experience",
+      rule: "supporting-detail",
+      issue: "Scope could be clearer.",
+      detail: "",
+    }),
+    result,
+  );
+});
+
 test("batches bound expected findings and retain every part, including non-Latin writing", () => {
   const input = excerpts(10);
   const batches = planReviewBatches(input);

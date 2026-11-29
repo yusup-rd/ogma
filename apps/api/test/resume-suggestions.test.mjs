@@ -1,5 +1,6 @@
 import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { validateSemanticFindings } from "../dist/resumes/ai/resume-ai-findings.js";
+import { rewriteGuidance } from "../dist/resumes/ai/resume-rewrite-guidance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
@@ -233,6 +234,7 @@ test("new metrics, removed metrics, invented names and placeholders cannot be ap
 function fixture(
   result = { replacement, question: null },
   duringGeneration = () => {},
+  configureDocument = () => {},
 ) {
   const saved = {
     id: "resume",
@@ -246,6 +248,7 @@ function fixture(
     paper: "A4",
     pageCount: null,
   };
+  configureDocument(saved.document);
   const layout = getResumeLayout("classic");
   const snapshot = () => ({
     draft: layoutDraftSchema.parse(resolveResume(saved.document, layout)),
@@ -254,7 +257,10 @@ function fixture(
   });
   const context = reportExcerpts(
     reportContentForDraft(snapshot().draft, layout),
-  ).find((item) => item.section === "experience");
+  ).find(
+    (item) =>
+      item.section === "experience" && item.excerpt.includes(anchor.excerpt),
+  );
   const checkId = `clarity:${context.id}`;
   const report = {
     ...reportVersions,
@@ -301,6 +307,7 @@ test("preview sends nothing to AI; generation requires its fingerprint and apply
   const { service, checkId, saved, checkpoints, calls } = fixture();
   const preview = await service.preview("owner", "resume", "run", checkId);
   assert.equal(calls(), 0);
+  assert(!preview.before.includes("\n"));
   await assert.rejects(
     service.generate("owner", "resume", "run", checkId, "a".repeat(64), ""),
   );
@@ -322,6 +329,88 @@ test("preview sends nothing to AI; generation requires its fingerprint and apply
   assert.equal(saved.draftRevision, 2);
   assert.equal(checkpoints.length, 1);
   await assert.rejects(service.apply("owner", "resume", suggestion.id, 1));
+});
+
+test("a supported rewrite can offer optional details without blocking application", async () => {
+  const f = fixture({
+    replacement,
+    question: "Which recurring defect did this prevent?",
+    example: "A repeated validation error. Use this only if true.",
+  });
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const result = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.equal(result.replacement, replacement);
+  assert(result.example);
+  assert(result.question);
+  await f.service.apply("owner", "resume", result.id, 1);
+  assert.equal(f.saved.draftRevision, 2);
+});
+
+test("unsupported rewrites give concrete guidance and examples instead of a vague rejection", async () => {
+  const f = fixture({
+    replacement:
+      "Led a team of engineers, reducing errors by 20% in new features.",
+    question: null,
+  });
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const result = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.equal(result.id, null);
+  assert.equal(result.replacement, null);
+  assert(result.example);
+  assert(!result.question.includes("does not confirm"));
+  assert.equal(f.saved.draftRevision, 1);
+});
+
+test("the modular-practices rewrite improves grammar while keeping the documented claim", () => {
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Applied clean architecture and modular coding practices, reducing bug recurrence rate in new features.",
+      "",
+      "Used clean architecture and modular coding practices to reduce bug recurrence rate in new features.",
+    ),
+  );
+});
+
+test("rewrite guidance recognizes the existing result and uses context from earlier entry parts", async () => {
+  const f = fixture(undefined, undefined, (doc) => {
+    doc.content.experience[0].description.content.unshift(
+      paragraph(
+        "Tech Stack: NestJS, Next.js\n" +
+          "Context for the same entry. ".repeat(24),
+      ),
+    );
+  });
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  assert(preview.context.length > 600);
+  assert(preview.context.includes("NestJS"));
+  assert(preview.context.includes("reducing errors"));
+  const guidance = rewriteGuidance(
+    "supporting-detail",
+    preview.context,
+    "Applied clean architecture and modular coding practices, reducing bug recurrence rate in new features.",
+  );
+  assert(
+    guidance.explanation.includes(
+      "purpose or result does not need to be repeated",
+    ),
+  );
+  assert(guidance.example.includes("NestJS"));
+  assert(!guidance.example.includes("React"));
+  assert(guidance.question.includes("Which responsibilities"));
 });
 test("missing facts produce a question instead of a replacement; locked and stale drafts cannot be changed", async () => {
   const f = fixture({

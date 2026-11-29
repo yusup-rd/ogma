@@ -1,4 +1,5 @@
 import { reportExcerpts } from "./resume-ai-excerpts";
+import { rewriteGuidance } from "./resume-rewrite-guidance";
 import {
   BadRequestException,
   ConflictException,
@@ -98,9 +99,10 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       resumeId,
       saved.draftRevision,
     );
-    const context = reportExcerpts(
+    const entryParts = reportExcerpts(
       reportContentForDraft(snapshot.draft, snapshot.layout),
-    ).find(
+    );
+    const context = entryParts.find(
       (excerpt) =>
         finding.id.endsWith(`:${excerpt.id}`) &&
         excerpt.section === anchor.section &&
@@ -112,6 +114,24 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       throw new ConflictException(
         "The reviewed writing changed. Run Resume Check again.",
       );
+    const included = new Set([context.id]);
+    let length = context.excerpt.length;
+    for (const part of entryParts) {
+      if (
+        part.id === context.id ||
+        part.section !== context.section ||
+        part.entryId !== context.entryId ||
+        part.field !== context.field
+      )
+        continue;
+      if (length + part.excerpt.length + 2 > 6000) continue;
+      included.add(part.id);
+      length += part.excerpt.length + 2;
+    }
+    const reviewContext = entryParts
+      .filter((part) => included.has(part.id))
+      .map((part) => part.excerpt)
+      .join("\n\n");
     let target: RewriteTarget;
     try {
       target = rewriteTarget(saved.document, anchor);
@@ -127,7 +147,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           revision: saved.draftRevision,
           finding,
           target,
-          context,
+          context: reviewContext,
           configuration,
         }),
       )
@@ -138,8 +158,8 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       preview: rewritePreviewSchema.parse({
         expectedRevision: saved.draftRevision,
         fingerprint,
-        before: target.before,
-        context: context.excerpt,
+        before: target.before.replace(/\s+/gu, " ").trim(),
+        context: reviewContext,
         label: context.label ?? "Resume writing",
       }),
     };
@@ -177,7 +197,12 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         throw new ConflictException(
           "The text or AI settings changed. Review the text again.",
         );
-      let result: { replacement: string | null; question: string | null };
+      let result: {
+        replacement: string | null;
+        question: string | null;
+        example?: string | null;
+        explanation?: string | null;
+      };
       try {
         result = await this.ai.suggestRewrite({
           before: preview.before,
@@ -186,15 +211,14 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           rule: finding.id.split(":")[0],
           issue: `${finding.reason} ${finding.action}`,
           detail,
+          label: preview.label,
         });
       } catch {
         throw new ServiceUnavailableException(
           "AI could not prepare a suggestion. Try again later.",
         );
       }
-      if (
-        Boolean(result.replacement?.trim()) === Boolean(result.question?.trim())
-      )
+      if (!result.replacement?.trim() && !result.question?.trim())
         throw new ServiceUnavailableException(
           "AI could not prepare a supported suggestion. Try again.",
         );
@@ -213,7 +237,11 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
               id: null,
               before: preview.before,
               replacement: null,
-              question: error.message,
+              ...rewriteGuidance(
+                finding.id.split(":")[0],
+                preview.context,
+                preview.before,
+              ),
               expectedRevision: preview.expectedRevision,
             });
           throw new ServiceUnavailableException(
@@ -244,6 +272,15 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         before: preview.before,
         replacement: result.replacement,
         question: result.question,
+        example: result.question
+          ? result.example?.trim() ||
+            rewriteGuidance(
+              finding.id.split(":")[0],
+              preview.context,
+              preview.before,
+            ).example
+          : null,
+        explanation: result.explanation,
         expectedRevision: preview.expectedRevision,
       });
     } finally {
