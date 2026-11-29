@@ -43,6 +43,7 @@ const suggestionSourceSchema = z.object({
 });
 const suggestionGenerateSchema = suggestionSourceSchema.extend({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  previousDraftId: z.uuid().optional(),
   detail: z.string().trim().max(1000).default(""),
 });
 const duplicateSchema = z.object({ id: z.uuid() });
@@ -190,7 +191,7 @@ export class ResumesController {
     @Param("runId", ParseUUIDPipe) runId: string,
     @Body() body: unknown,
   ) {
-    const { checkId, fingerprint, detail } = readBody(
+    const { checkId, fingerprint, detail, previousDraftId } = readBody(
       suggestionGenerateSchema,
       body,
     );
@@ -201,6 +202,7 @@ export class ResumesController {
       checkId,
       fingerprint,
       detail,
+      previousDraftId,
     );
   }
   @Post(":id/suggestions/:suggestionId/apply")

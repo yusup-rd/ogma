@@ -32,6 +32,7 @@ import {
 } from "./resume-rewrite-target";
 
 interface PendingRewrite {
+  fingerprint: string;
   id: string;
   ownerId: string;
   resumeId: string;
@@ -213,6 +214,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     checkId: string,
     fingerprint: string,
     detail: string,
+    previousDraftId?: string,
   ) {
     if (this.generating.has(ownerId))
       throw new ServiceUnavailableException(
@@ -227,6 +229,20 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       if (fingerprint !== preview.fingerprint)
         throw new ConflictException(
           "The text or AI settings changed. Review the text again.",
+        );
+      const prior = previousDraftId
+        ? this.pending.get(previousDraftId)
+        : undefined;
+      if (
+        previousDraftId &&
+        (!prior ||
+          prior.expiresAt <= Date.now() ||
+          prior.ownerId !== ownerId ||
+          prior.resumeId !== resumeId ||
+          prior.fingerprint !== fingerprint)
+      )
+        throw new GoneException(
+          "This draft is no longer available. Generate a new suggestion.",
         );
       let result: {
         replacement: string | null;
@@ -245,6 +261,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
             .filter(Boolean)
             .join(" "),
           detail,
+          ...(prior && { previousDraft: prior.replacement }),
           label: preview.label,
         });
       } catch {
@@ -284,6 +301,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
         cleanup.unref();
         this.pending.set(id, {
+          fingerprint,
           id,
           ownerId,
           resumeId,

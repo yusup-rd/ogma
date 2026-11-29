@@ -1114,3 +1114,35 @@ test("an unrelated save before the first fix still leaves a durable comparison",
   );
   f.service.onModuleDestroy();
 });
+
+test("refinement uses the displayed draft and preserves it when AI asks a question", async () => {
+  const f = fixture((input, calls) => {
+    if (calls === 1) return { replacement, question: null };
+    assert.equal(input.previousDraft, replacement);
+    return { replacement: null, question: "Which reports?" };
+  });
+  const { fingerprint } = await f.service.preview(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+  );
+  const generate = (id) =>
+    f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+      fingerprint,
+      "Make it shorter",
+      id,
+    );
+  const first = await generate();
+  const question = await generate(first.id);
+  assert.equal(question.question, "Which reports?");
+  await assert.rejects(generate("missing"));
+  assert.equal(f.calls(), 2);
+  await f.service.apply("owner", "resume", first.id, 1);
+  assert.equal(f.saved.draftRevision, 2);
+  f.service.onModuleDestroy();
+});

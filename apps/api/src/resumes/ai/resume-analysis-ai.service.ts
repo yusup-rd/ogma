@@ -347,6 +347,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
   }
 
   async suggestRewrite(input: {
+    previousDraft?: string;
     before: string;
     context: string;
     section: string;

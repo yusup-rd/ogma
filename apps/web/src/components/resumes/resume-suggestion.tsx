@@ -14,6 +14,7 @@ import {
 import { requestResume, ResumeRequestError } from "@/lib/resumes/resume-api";
 import { cacheResumeSummary } from "@/lib/queries/resume-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
+import { ActionButton } from "@/components/ui/action-button";
 import { DialogFrame } from "@/components/ui/dialog-frame";
 import { Disclosure } from "@/components/ui/disclosure";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -50,7 +51,7 @@ export const ResumeSuggestion = ({
   const suggestionContainer = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<RewritePreview | null>(null);
   const [suggestion, setSuggestion] = useState<RewriteSuggestion | null>(null);
-  const [mode, setMode] = useState<"draft" | "review" | null>(null);
+  const [mode, setMode] = useState<"draft" | "review" | "refine" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState("");
@@ -115,11 +116,25 @@ export const ResumeSuggestion = ({
         rewriteSuggestionSchema,
         {
           method: "POST",
-          body: { checkId, fingerprint: preview.fingerprint, detail },
+          body: {
+            checkId,
+            fingerprint: preview.fingerprint,
+            detail,
+            ...(mode === "refine" &&
+              suggestion?.id && { previousDraftId: suggestion.id }),
+          },
         },
       );
-      setSuggestion(next);
-      setMode(next.replacement ? "review" : "draft");
+      if (mode === "refine" && suggestion?.replacement && !next.replacement) {
+        setSuggestion({
+          ...suggestion,
+          question: next.question,
+          example: next.example,
+        });
+      } else {
+        setSuggestion(next);
+        setMode(next.replacement ? "review" : "draft");
+      }
       requestAnimationFrame(() =>
         (next.replacement ? reviewTitle.current : detailInput.current)?.focus(),
       );
@@ -203,7 +218,8 @@ export const ResumeSuggestion = ({
           </p>
         </div>
       ) : (
-        <button
+        <ActionButton
+          variant="primary"
           ref={primaryAction}
           type="button"
           disabled={
@@ -213,7 +229,7 @@ export const ResumeSuggestion = ({
             if (suggestion?.replacement) setMode("review");
             else void prepare();
           }}
-          className="pressable-action inline-flex min-h-11 items-center gap-2 self-start rounded-lg border border-line px-3 text-sm font-semibold text-accent enabled:active:bg-accent-soft disabled:opacity-50"
+          className="self-start"
         >
           {busy && (
             <LuLoaderCircle
@@ -225,8 +241,8 @@ export const ResumeSuggestion = ({
             ? "Checking passage…"
             : suggestion?.replacement
               ? "Review draft"
-              : "Suggest a fix with AI"}
-        </button>
+              : "Suggest a fix"}
+        </ActionButton>
       )}
       {(locked || disabled) && (
         <p className="text-sm text-muted">
@@ -260,12 +276,10 @@ export const ResumeSuggestion = ({
             tabIndex={-1}
             className="text-xl font-semibold"
           >
-            {mode === "review"
-              ? "Review suggested edit"
-              : "Suggest a fix with AI?"}
+            {mode !== "draft" ? "Review suggested edit" : "Suggest a fix?"}
           </Dialog.Title>
           <Dialog.Description className="text-sm text-muted">
-            {mode === "review"
+            {mode !== "draft"
               ? "Applying saves this passage and creates a checkpoint."
               : "AI will use this passage and its context to draft an edit."}
           </Dialog.Description>
@@ -273,7 +287,7 @@ export const ResumeSuggestion = ({
           <p className="rounded-xl border border-line bg-canvas p-3 text-sm">
             {preview?.before}
           </p>
-          {mode === "review" && suggestion?.replacement ? (
+          {mode !== "draft" && suggestion?.replacement && (
             <>
               <h4 className="text-sm font-semibold">After</h4>
               <p className="rounded-xl bg-success-soft p-3 text-sm">
@@ -287,26 +301,31 @@ export const ResumeSuggestion = ({
                   {suggestion.reviewNote}
                 </p>
               )}
-              <button
-                type="button"
-                disabled={busy}
-                className="min-h-10 self-start rounded-lg px-2 text-sm font-semibold text-accent enabled:active:bg-accent-soft"
-                onClick={() => {
-                  setError("");
-                  setMode("draft");
-                  requestAnimationFrame(() => detailInput.current?.focus());
-                }}
-              >
-                Adjust instructions
-              </button>
+              {mode === "review" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="min-h-10 self-start rounded-lg px-2 text-sm font-semibold text-accent enabled:active:bg-accent-soft"
+                  onClick={() => {
+                    setError("");
+                    setMode("refine");
+                    requestAnimationFrame(() => detailInput.current?.focus());
+                  }}
+                >
+                  Adjust instructions
+                </button>
+              )}
             </>
-          ) : (
+          )}
+          {mode !== "review" && (
             <>
-              <Disclosure title="Context sent to AI">
-                <p className="text-sm whitespace-pre-wrap">
-                  {preview?.context}
-                </p>
-              </Disclosure>
+              {mode === "draft" && (
+                <Disclosure title="Context sent to AI">
+                  <p className="text-sm whitespace-pre-wrap">
+                    {preview?.context}
+                  </p>
+                </Disclosure>
+              )}
               {suggestion?.question && suggestion.example && (
                 <div className="rounded-xl bg-canvas p-3 text-sm">
                   <p className="font-semibold">Example you can adapt</p>
@@ -325,7 +344,10 @@ export const ResumeSuggestion = ({
                 </div>
               )}
               <label htmlFor={detailHelpId} className="text-sm font-semibold">
-                {suggestion?.question ?? "Instructions (optional)"}
+                {suggestion?.question ??
+                  (mode === "refine"
+                    ? "Adjust instructions"
+                    : "Instructions (optional)")}
               </label>
               <textarea
                 ref={detailInput}
@@ -340,14 +362,29 @@ export const ResumeSuggestion = ({
           )}
           {error && <InlineAlert>{error}</InlineAlert>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Dialog.Close asChild>
+            {mode === "refine" ? (
               <button
+                type="button"
                 disabled={busy}
                 className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold enabled:active:bg-canvas disabled:opacity-50"
+                onClick={() => {
+                  setError("");
+                  setMode("review");
+                  reviewTitle.current?.focus();
+                }}
               >
-                Cancel
+                Keep current draft
               </button>
-            </Dialog.Close>
+            ) : (
+              <Dialog.Close asChild>
+                <button
+                  disabled={busy}
+                  className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold enabled:active:bg-canvas disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </Dialog.Close>
+            )}
             <button
               type="button"
               disabled={busy || disabled || locked}
@@ -366,7 +403,9 @@ export const ResumeSuggestion = ({
                   : "Apply suggestion"
                 : busy
                   ? "Generating…"
-                  : "Generate suggestion"}
+                  : mode === "refine"
+                    ? "Update draft"
+                    : "Generate suggestion"}
             </button>
           </div>
         </DialogFrame>
