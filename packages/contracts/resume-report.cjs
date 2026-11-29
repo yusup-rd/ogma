@@ -2,7 +2,60 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-2.1";
+const engineVersion = "ogma-report-2.2";
+const aiIssueSchema = z.object({
+  code: z.enum([
+    "configuration",
+    "authentication",
+    "rate-limit",
+    "quota",
+    "provider-error",
+    "network",
+    "timeout",
+    "request-rejected",
+    "invalid-response",
+    "output-limit",
+    "refused",
+    "unsupported-evidence",
+    "insufficient-evidence",
+    "unknown",
+    "internal-error",
+  ]),
+  status: z.int().min(100).max(599).optional(),
+  retryAfterSeconds: z.int().min(0).max(86400).optional(),
+});
+function aiIssueMessage(issue) {
+  const messages = {
+    configuration: "AI is not configured on the server. Check the AI settings.",
+    authentication:
+      "The AI service rejected access. Check the server’s AI key and permissions.",
+    "rate-limit":
+      "The AI service’s request or token limit was reached. Try again after the limit resets.",
+    quota:
+      "The AI service’s usage allowance is exhausted. Check the account’s quota or billing.",
+    "provider-error":
+      "The AI service returned a server error. Try again later.",
+    network: "The server could not connect to the AI service. Try again later.",
+    timeout: "The AI service did not respond in time. Try again later.",
+    "request-rejected":
+      "The AI service rejected the request. Check the server’s model and API settings.",
+    "invalid-response":
+      "The AI service returned a response Ogma could not read. Try again.",
+    "output-limit":
+      "The AI service stopped before its response was complete. Try again.",
+    refused:
+      "The AI service declined to review some text. Review that text yourself.",
+    "unsupported-evidence":
+      "Some AI feedback could not be verified against the approved text and was excluded.",
+    "insufficient-evidence":
+      "AI did not have enough supported context to assess some writing checks.",
+    unknown:
+      "The reason was not recorded. Run a new check to get an updated result.",
+    "internal-error":
+      "Ogma had a server error while reviewing the writing. Try again.",
+  };
+  return messages[issue.code] ?? messages.unknown;
+}
 const categories = [
   { id: "export", label: "Export parsing", weight: 0.4 },
   { id: "structure", label: "Sections and contact", weight: 0.2 },
@@ -108,6 +161,9 @@ const reportSchema = z.object({
       "unavailable",
     ]),
     message: z.string().max(500),
+    issues: z.array(aiIssueSchema).max(16).optional(),
+    requests: z.int().nonnegative().optional(),
+    plannedRequests: z.int().nonnegative().optional(),
   }),
   skills: z.array(z.string().max(300)).max(400),
 });
@@ -195,6 +251,8 @@ module.exports = {
   reportSchema,
   reportEnvelopeSchema,
   analysisConsentSchema,
+  aiIssueSchema,
+  aiIssueMessage,
   scoreReport,
   diagnosticState,
 };

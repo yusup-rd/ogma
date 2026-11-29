@@ -63,8 +63,33 @@ export interface ResumeReport {
     status:
       "not-requested" | "pending" | "complete" | "partial" | "unavailable";
     message: string;
+    issues?: AiIssue[];
+    requests?: number;
+    plannedRequests?: number;
   };
 }
+export interface AiIssue {
+  code:
+    | "configuration"
+    | "authentication"
+    | "rate-limit"
+    | "quota"
+    | "provider-error"
+    | "network"
+    | "timeout"
+    | "request-rejected"
+    | "invalid-response"
+    | "output-limit"
+    | "refused"
+    | "unsupported-evidence"
+    | "insufficient-evidence"
+    | "unknown"
+    | "internal-error";
+  status?: number;
+  retryAfterSeconds?: number;
+}
+export const aiIssueSchema: z.ZodType<AiIssue>;
+export function aiIssueMessage(issue: AiIssue): string;
 export interface ReportEnvelope {
   versions: {
     engineVersion: string;
