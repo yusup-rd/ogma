@@ -225,7 +225,7 @@ export const ResumeReportView = ({
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
         <nav
           aria-label="Report categories"
-          className="flex min-w-0 flex-col gap-2 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+          className="flex min-w-0 flex-col gap-2"
         >
           {report.categories.map((category) => {
             const checks = priority.filter(
@@ -236,8 +236,8 @@ export const ResumeReportView = ({
             ).length;
             return (
               <Disclosure
-                key={category.id}
-                defaultOpen
+                key={`${report.id}:${category.id}`}
+                defaultOpen={category.score !== 100}
                 title={category.label}
                 contentClassName="p-2"
                 trailing={
@@ -305,7 +305,7 @@ export const ResumeReportView = ({
             <article
               id={`report-detail-${report.id}`}
               tabIndex={-1}
-              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5"
+              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:sticky lg:top-20"
             >
               <div className="flex flex-col gap-3">
                 <span
