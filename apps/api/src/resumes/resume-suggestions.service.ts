@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   ServiceUnavailableException,
+  type OnModuleDestroy,
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -23,6 +24,7 @@ import {
   rewriteTarget,
   applyRewrite,
   validateRewriteFacts,
+  RewriteNeedsDetailsError,
   type RewriteTarget,
 } from "./resume-rewrite-target";
 
@@ -34,9 +36,10 @@ interface PendingRewrite {
   target: RewriteTarget;
   replacement: string;
   expiresAt: number;
+  cleanup: ReturnType<typeof setTimeout>;
 }
 @Injectable()
-export class ResumeSuggestionsService {
+export class ResumeSuggestionsService implements OnModuleDestroy {
   private readonly pending = new Map<string, PendingRewrite>();
   private readonly generating = new Set<string>();
   private readonly applying = new Set<string>();
@@ -46,6 +49,16 @@ export class ResumeSuggestionsService {
     private readonly ai: ResumeAnalysisAiService,
     private readonly checkpoints: ResumeCheckpointsService,
   ) {}
+
+  private removePending(id: string) {
+    const pending = this.pending.get(id);
+    if (pending) clearTimeout(pending.cleanup);
+    this.pending.delete(id);
+  }
+
+  onModuleDestroy() {
+    for (const id of this.pending.keys()) this.removePending(id);
+  }
 
   private async source(
     ownerId: string,
@@ -187,14 +200,24 @@ export class ResumeSuggestionsService {
       if (result.replacement && id) {
         try {
           validateRewriteFacts(preview.before, detail, result.replacement);
-        } catch {
+        } catch (error) {
+          if (error instanceof RewriteNeedsDetailsError)
+            return rewriteSuggestionSchema.parse({
+              id: null,
+              before: preview.before,
+              replacement: null,
+              question: error.message,
+              expectedRevision: preview.expectedRevision,
+            });
           throw new ServiceUnavailableException(
             "The suggestion could not be verified against your facts. Try again or edit the passage in Content.",
           );
         }
         for (const [key, pending] of this.pending)
           if (pending.ownerId === ownerId || pending.expiresAt < Date.now())
-            this.pending.delete(key);
+            this.removePending(key);
+        const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
+        cleanup.unref();
         this.pending.set(id, {
           id,
           ownerId,
@@ -203,6 +226,7 @@ export class ResumeSuggestionsService {
           target,
           replacement: result.replacement,
           expiresAt: Date.now() + 10 * 60_000,
+          cleanup,
         });
       }
       return rewriteSuggestionSchema.parse({
@@ -270,7 +294,7 @@ export class ResumeSuggestionsService {
         saved.title,
         document,
       );
-      this.pending.delete(id);
+      this.removePending(id);
       return { ...summary, document };
     } finally {
       this.applying.delete(id);

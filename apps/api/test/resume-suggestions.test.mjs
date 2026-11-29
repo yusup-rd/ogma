@@ -336,3 +336,110 @@ test("expired proposals cannot apply, and concurrent apply requests cannot creat
   await assert.rejects(g.service.apply("owner", "resume", s.id, 1));
   assert.equal(g.checkpoints.length, 0);
 });
+
+test("facts cannot enter through lowercase names, sentence starts, swapped metrics or URL suffixes", () => {
+  for (const after of ["AWS certified engineer.", "Engineer certified in aws."])
+    assert.throws(() => validateRewriteFacts("Engineer.", "", after));
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced latency by 20% and errors by 10%.",
+      "",
+      "Reduced latency by 10% and errors by 20%.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced errors by -20%.",
+      "",
+      "Reduced errors by 20%.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "See https://example.test/work",
+      "",
+      "See https://example.test/work/other",
+    ),
+  );
+});
+
+test("rewrite targets respect blank paragraphs and real ordered-list markers", () => {
+  const source = document();
+  const description = source.content.experience[0].description;
+  description.content = [
+    paragraph("Unfinished introduction"),
+    { type: "paragraph", content: [] },
+    paragraph("Built a service."),
+  ];
+  const target = rewriteTarget(source, {
+    ...anchor,
+    excerpt: "Built a service.",
+  });
+  assert.equal(target.before, "Built a service.");
+  const edited = applyRewrite(source, target, "Built a reliable service.");
+  assert.deepEqual(
+    edited.content.experience[0].description.content.slice(0, 2),
+    description.content.slice(0, 2),
+  );
+  description.content = [
+    {
+      type: "orderedList",
+      attrs: { start: 3 },
+      content: [
+        { type: "listItem", content: [paragraph("Built a service")] },
+        { type: "listItem", content: [paragraph("Maintained reports")] },
+      ],
+    },
+  ];
+  const excerpts = reportExcerpts(
+    reportContentForDraft(
+      layoutDraftSchema.parse(
+        resolveResume(source, getResumeLayout("classic")),
+      ),
+      getResumeLayout("classic"),
+    ),
+  );
+  assert(
+    excerpts.some((excerpt) => excerpt.excerpt.includes("3. Built a service")),
+  );
+  const ordered = rewriteTarget(source, {
+    ...anchor,
+    excerpt: "4. Maintained reports",
+  });
+  assert.equal(ordered.before, "Maintained reports");
+  const result = applyRewrite(source, ordered, "Maintained SQL reports");
+  assert.equal(
+    result.content.experience[0].description.content[0].content[0].content[0]
+      .content[0].text,
+    "Built a service",
+  );
+});
+
+test("proposal cleanup expires text without another request and runs during shutdown", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture();
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  const suggestion = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert(suggestion.id);
+  assert.equal(f.service.pending.size, 1);
+  context.mock.timers.tick(10 * 60_000);
+  assert.equal(f.service.pending.size, 0);
+  await assert.rejects(f.service.apply("owner", "resume", suggestion.id, 1));
+  await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  f.service.onModuleDestroy();
+  assert.equal(f.service.pending.size, 0);
+});

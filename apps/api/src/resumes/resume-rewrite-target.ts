@@ -5,6 +5,7 @@ import type {
   RichText,
   RichBlock,
 } from "../../../../packages/contracts/resume-content";
+import { linkedTextParts } from "../resume-layouts/resume-links";
 
 type Paragraph = Extract<RichBlock, { type: "paragraph" }>;
 type Inline = NonNullable<Paragraph["content"]>[number];
@@ -66,6 +67,7 @@ function fieldFor(
 function flatten(value: string | RichText) {
   let text = "";
   const runs: Run[] = [];
+  const items: { start: number; end: number; markerEnd: number }[] = [];
   const walk = (blocks: RichBlock[]) => {
     for (const block of blocks) {
       if (block.type === "paragraph") {
@@ -81,9 +83,15 @@ function flatten(value: string | RichText) {
         }
         text += "\n";
       } else
-        for (const item of block.content) {
-          text += "• ";
+        for (const [index, item] of block.content.entries()) {
+          const start = text.length;
+          text +=
+            block.type === "orderedList"
+              ? `${(block.attrs?.start ?? 1) + index}. `
+              : "• ";
+          const markerEnd = text.length;
           walk(item.content);
+          items.push({ start, markerEnd, end: text.length });
         }
     }
   };
@@ -103,7 +111,7 @@ function flatten(value: string | RichText) {
       map.push(index);
     }
   }
-  return { text, runs, normalized, map };
+  return { text, runs, normalized, map, items };
 }
 
 export function rewriteTarget(
@@ -140,8 +148,35 @@ export function rewriteTarget(
   if (nextBullet >= 0 && nextBullet < end) end = nextBullet;
   while (source.normalized[start] === " ") start++;
   while (source.normalized[end - 1] === " ") end--;
-  const rawStart = source.map[start],
+  let rawStart = source.map[start],
     rawEnd = source.map[end - 1] + 1;
+  const quoteStart = source.map[at],
+    quoteEnd = source.map[at + quote.length - 1] + 1;
+  // Sentence segmentation must never absorb an adjacent blank paragraph or
+  // another list item. These boundaries refer to actual source blocks.
+  for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
+    const gapEnd = gap.index + gap[0].length;
+    if (quoteStart < gap.index && quoteEnd > gapEnd)
+      throw new Error("Choose a finding affecting one sentence or bullet.");
+    if (gapEnd <= quoteStart) rawStart = Math.max(rawStart, gapEnd);
+    if (gap.index >= quoteEnd) rawEnd = Math.min(rawEnd, gap.index);
+  }
+  const orderedItems = [...source.items].sort((a, b) => a.start - b.start);
+  const itemIndex = orderedItems.findLastIndex(
+    (item) => quoteStart >= item.start,
+  );
+  const item = orderedItems[itemIndex];
+  if (item) {
+    const nextStart = orderedItems[itemIndex + 1]?.start ?? source.text.length;
+    if (quoteEnd > nextStart)
+      throw new Error("Choose a finding affecting one sentence or bullet.");
+    rawStart = Math.max(rawStart, item.markerEnd);
+    rawEnd = Math.min(rawEnd, nextStart);
+  }
+  while (/\s/u.test(source.text[rawStart] ?? "") && rawStart < rawEnd)
+    rawStart++;
+  while (/\s/u.test(source.text[rawEnd - 1] ?? "") && rawEnd > rawStart)
+    rawEnd--;
   const before = source.text.slice(rawStart, rawEnd);
   if (!before.trim() || before.length > 4000)
     throw new Error("Open this passage in Content to edit it directly.");
@@ -214,47 +249,86 @@ export function applyRewrite(
   return next;
 }
 
+export class RewriteNeedsDetailsError extends Error {}
+
 export function validateRewriteFacts(
   before: string,
   detail: string,
   after: string,
 ) {
   const numbers = (text: string) =>
-    text.match(/\d+(?:[.,]\d+)*(?:%|\+)?/g) ?? [];
-  const original = new Set(numbers(before)),
-    allowed = new Set([...original, ...numbers(detail)]),
-    proposed = new Set(numbers(after));
-  if (
-    [...proposed].some((number) => !allowed.has(number)) ||
-    [...original].some((number) => !proposed.has(number))
-  )
+    text.match(/[+-]?\d+(?:[.,]\d+)*(?:%|\+)?/g) ?? [];
+  const original = numbers(before),
+    allowed = [...original, ...numbers(detail)],
+    proposed = numbers(after);
+  const contains = (haystack: string[], needles: string[]) => {
+    const remaining = [...haystack];
+    return needles.every((needle) => {
+      const at = remaining.indexOf(needle);
+      if (at < 0) return false;
+      remaining.splice(at, 1);
+      return true;
+    });
+  };
+  if (!contains(allowed, proposed) || !contains(proposed, original))
     throw new Error(
       "The suggestion changed a number. Try again or edit the passage yourself.",
     );
-  const allowedWords = new Set(
-    (
-      (before + " " + detail)
-        .toLocaleLowerCase()
-        .match(/[\p{L}\p{N}+#.-]+/gu) ?? []
-    ).map((word) => word.replace(/^[.-]+|[.-]+$/g, "")),
+  // A conservative vocabulary check is independent of case and sentence
+  // position. Unrecognized content asks the user; it is never assumed factual.
+  const stem = (word: string) => {
+    if (["app", "apps", "application", "applications"].includes(word))
+      return "application";
+    return word.replace(/(?:ing|ed|s)$/u, "").replace(/e$/u, "");
+  };
+  const words = (text: string) =>
+    (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
+      stem(word.replace(/^[.-]+|[.-]+$/g, "")),
+    );
+  const neutral = words(
+    "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
   );
-  for (const match of after.matchAll(
-    /(?<![\p{L}\p{N}])[\p{Lu}][\p{L}\p{N}+#.-]*/gu,
-  )) {
-    const prefix = after.slice(0, match.index).trimEnd();
-    if (
-      prefix &&
-      !/[.!?]$/u.test(prefix) &&
-      !allowedWords.has(
-        match[0].toLocaleLowerCase().replace(/^[.-]+|[.-]+$/g, ""),
-      )
+  const allowedWords = new Set([...words(before + " " + detail), ...neutral]);
+  if (words(after).some((word) => !allowedWords.has(word)))
+    throw new RewriteNeedsDetailsError(
+      "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
+    );
+  // Bind each metric to its clause. Multiple metrics in one clause require
+  // unchanged wording or an explicitly supplied clause: swapping values is not
+  // a harmless rewrite. Conservative failures ask for confirmation of facts.
+  const clauses = (text: string) =>
+    text
+      .split(/[,;!?]|\.(?=\s|$)|\b(?:and|while)\b/iu)
+      .filter((clause) => numbers(clause).length);
+  const signature = (text: string) =>
+    words(text)
+      .filter((word) => !neutral.includes(word))
+      .sort()
+      .join(" ");
+  const originals = clauses(before + ";" + detail);
+  if (
+    clauses(after).some(
+      (clause) =>
+        !originals.some((source) => {
+          if (numbers(source).join("|") !== numbers(clause).join("|"))
+            return false;
+          return numbers(clause).length > 1
+            ? source.trim().toLowerCase() === clause.trim().toLowerCase()
+            : signature(source)
+                .split(" ")
+                .every((word) => signature(clause).split(" ").includes(word));
+        }),
     )
-      throw new Error(
-        "The suggestion introduced an unsupported name or qualification.",
-      );
-  }
-  const urls = before.match(/https?:\/\/\S+/g) ?? [];
-  if (urls.some((url) => !after.includes(url)))
+  )
+    throw new RewriteNeedsDetailsError(
+      "Please confirm which result each number describes so AI can keep the facts correct.",
+    );
+  const urls = (text: string) =>
+    linkedTextParts(text).flatMap((part) => (part.href ? [part.href] : []));
+  if (
+    !contains(urls(after), urls(before)) ||
+    !contains(urls(before + " " + detail), urls(after))
+  )
     throw new Error("The suggestion changed a link.");
   if (!after.trim() || /\[[^\]]+\]/u.test(after))
     throw new Error(
