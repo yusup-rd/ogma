@@ -202,10 +202,10 @@ export const ResumeReportView = ({
             : "This report uses an earlier checker version. Suggestions are still available for this saved resume."
           : "Checked this saved draft."}{" "}
       </p>
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)] lg:items-start">
         <nav
           aria-label="Report categories"
-          className="flex min-w-0 flex-col gap-2"
+          className="flex min-w-0 flex-col gap-2 lg:max-h-[calc(100dvh-10rem)] lg:[scrollbar-width:thin] lg:overflow-y-auto lg:p-1"
         >
           {report.categories.map((category) => {
             const categoryChecks = checks.filter(
@@ -248,9 +248,13 @@ export const ResumeReportView = ({
                     selectedId={detail?.id}
                     onSelect={(id) => {
                       setSelected(id);
-                      document
-                        .getElementById(`report-detail-${report.id}`)
-                        ?.focus();
+                      const panel = document.getElementById(
+                        `report-detail-${report.id}`,
+                      );
+                      if (panel) {
+                        panel.scrollTop = 0;
+                        panel.focus();
+                      }
                     }}
                   />
                 </div>
@@ -263,7 +267,7 @@ export const ResumeReportView = ({
             <article
               id={`report-detail-${report.id}`}
               tabIndex={-1}
-              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:sticky lg:top-20"
+              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:max-h-[calc(100dvh-10rem)] lg:[scrollbar-width:thin] lg:overflow-y-auto"
             >
               <div className="flex flex-col gap-3">
                 <span
@@ -327,7 +331,6 @@ export const ResumeReportView = ({
                       {anchor.section !== "export" && (
                         <button
                           type="button"
-                          disabled={stale}
                           onClick={() => onLocate(anchor)}
                           className="inline-flex min-h-10 items-center gap-1 self-start rounded-md px-2 text-xs font-semibold text-accent hover:bg-accent-soft active:bg-accent-soft disabled:opacity-50"
                         >
