@@ -17,6 +17,7 @@ const unwrapReviewLines = (value: string) => {
       line &&
       !/^(?:[•●▪*-]\s|\d+[.)]\s)/u.test(line) &&
       !label.test(line) &&
+      !label.test(previous) &&
       !/[.!?;:…。！？][”’"')\]]?$/u.test(previous)
     )
       result[result.length - 1] = `${previous} ${line}`;
@@ -55,6 +56,36 @@ const reviewBlocks = (blocks: RichBlock[]): string =>
 export function reviewParagraphs(text: RichText): string[] {
   const context = unwrapReviewLines(reviewBlocks(text.content ?? []));
   return context ? [context] : [];
+}
+
+export function reviewPartEdges(text: string, parts: string[]) {
+  const boundaries = new Set([0, text.length]);
+  for (const segment of new Intl.Segmenter("en", {
+    granularity: "sentence",
+  }).segment(text.replace(/\n/g, " "))) {
+    boundaries.add(segment.index + segment.segment.trimEnd().length);
+    boundaries.add(segment.index + segment.segment.length);
+  }
+  for (const boundary of text.matchAll(
+    /\n\s*\n|\n(?=\s*(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:\s))/gu,
+  )) {
+    boundaries.add(boundary.index);
+    boundaries.add(boundary.index + boundary[0].length);
+  }
+  let cursor = 0;
+  return parts.map((part) => {
+    const start = text.indexOf(part, cursor);
+    const end = start + part.length;
+    cursor = end;
+    // Whitespace at a split is not itself a thought boundary.
+    const previous = text.slice(0, start).trimEnd().length;
+    return {
+      ...(!boundaries.has(start) && !boundaries.has(previous)
+        ? { partialStart: true }
+        : {}),
+      ...(!boundaries.has(end) ? { partialEnd: true } : {}),
+    };
+  });
 }
 
 // Keep contiguous context, preferring sentence boundaries when a request part

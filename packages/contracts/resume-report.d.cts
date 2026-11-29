@@ -13,6 +13,8 @@ export interface EvidenceAnchor {
 export interface AnalysisExcerpt extends EvidenceAnchor {
   id: string;
   label?: string;
+  partialStart?: boolean;
+  partialEnd?: boolean;
 }
 export interface ReportDiagnostic {
   id: string;

@@ -41,6 +41,8 @@ export const ResumeSuggestion = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState("");
+  const [regenerating, setRegenerating] = useState(false);
+  const reviewing = Boolean(suggestion?.replacement) && !regenerating;
   const base = `/${resumeId}/analysis-runs/${reportId}`;
   const message = (cause: unknown) =>
     cause instanceof ResumeRequestError && cause.status === 409
@@ -58,6 +60,7 @@ export const ResumeSuggestion = ({
           { method: "POST", body: { checkId } },
         ),
       );
+      setRegenerating(true);
       setOpen(true);
     } catch (cause) {
       setError(message(cause));
@@ -86,6 +89,7 @@ export const ResumeSuggestion = ({
         },
       );
       setSuggestion(next);
+      setRegenerating(false);
       setOpen(false);
     } catch (cause) {
       setError(message(cause));
@@ -145,11 +149,20 @@ export const ResumeSuggestion = ({
             disabled={disabled || busy}
             onClick={() => {
               setError("");
+              setRegenerating(false);
               setOpen(true);
             }}
             className="min-h-11 self-start rounded-lg bg-accent px-3 text-sm font-semibold text-white active:bg-accent-hover disabled:opacity-50"
           >
             Use suggested
+          </button>
+          <button
+            type="button"
+            disabled={disabled || busy}
+            onClick={() => void prepare()}
+            className="min-h-11 self-start rounded-lg border border-line px-3 text-sm font-semibold active:bg-canvas disabled:opacity-50"
+          >
+            Generate another suggestion
           </button>
         </>
       ) : (
@@ -216,26 +229,24 @@ export const ResumeSuggestion = ({
           }}
         >
           <Dialog.Title className="text-xl font-semibold">
-            {suggestion?.replacement
-              ? "Use this suggestion?"
-              : "Suggest a fix with AI?"}
+            {reviewing ? "Use this suggestion?" : "Suggest a fix with AI?"}
           </Dialog.Title>
           <Dialog.Description className="text-sm leading-relaxed text-muted">
-            {suggestion?.replacement
+            {reviewing
               ? "Only this sentence or bullet will change. A checkpoint will let you restore the previous version. Run Resume Check again when you’re ready."
               : "AI will use the passage and context below to suggest clearer wording. No changes are made until you approve them."}
           </Dialog.Description>
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-semibold">Before</h4>
             <p className="rounded-xl border border-line bg-canvas p-3 text-sm whitespace-pre-wrap">
-              {suggestion?.replacement ? suggestion.before : preview?.before}
+              {reviewing ? suggestion?.before : preview?.before}
             </p>
           </div>
-          {suggestion?.replacement ? (
+          {reviewing ? (
             <div className="flex flex-col gap-2">
               <h4 className="text-sm font-semibold">After</h4>
               <p className="rounded-xl border border-line bg-success-soft p-3 text-sm whitespace-pre-wrap">
-                {suggestion.replacement}
+                {suggestion?.replacement}
               </p>
             </div>
           ) : (
@@ -268,9 +279,7 @@ export const ResumeSuggestion = ({
             <button
               type="button"
               disabled={busy || disabled}
-              onClick={() =>
-                void (suggestion?.replacement ? apply() : generate())
-              }
+              onClick={() => void (reviewing ? apply() : generate())}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-semibold text-white active:bg-accent-hover disabled:opacity-50"
             >
               {busy && (
@@ -279,9 +288,7 @@ export const ResumeSuggestion = ({
                   className="size-4 animate-spin motion-reduce:animate-none"
                 />
               )}
-              {suggestion?.replacement
-                ? "Apply suggestion"
-                : "Generate suggestion"}
+              {reviewing ? "Apply suggestion" : "Generate suggestion"}
             </button>
           </div>
         </DialogFrame>

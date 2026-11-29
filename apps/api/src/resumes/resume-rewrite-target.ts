@@ -162,16 +162,14 @@ export function rewriteTarget(
     if (gap.index >= quoteEnd) rawEnd = Math.min(rawEnd, gap.index);
   }
   const orderedItems = [...source.items].sort((a, b) => a.start - b.start);
-  const itemIndex = orderedItems.findLastIndex(
-    (item) => quoteStart >= item.start,
+  const item = orderedItems.find(
+    (item) => quoteStart >= item.start && quoteStart < item.end,
   );
-  const item = orderedItems[itemIndex];
   if (item) {
-    const nextStart = orderedItems[itemIndex + 1]?.start ?? source.text.length;
-    if (quoteEnd > nextStart)
+    if (quoteEnd > item.end)
       throw new Error("Choose a finding affecting one sentence or bullet.");
     rawStart = Math.max(rawStart, item.markerEnd);
-    rawEnd = Math.min(rawEnd, nextStart);
+    rawEnd = Math.min(rawEnd, item.end);
   }
   while (/\s/u.test(source.text[rawStart] ?? "") && rawStart < rawEnd)
     rawStart++;
@@ -301,9 +299,12 @@ export function validateRewriteFacts(
       .split(/[,;!?]|\.(?=\s|$)|\b(?:and|while)\b/iu)
       .filter((clause) => numbers(clause).length);
   const signature = (text: string) =>
-    words(text)
+    words(
+      text
+        .replace(/^(?:used|using)\s+.+?\s+to\s+/iu, "")
+        .replace(/\b(?:using|with|through)\s+[^,;.!?]+/giu, ""),
+    )
       .filter((word) => !neutral.includes(word))
-      .sort()
       .join(" ");
   const originals = clauses(before + ";" + detail);
   if (
@@ -312,11 +313,15 @@ export function validateRewriteFacts(
         !originals.some((source) => {
           if (numbers(source).join("|") !== numbers(clause).join("|"))
             return false;
-          return numbers(clause).length > 1
-            ? source.trim().toLowerCase() === clause.trim().toLowerCase()
-            : signature(source)
-                .split(" ")
-                .every((word) => signature(clause).split(" ").includes(word));
+          if (numbers(clause).length > 1)
+            return source.trim().toLowerCase() === clause.trim().toLowerCase();
+          const phrase = signature(source).split(" ");
+          const target = signature(clause).split(" ");
+          if (!phrase[0])
+            return source.trim().toLowerCase() === clause.trim().toLowerCase();
+          return target.some((_, offset) =>
+            phrase.every((term, part) => target[offset + part] === term),
+          );
         }),
     )
   )

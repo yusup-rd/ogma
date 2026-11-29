@@ -196,6 +196,11 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         throw new ServiceUnavailableException(
           "AI could not prepare a supported suggestion. Try again.",
         );
+      const current = await this.resumes.get(ownerId, resumeId);
+      if (current.locked || current.draftRevision !== preview.expectedRevision)
+        throw new ConflictException(
+          "The resume changed or was locked. Run Resume Check again.",
+        );
       const id = result.replacement ? randomUUID() : null;
       if (result.replacement && id) {
         try {

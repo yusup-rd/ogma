@@ -45,6 +45,8 @@ const anchorSchema = z.object({
 const excerptSchema = anchorSchema.extend({
   id: z.string().max(100),
   label: z.string().max(160).optional(),
+  partialStart: z.boolean().optional(),
+  partialEnd: z.boolean().optional(),
 });
 const diagnosticSchema = z.object({
   id: z.string().max(100),

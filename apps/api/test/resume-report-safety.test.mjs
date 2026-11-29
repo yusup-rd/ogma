@@ -34,6 +34,7 @@ import {
 import {
   reviewParagraphs,
   splitReviewParagraph,
+  reviewPartEdges,
 } from "../dist/resumes/resume-review-text.js";
 
 const empty = () => ({
@@ -932,4 +933,28 @@ test("Word checks have independent renamed headings and linked-text expectations
     5,
   );
   assert(Buffer.byteLength(expected.text) > 0);
+});
+
+test("word-boundary parts carry incomplete-thought flags without losing text", () => {
+  const value =
+    "Built " + "reliable ".repeat(100) + "systems. Maintained reports.";
+  const parts = splitReviewParagraph(value);
+  const edges = reviewPartEdges(value, parts);
+  assert.equal(edges[0].partialEnd, true);
+  assert.equal(edges[1].partialStart, true);
+  assert.equal(edges.at(-1).partialEnd, undefined);
+});
+
+test("labels preserve boundaries on both sides while ordinary wraps join", () => {
+  const content = {
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Tech: SQL" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Built useful" }] },
+      { type: "paragraph", content: [{ type: "text", text: "reports." }] },
+    ],
+  };
+  assert.deepEqual(reviewParagraphs(content), [
+    "Tech: SQL\nBuilt useful reports.",
+  ]);
 });

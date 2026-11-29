@@ -63,11 +63,11 @@ const document = () =>
                       paragraph(
                         "Applied modular practices, reducing errors by 20% in new",
                       ),
+                      paragraph("features."),
                     ],
                   },
                 ],
               },
-              paragraph("features."),
               {
                 type: "bulletList",
                 content: [
@@ -124,11 +124,11 @@ test("a suggestion expands a fragment to its sentence and changes only that pass
   );
   assert.deepEqual(
     next.content.experience[0].description.content[1],
-    source.content.experience[0].description.content[2],
+    source.content.experience[0].description.content[1],
   );
   assert.deepEqual(next.hidden, source.hidden);
   const changed = globalThis.structuredClone(source);
-  changed.content.experience[0].description.content[1].content[0].text =
+  changed.content.experience[0].description.content[0].content[0].content[1].content[0].text =
     "a different feature.";
   assert.throws(() => applyRewrite(changed, target, replacement), /changed/);
 });
@@ -177,7 +177,10 @@ test("new metrics, removed metrics, invented names and placeholders cannot be ap
       validateRewriteFacts("Reduced errors by 20% using SQL.", "", after),
     );
 });
-function fixture(result = { replacement, question: null }) {
+function fixture(
+  result = { replacement, question: null },
+  duringGeneration = () => {},
+) {
   const saved = {
     id: "resume",
     title: "Synthetic resume",
@@ -233,6 +236,7 @@ function fixture(result = { replacement, question: null }) {
       configuration: () => ({ available: true, model: "synthetic" }),
       suggestRewrite: async () => {
         calls++;
+        duringGeneration(saved);
         return result;
       },
     },
@@ -442,4 +446,69 @@ test("proposal cleanup expires text without another request and runs during shut
   );
   f.service.onModuleDestroy();
   assert.equal(f.service.pending.size, 0);
+});
+
+test("generation cannot return a proposal for a newly edited or locked resume", async () => {
+  for (const change of [
+    (saved) => saved.draftRevision++,
+    (saved) => {
+      saved.locked = true;
+    },
+  ]) {
+    const f = fixture(undefined, change);
+    const preview = await f.service.preview(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+    );
+    await assert.rejects(
+      f.service.generate(
+        "owner",
+        "resume",
+        "run",
+        f.checkId,
+        preview.fingerprint,
+        "",
+      ),
+    );
+    assert.equal(f.service.pending.size, 0);
+  }
+});
+
+test("list proposals cannot consume following paragraphs or exchange result relationships", () => {
+  const source = document();
+  const description = source.content.experience[0].description;
+  description.content = [
+    {
+      type: "bulletList",
+      content: [{ type: "listItem", content: [paragraph("Built a service")] }],
+    },
+    paragraph("Independent paragraph."),
+  ];
+  const target = rewriteTarget(source, {
+    ...anchor,
+    excerpt: "Built a service",
+  });
+  assert.equal(target.before, "Built a service");
+  assert.throws(() =>
+    rewriteTarget(source, {
+      ...anchor,
+      excerpt: "Built a service Independent paragraph.",
+    }),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Increased conversion from trial to paid by 20%.",
+      "",
+      "Increased conversion from paid to trial by 20%.",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Increased conversion from trial to paid by 20%.",
+      "",
+      "Increased conversion from trial to paid by 20%!",
+    ),
+  );
 });

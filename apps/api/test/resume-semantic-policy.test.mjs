@@ -163,3 +163,53 @@ test("a complete bullet before a technology label remains eligible for a gap", (
     4,
   );
 });
+
+test("split continuation fragments cannot support penalties but later complete sentences can", () => {
+  const excerpt = {
+    id: "one",
+    section: "experience",
+    field: "description",
+    excerpt: "for reliable customer systems. Maintained reports.",
+    partialStart: true,
+  };
+  const check = (quote) =>
+    validateSemanticFindings(
+      {
+        findings: [
+          findings(
+            excerpt,
+            "supporting-detail",
+            "outcome-context-limited",
+            quote,
+            4,
+          ),
+        ],
+      },
+      [excerpt],
+    ).find((item) => item.id.startsWith("supporting-detail:"));
+  assert.equal(check("for reliable customer systems.").rating, null);
+  assert.equal(check("Maintained reports.").rating, 4);
+  const truncated = {
+    ...excerpt,
+    excerpt: "Built useful reports. Developed tools for",
+    partialStart: false,
+    partialEnd: true,
+  };
+  const result = (quote) =>
+    validateSemanticFindings(
+      {
+        findings: [
+          findings(
+            truncated,
+            "supporting-detail",
+            "outcome-context-limited",
+            quote,
+            4,
+          ),
+        ],
+      },
+      [truncated],
+    ).find((item) => item.id.startsWith("supporting-detail:"));
+  assert.equal(result("Developed tools for").rating, null);
+  assert.equal(result("Built useful reports.").rating, 4);
+});

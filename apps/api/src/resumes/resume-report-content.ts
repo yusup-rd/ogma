@@ -7,7 +7,11 @@ import type {
 import { designDefaults } from "../resume-layouts/design-options";
 import type { LayoutDraft } from "../resume-layouts/layout-draft";
 import type { ResumeLayout } from "../resume-layouts/layout-catalog";
-import { reviewParagraphs, splitReviewParagraph } from "./resume-review-text";
+import {
+  reviewParagraphs,
+  splitReviewParagraph,
+  reviewPartEdges,
+} from "./resume-review-text";
 
 export const reportContentForDraft = (
   draft: LayoutDraft,
@@ -109,8 +113,10 @@ export const reportExcerpts = (content: DraftContent) =>
   textAnchors(content, reviewParagraphs)
     .flatMap((anchor) => {
       const parts = splitReviewParagraph(anchor.excerpt);
+      const edges = reviewPartEdges(anchor.excerpt, parts);
       return parts.map((excerpt, index) => ({
         ...anchor,
+        ...edges[index],
         excerpt,
         label:
           parts.length > 1
