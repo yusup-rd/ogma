@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   Injectable,
   ServiceUnavailableException,
   type OnModuleDestroy,
@@ -263,9 +264,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         pending.resumeId !== resumeId ||
         pending.expiresAt < Date.now()
       )
-        throw new BadRequestException(
-          "This suggestion expired. Generate a new one.",
-        );
+        throw new GoneException("This suggestion expired. Generate a new one.");
       const saved = await this.resumes.get(ownerId, resumeId);
       if (
         saved.locked ||

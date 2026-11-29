@@ -15,6 +15,7 @@ import { reportVersions } from "../dist/resumes/resume-report-versions.js";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
 import { resolveResume } from "@ogma/contracts/resolve-resume";
+import { renderResumeLayout } from "../dist/resume-layouts/render-resume-layout.js";
 const paragraph = (text, marks) => ({
   type: "paragraph",
   content: [{ type: "text", text, ...(marks ? { marks } : {}) }],
@@ -358,12 +359,14 @@ test("facts cannot enter through lowercase names, sentence starts, swapped metri
       "Reduced errors by 20%.",
     ),
   );
-  assert.throws(() =>
-    validateRewriteFacts(
-      "See https://example.test/work",
-      "",
-      "See https://example.test/work/other",
-    ),
+  assert.throws(
+    () =>
+      validateRewriteFacts(
+        "See https://example.test/work",
+        "other",
+        "See https://example.test/work/other",
+      ),
+    /The suggestion changed a link/,
   );
 });
 
@@ -435,7 +438,10 @@ test("proposal cleanup expires text without another request and runs during shut
   assert.equal(f.service.pending.size, 1);
   context.mock.timers.tick(10 * 60_000);
   assert.equal(f.service.pending.size, 0);
-  await assert.rejects(f.service.apply("owner", "resume", suggestion.id, 1));
+  await assert.rejects(
+    f.service.apply("owner", "resume", suggestion.id, 1),
+    (error) => error.getStatus() === 410,
+  );
   await f.service.generate(
     "owner",
     "resume",
@@ -622,4 +628,77 @@ test("metric rewrites preserve direction and action while article changes remain
       "Reduced the latency by 20%.",
     ),
   );
+});
+
+test("metric relations and nonnumeric factual roles need support, while wording-only edits pass", () => {
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced latency by 20%.",
+      "",
+      "Reduced latency to 20%.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts("Alice mentored Bob.", "", "Bob mentored Alice."),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Maintained a service.",
+      "",
+      "Built and maintained a service.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts("Reduced errors.", "", "Improved errors."),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts("Maintained service.", "", "Maintained the service."),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Maintained a service.",
+      "Built the service.",
+      "Built and maintained a service.",
+    ),
+  );
+});
+
+test("punctuation-only rewrites retain rendered URL destinations across supported inline marks", () => {
+  const source = document();
+  source.content.experience[0].description.content = [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Built " },
+        {
+          type: "text",
+          text: "https://example.test/work",
+          marks: [{ type: "bold" }],
+        },
+        { type: "text", text: "." },
+      ],
+    },
+  ];
+  const target = rewriteTarget(source, {
+    ...anchor,
+    excerpt: "Built https://example.test/work.",
+  });
+  const replacement = "Built https://example.test/work!";
+  validateRewriteFacts(target.before, "", replacement);
+  const result = resumeDocumentSchema.parse(
+    applyRewrite(source, target, replacement),
+  );
+  assert(
+    result.content.experience[0].description.content[0].content.some(
+      (node) =>
+        node.type === "text" && node.text.includes("https://example.test/work"),
+    ),
+  );
+  const layout = getResumeLayout("classic");
+  const html = renderResumeLayout(
+    layoutDraftSchema.parse(resolveResume(result, layout)),
+    layout,
+  );
+  assert.match(html, /href="https:\/\/example.test\/work"/);
+  assert.match(html, />example.test\/work<\/a>/);
 });

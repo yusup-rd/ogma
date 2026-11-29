@@ -3,12 +3,26 @@ import type {
   RichText,
 } from "../../../../packages/contracts/resume-content";
 
+const contextLabel =
+  /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
+const contextContinuation = (context: string, line: string) =>
+  Boolean(line) &&
+  !/^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu.test(
+    line,
+  ) &&
+  !/^(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:(?:\s|$))/u.test(line) &&
+  !/[.!?;:。！？]$/u.test(line) &&
+  (/^[^:\n]{1,50}:\s*$/u.test(context) ||
+    /[,|]\s*$/u.test(context) ||
+    /^[\p{L}\p{N}+#./-]+[,]?$/u.test(line));
+
 // Keep deliberate list, label, blank-line and completed-paragraph boundaries.
 // Other line breaks are wrapping within a thought, regardless of capitalization.
 const unwrapReviewLines = (value: string) => {
   const lines = value.replace(/\r\n?/g, "\n").split("\n");
   const result: string[] = [];
   const label = /^[^:]{1,50}:(?:\s|$)/u;
+  let context: string | null = null;
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+/gu, " ").trim();
     const previous = result.at(-1);
@@ -18,10 +32,17 @@ const unwrapReviewLines = (value: string) => {
       !/^(?:[•●▪*-]\s|\d+[.)]\s)/u.test(line) &&
       !label.test(line) &&
       !label.test(previous) &&
+      !context &&
       !/[.!?;:…。！？][”’"')\]]?$/u.test(previous)
     )
       result[result.length - 1] = `${previous} ${line}`;
     else result.push(line);
+    context =
+      context && contextContinuation(context, line)
+        ? `${context}\n${line}`
+        : contextLabel.test(line)
+          ? line
+          : null;
   }
   return result.join("\n").trim();
 };
@@ -78,13 +99,16 @@ export function reviewUnits(text: string) {
     const start = offset + raw.indexOf(line);
     const end = start + line.length;
     const last = units.at(-1);
+    const continuesContext = Boolean(
+      last?.contextOnly && contextContinuation(last.text, line),
+    );
     if (!line) separated = true;
     else if (
       last &&
       !separated &&
       !bullet.test(line) &&
       !label.test(line) &&
-      !previousLabel
+      ((!previousLabel && !last.contextOnly) || continuesContext)
     ) {
       last.text = text.slice(last.start, end);
       last.end = end;
@@ -94,10 +118,9 @@ export function reviewUnits(text: string) {
         start,
         end,
         bullet: bullet.test(line),
-        contextOnly:
-          /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu.test(
-            line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, ""),
-          ),
+        contextOnly: contextLabel.test(
+          line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, ""),
+        ),
       });
     previousLabel = label.test(line);
     if (line) separated = false;

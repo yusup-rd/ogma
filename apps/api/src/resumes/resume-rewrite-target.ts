@@ -325,6 +325,38 @@ export function validateRewriteFacts(
     throw new RewriteNeedsDetailsError(
       "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
     );
+  // Vocabulary membership alone cannot preserve who did what. Keep the ordered
+  // claim terms and their counts, allowing grammatical edits, supported added
+  // details, and movement of an explicit tool phrase around the same action.
+  const claimGrammar = new Set(
+    words(
+      "a an the this that these those I my and or to of for with by in on at from into through was were is are as it its their our which while",
+    ),
+  );
+  const useWords = new Set(words("use used using apply applied"));
+  const claimTerms = (text: string) =>
+    words(
+      text
+        .replace(/\s+/gu, " ")
+        .replace(
+          /\b(?:used|applied)\s+([^.!?\n]+?)(?:,\s*(?=(?:reducing|increasing|improving)\b)|\s+to\s+)([^.!?\n]+)/giu,
+          "$2 using $1",
+        ),
+    )
+      .map((word) => (useWords.has(word) ? "use" : word))
+      .filter((word) => !claimGrammar.has(word));
+  const priorClaims = claimTerms(before);
+  const proposedClaims = claimTerms(after);
+  let position = 0;
+  for (const word of proposedClaims)
+    if (word === priorClaims[position]) position++;
+  if (
+    position !== priorClaims.length ||
+    !contains([...priorClaims, ...claimTerms(detail)], proposedClaims)
+  )
+    throw new RewriteNeedsDetailsError(
+      "The suggestion may change who did what or the meaning of a result. Please confirm the exact contribution and outcome.",
+    );
   // Bind each metric to its clause. Multiple metrics in one clause require
   // unchanged wording or an explicitly supplied clause: swapping values is not
   // a harmless rewrite. Conservative failures ask for confirmation of facts.
@@ -336,7 +368,7 @@ export function validateRewriteFacts(
   // grammatical words here, even when a verb is allowed as general wording.
   const metricGrammar = new Set(
     words(
-      "a an the this that these those I my and or to of for with by in on at from into through was were is are as it its their our which while",
+      "a an the this that these those I my and or of for with in on into through was were is are as it its their our which while",
     ),
   );
   const signature = (text: string) =>

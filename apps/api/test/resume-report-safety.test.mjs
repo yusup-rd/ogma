@@ -1052,3 +1052,47 @@ test("hard breaks retain bullet and label starts but ordinary hard wraps rejoin"
     "Built useful reports.\n• Fixed defects.\nTech: SQL\nMaintained tools.",
   ]);
 });
+
+test("technology label continuations stay contextual while following accomplishments stay eligible", () => {
+  const content = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Tools:" },
+          { type: "hardBreak" },
+          { type: "text", text: "SQL" },
+          { type: "hardBreak" },
+          { type: "text", text: "Built tools." },
+        ],
+      },
+    ],
+  };
+  const [text] = reviewParagraphs(content);
+  assert.equal(text, "Tools:\nSQL\nBuilt tools.");
+  const excerpt = {
+    id: "one",
+    section: "projects",
+    field: "description",
+    excerpt: text,
+  };
+  const check = (quote) =>
+    validateSemanticFindings(
+      {
+        findings: [
+          {
+            excerptId: "one",
+            ruleId: "supporting-detail",
+            observation: "outcome-context-limited",
+            rating: 4,
+            confidence: 0.9,
+            quote,
+          },
+        ],
+      },
+      [excerpt],
+    ).find((item) => item.id.startsWith("supporting-detail:"));
+  assert.equal(check("SQL").rating, null);
+  assert.equal(check("Built tools.").rating, 4);
+});
