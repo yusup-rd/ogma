@@ -133,6 +133,7 @@ const diagnosticSchema = z.object({
   evidence: z.array(anchorSchema).max(30),
   source: z.enum(["measured", "ai", "advisory"]),
   reviewIssue: aiIssueSchema.shape.code.optional(),
+  reviewerNote: z.string().max(240).optional(),
 });
 const stages = ["preparing", "parsing", "content", "skills", "recommendations"];
 const stageLabels = {

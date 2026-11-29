@@ -30,6 +30,7 @@ export interface ReportDiagnostic {
   evidence: EvidenceAnchor[];
   source: "measured" | "ai" | "advisory";
   reviewIssue?: AiIssue["code"];
+  reviewerNote?: string;
 }
 export interface CategoryScore {
   id: ReportCategory;

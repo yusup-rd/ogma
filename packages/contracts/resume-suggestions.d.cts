@@ -11,6 +11,8 @@ export interface RewriteSuggestion {
   before: string;
   replacement: string | null;
   question: string | null;
+  example?: string | null;
+  explanation?: string | null;
   expectedRevision: number;
 }
 export const rewritePreviewSchema: z.ZodType<RewritePreview>;

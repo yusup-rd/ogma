@@ -3,7 +3,7 @@ const rewritePreviewSchema = z.object({
   expectedRevision: z.int().positive(),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   before: z.string().max(4000),
-  context: z.string().max(600),
+  context: z.string().max(6000),
   label: z.string().max(160),
 });
 const rewriteSuggestionSchema = z.object({
@@ -11,6 +11,8 @@ const rewriteSuggestionSchema = z.object({
   before: z.string().max(4000),
   replacement: z.string().max(4000).nullable(),
   question: z.string().max(400).nullable(),
+  example: z.string().max(400).nullable().optional(),
+  explanation: z.string().max(600).nullable().optional(),
   expectedRevision: z.int().positive(),
 });
 module.exports = { rewritePreviewSchema, rewriteSuggestionSchema };
