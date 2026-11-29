@@ -213,6 +213,10 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                     : autosave.phase === "saving"
                       ? "Saving…"
                       : "Save failed"}
+              <span title="Last saved revision">
+                {" "}
+                · Revision {autosave.revision}
+              </span>
             </p>
             {autosave.phase === "error" && (
               <button

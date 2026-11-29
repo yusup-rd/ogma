@@ -45,6 +45,7 @@ export function useResumeAutosave(
   hasSectionDrafts: boolean,
 ) {
   const client = useQueryClient();
+  const [revision, setRevision] = useState(initial.draftRevision);
   const [phase, setPhase] = useState<"saved" | "saving" | "error" | "conflict">(
     "saved",
   );
@@ -101,6 +102,7 @@ export function useResumeAutosave(
         .then(async (result) => {
           await cacheResumeSummary(client, result);
           state.revision = result.draftRevision;
+          setRevision(result.draftRevision);
           state.saved = snapshot;
           setAcknowledged(snapshot);
           if (!state.conflict) setPhase("saved");
@@ -242,6 +244,7 @@ export function useResumeAutosave(
       );
       await cacheResumeSummary(client, result);
       state.revision = result.draftRevision;
+      setRevision(result.draftRevision);
       state.locked = result.locked;
       if (!nextLocked) {
         state.saved = snapshot;
@@ -279,6 +282,7 @@ export function useResumeAutosave(
     phase === "saved" && !matches(acknowledged, { title, document: draft });
 
   return {
+    revision,
     phase: dirty && !locked ? "saving" : phase,
     locked,
     lockBusy,

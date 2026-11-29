@@ -13,6 +13,7 @@ import {
   ratingAnchors,
   diagnosticState,
   engineVersion,
+  aiIssueMessage,
   type EvidenceAnchor,
   type ReportDiagnostic,
   type ResumeReport,
@@ -68,6 +69,24 @@ export const ResumeReportView = ({
   onApplied,
 }: ResumeReportViewProps) => {
   const [selected, setSelected] = useState<string>();
+  const writingChecks = report.checks.filter((check) => check.source === "ai");
+  const writingAssessed = writingChecks.filter(
+    (check) =>
+      check.rating !== null &&
+      check.confidence >= 0.75 &&
+      ["good", "needs-attention"].includes(check.state),
+  ).length;
+  const aiIncomplete =
+    report.ai.requested &&
+    (report.ai.status !== "complete" || writingAssessed < writingChecks.length);
+  const scoreLabel = aiIncomplete
+    ? writingAssessed
+      ? "Partial score"
+      : "Non-AI score"
+    : "Score";
+  const issues = report.ai.issues?.length
+    ? report.ai.issues
+    : [{ code: "unknown" as const }];
   const checks = report.checks.map((check) =>
     ["good", "needs-attention"].includes(check.state) && check.rating !== null
       ? { ...check, state: diagnosticState(check.rating) }
@@ -97,7 +116,7 @@ export const ResumeReportView = ({
         <div
           className="relative w-44 shrink-0 self-center text-center sm:self-auto"
           role="img"
-          aria-label={`Score: ${report.score === null ? "not assessed" : `${report.score} out of 100`}`}
+          aria-label={`${scoreLabel}: ${report.score === null ? "not assessed" : `${report.score} out of 100`}`}
         >
           <svg viewBox="0 0 180 115" className="w-full" aria-hidden="true">
             <path
@@ -125,12 +144,18 @@ export const ResumeReportView = ({
               {report.score ?? "—"}
               <span className="text-sm font-normal text-muted"> /100</span>
             </span>
-            <span className="text-xs font-semibold text-muted">Score</span>
+            <span className="text-xs font-semibold text-muted">
+              {scoreLabel}
+            </span>
           </div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h3 className="text-lg font-semibold">
-            {attention ? "Improve your resume" : "Resume Check complete"}
+            {aiIncomplete
+              ? "AI review incomplete"
+              : attention
+                ? "Improve your resume"
+                : "Resume Check complete"}
           </h3>
           <p className="text-sm text-muted">
             <span className="text-warning">{attention} need attention</span> ·{" "}
@@ -138,19 +163,41 @@ export const ResumeReportView = ({
             <span className="text-status-muted">{skipped} not assessed</span>
           </p>
           <p className="text-xs leading-relaxed text-muted">
-            {["complete", "partial"].includes(report.ai.status)
-              ? "Includes AI writing feedback."
-              : "AI writing feedback is not included."}{" "}
-            Your ATS score covers the checks completed on this resume. Checks
-            that weren’t run don’t affect your score.
+            {aiIncomplete
+              ? writingAssessed
+                ? `This score includes ${writingAssessed} of ${writingChecks.length} AI writing checks and the completed non-AI checks. It is not a complete AI review.`
+                : "This score covers only non-AI checks. AI writing was not assessed."
+              : report.ai.requested
+                ? "Includes AI writing feedback and the completed non-AI checks."
+                : "This score covers the completed non-AI checks."}
           </p>
           {report.ai.requested && (
             <p className="text-xs leading-relaxed text-muted">
-              {report.ai.message}
+              AI reviewed {writingAssessed} of {writingChecks.length} writing
+              checks.
             </p>
           )}
         </div>
       </div>
+      {aiIncomplete && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-xl border border-danger/25 bg-danger-soft p-4 text-sm text-danger"
+        >
+          <p className="flex items-center gap-2 font-semibold">
+            <LuCircleAlert aria-hidden="true" className="size-4 shrink-0" />
+            AI couldn’t finish the writing review.
+          </p>
+          {issues.map((issue) => (
+            <p key={`${issue.code}:${issue.status ?? ""}`}>
+              {aiIssueMessage(issue)}
+            </p>
+          ))}
+          <p>
+            Your CV was not changed. Run Resume Check again when you’re ready.
+          </p>
+        </div>
+      )}
       <p
         role="status"
         className={`rounded-lg px-3 py-2 text-sm ${stale ? "bg-accent-soft text-accent" : "text-muted"}`}
