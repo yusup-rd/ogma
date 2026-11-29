@@ -7,11 +7,6 @@ import type {
 import { designDefaults } from "../resume-layouts/design-options";
 import type { LayoutDraft } from "../resume-layouts/layout-draft";
 import type { ResumeLayout } from "../resume-layouts/layout-catalog";
-import {
-  reviewParagraphs,
-  splitReviewParagraph,
-  reviewPartEdges,
-} from "./resume-review-text";
 
 export const reportContentForDraft = (
   draft: LayoutDraft,
@@ -106,25 +101,10 @@ function textAnchors(
   return excerpts;
 }
 
-export const reportTextAnchors = (content: DraftContent) =>
-  textAnchors(content, reportParagraphs);
-
-export const reportExcerpts = (content: DraftContent) =>
-  textAnchors(content, reviewParagraphs)
-    .flatMap((anchor) => {
-      const parts = splitReviewParagraph(anchor.excerpt);
-      const edges = reviewPartEdges(anchor.excerpt, parts);
-      return parts.map((excerpt, index) => ({
-        ...anchor,
-        ...edges[index],
-        excerpt,
-        label:
-          parts.length > 1
-            ? `${truncateReportExcerpt(anchor.label ?? "Resume text", 130)} · Part ${index + 1} of ${parts.length}`
-            : anchor.label,
-      }));
-    })
-    .map((anchor, index) => ({ ...anchor, id: `excerpt-${index + 1}` }));
+export const reportTextAnchors = (
+  content: DraftContent,
+  getParagraphs: (text: RichText) => string[] = reportParagraphs,
+) => textAnchors(content, getParagraphs);
 
 export function truncateReportExcerpt(value: string, limit = 600) {
   const excerpt = value.slice(0, limit);

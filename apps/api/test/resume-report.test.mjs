@@ -15,12 +15,12 @@ import {
   coverageRating,
   diagnostic,
 } from "../dist/resumes/resume-report-rules.js";
-import { reportExcerpts } from "../dist/resumes/resume-report-content.js";
+import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import {
   ResumeAnalysisAiService,
   validateSemanticFindings,
   unavailableSemanticChecks,
-} from "../dist/resumes/resume-analysis-ai.service.js";
+} from "../dist/resumes/ai/resume-analysis-ai.service.js";
 import { ResumeAnalysisService } from "../dist/resumes/resume-analysis.service.js";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
@@ -78,10 +78,10 @@ test("provider batches bounded requests and keeps earlier evidence after a later
   const checks = await provider.analyze(excerpts);
   assert.equal(calls, 2);
   assert.equal(checks.length, 24);
-  assert.equal(checks.filter((check) => check.rating === 5).length, 12);
+  assert.equal(checks.filter((check) => check.rating === 5).length, 6);
   assert.equal(
     checks.filter((check) => check.state === "not-assessed").length,
-    12,
+    18,
   );
   for (const rule of ["supporting-detail", "ownership", "clarity"]) {
     const expected = criteria.find((criterion) => criterion.id === rule).weight;
@@ -313,20 +313,22 @@ test("AI evidence must cite the exact selected excerpt and preserve missing judg
   assert.equal(checks.length, 3);
   assert.equal(checks[0].rating, 5);
   assert.equal(checks[1].state, "not-assessed");
-  assert.throws(() =>
+  assert(
     validateSemanticFindings(
       { findings: [{ ...finding, quote: "Invented 40% reduction" }] },
       excerpts,
+    ).every((check) => check.rating === null),
+  );
+  assert(
+    validateSemanticFindings({ findings: [finding, finding] }, excerpts).every(
+      (check) => check.rating === null,
     ),
   );
-  assert.throws(() =>
-    validateSemanticFindings({ findings: [finding, finding] }, excerpts),
-  );
-  assert.throws(() =>
+  assert(
     validateSemanticFindings(
       { findings: [{ ...finding, excerptId: "other" }] },
       excerpts,
-    ),
+    ).every((check) => check.rating === null),
   );
   assert.equal(
     validateSemanticFindings(

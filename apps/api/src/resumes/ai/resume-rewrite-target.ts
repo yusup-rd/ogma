@@ -4,8 +4,8 @@ import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
 import type {
   RichText,
   RichBlock,
-} from "../../../../packages/contracts/resume-content";
-import { linkedTextParts } from "../resume-layouts/resume-links";
+} from "../../../../../packages/contracts/resume-content";
+import { linkedTextParts } from "../../resume-layouts/resume-links";
 import { reviewUnits } from "./resume-review-text";
 
 type Paragraph = Extract<RichBlock, { type: "paragraph" }>;

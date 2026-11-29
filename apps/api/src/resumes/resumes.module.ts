@@ -5,9 +5,9 @@ import { ResumesController } from "./resumes.controller";
 import { ResumesService } from "./resumes.service";
 import { ResumeCheckpointsService } from "./resume-checkpoints.service";
 import { ResumeAnalysisService } from "./resume-analysis.service";
-import { ResumeAnalysisAiService } from "./resume-analysis-ai.service";
+import { ResumeAnalysisAiService } from "./ai/resume-analysis-ai.service";
 import { ImportsModule } from "../imports/imports.module";
-import { ResumeSuggestionsService } from "./resume-suggestions.service";
+import { ResumeSuggestionsService } from "./ai/resume-suggestions.service";
 import { ResumeImportService } from "./resume-import.service";
 
 @Module({

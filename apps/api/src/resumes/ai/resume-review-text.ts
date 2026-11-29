@@ -1,7 +1,7 @@
 import type {
   RichBlock,
   RichText,
-} from "../../../../packages/contracts/resume-content";
+} from "../../../../../packages/contracts/resume-content";
 
 const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateSemanticFindings } from "../dist/resumes/resume-analysis-ai.service.js";
+import { validateSemanticFindings } from "../dist/resumes/ai/resume-analysis-ai.service.js";
 const findings = (
   excerpt,
   ruleId,

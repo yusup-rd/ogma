@@ -1,3 +1,5 @@
+import { reportExcerpts } from "./ai/resume-ai-excerpts";
+import { aiFailure } from "./ai/resume-ai-errors";
 import {
   BadRequestException,
   Injectable,
@@ -12,6 +14,7 @@ import {
   reportEnvelopeSchema,
   reportSchema,
   scoreReport,
+  aiIssueMessage,
   type ReportStage,
   type ResumeReport,
   type ReportEnvelope,
@@ -26,8 +29,8 @@ import { ResumesService } from "./resumes.service";
 import {
   ResumeAnalysisAiService,
   unavailableSemanticChecks,
-} from "./resume-analysis-ai.service";
-import { reportContentForDraft, reportExcerpts } from "./resume-report-content";
+} from "./ai/resume-analysis-ai.service";
+import { reportContentForDraft } from "./resume-report-content";
 import { reportVersions } from "./resume-report-versions";
 import { wordReportInputs } from "./resume-word-report-inputs";
 import { exportDiagnostics, structureDiagnostics } from "./resume-report-rules";
@@ -245,6 +248,8 @@ export class ResumeAnalysisService implements OnModuleInit {
           model: includeAi ? this.ai.configuration().model : null,
           status: includeAi ? "pending" : "not-requested",
           message: "",
+          issues: [],
+          requests: 0,
         },
       };
       active.id = report.id;
@@ -341,6 +346,12 @@ export class ResumeAnalysisService implements OnModuleInit {
               await this.persist(report);
             },
             signal,
+            async (state) => {
+              report.ai.issues = state.issues;
+              report.ai.requests = state.requests;
+              report.ai.plannedRequests = state.plannedRequests;
+              await this.persist(report);
+            },
           );
           report.checks.push(...findings);
           const assessed = findings.filter(
@@ -352,18 +363,26 @@ export class ResumeAnalysisService implements OnModuleInit {
               : assessed
                 ? "partial"
                 : "unavailable";
-          report.ai.message = `AI completed ${assessed} of ${findings.length} writing checks on ${excerpts.length} selected parts of your resume. Checks that could not be completed or verified do not affect your score. Only the text you approved was sent.`;
-        } catch {
+          report.ai.message = `AI reviewed ${assessed} of ${findings.length} writing checks. Your CV was not changed.`;
+        } catch (error) {
           signal.throwIfAborted();
           report.ai.status = "unavailable";
+          report.ai.issues = [aiFailure(error)];
           report.ai.message =
             "AI writing review could not finish. Your other results are ready, and skipped checks do not affect your score. Try again later.";
-          report.checks.push(...unavailableSemanticChecks(report.ai.message));
+          report.checks.push(
+            ...unavailableSemanticChecks(
+              aiIssueMessage(report.ai.issues[0]),
+              excerpts,
+            ),
+          );
         }
       } else {
         report.ai.status = report.ai.requested
           ? "unavailable"
           : "not-requested";
+        if (report.ai.requested)
+          report.ai.issues = [{ code: "insufficient-evidence" }];
         report.ai.message = report.ai.requested
           ? "There was no writing available for AI to review."
           : "AI writing review was skipped. Your score is based on the other completed resume checks.";

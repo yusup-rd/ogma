@@ -1,3 +1,4 @@
+import { reportExcerpts } from "./resume-ai-excerpts";
 import {
   BadRequestException,
   ConflictException,
@@ -15,12 +16,12 @@ import {
   rewritePreviewSchema,
   rewriteSuggestionSchema,
 } from "@ogma/contracts/resume-suggestions";
-import { ResumesService } from "./resumes.service";
-import { ResumeAnalysisService } from "./resume-analysis.service";
+import { ResumesService } from "../resumes.service";
+import { ResumeAnalysisService } from "../resume-analysis.service";
 import { ResumeAnalysisAiService } from "./resume-analysis-ai.service";
-import { ResumeCheckpointsService } from "./resume-checkpoints.service";
-import { reportVersions } from "./resume-report-versions";
-import { reportExcerpts, reportContentForDraft } from "./resume-report-content";
+import { ResumeCheckpointsService } from "../resume-checkpoints.service";
+import { reportVersions } from "../resume-report-versions";
+import { reportContentForDraft } from "../resume-report-content";
 import {
   rewriteTarget,
   applyRewrite,

@@ -1,3 +1,4 @@
+import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
@@ -5,12 +6,9 @@ import {
   rewriteTarget,
   applyRewrite,
   validateRewriteFacts,
-} from "../dist/resumes/resume-rewrite-target.js";
-import { ResumeSuggestionsService } from "../dist/resumes/resume-suggestions.service.js";
-import {
-  reportExcerpts,
-  reportContentForDraft,
-} from "../dist/resumes/resume-report-content.js";
+} from "../dist/resumes/ai/resume-rewrite-target.js";
+import { ResumeSuggestionsService } from "../dist/resumes/ai/resume-suggestions.service.js";
+import { reportContentForDraft } from "../dist/resumes/resume-report-content.js";
 import { reportVersions } from "../dist/resumes/resume-report-versions.js";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";

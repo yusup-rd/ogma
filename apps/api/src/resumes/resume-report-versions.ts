@@ -25,10 +25,15 @@ export const reportVersions = {
   engineVersion: `${engineVersion}-${fingerprint([
     ...[
       "resume-analysis.service.js",
-      "resume-analysis-ai.service.js",
+      "ai/resume-analysis-ai.service.js",
       "resume-report-content.js",
-      "resume-review-text.js",
-      "resume-semantic-policy.js",
+      "ai/resume-review-text.js",
+      "ai/resume-semantic-policy.js",
+      "ai/resume-ai-prompts.js",
+      "ai/resume-ai-findings.js",
+      "ai/resume-ai-errors.js",
+      "ai/resume-ai-batches.js",
+      "ai/resume-ai-excerpts.js",
       "resume-report-rules.js",
       "resume-word-report-inputs.js",
     ].map((file) => join(__dirname, file)),

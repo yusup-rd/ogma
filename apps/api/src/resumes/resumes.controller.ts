@@ -29,7 +29,7 @@ import { renderResumeLayout } from "../resume-layouts/render-resume-layout";
 import { ResumesService } from "./resumes.service";
 import { ResumeCheckpointsService } from "./resume-checkpoints.service";
 import { ResumeAnalysisService } from "./resume-analysis.service";
-import { ResumeSuggestionsService } from "./resume-suggestions.service";
+import { ResumeSuggestionsService } from "./ai/resume-suggestions.service";
 import { ResumeImportService } from "./resume-import.service";
 import { libraryEntryContentSchema } from "@ogma/contracts/content-library";
 

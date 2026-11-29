@@ -1,0 +1,355 @@
+import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { setTimeout as wait } from "node:timers/promises";
+import { z } from "zod";
+import {
+  criteria,
+  aiIssueMessage,
+  type AiIssue,
+  type AnalysisExcerpt,
+  type ReportDiagnostic,
+} from "@ogma/contracts/resume-report";
+import { diagnostic } from "../resume-report-rules";
+import { ResumeAiError, aiFailure, providerFailure } from "./resume-ai-errors";
+import { planReviewBatches, type AiReviewProgress } from "./resume-ai-batches";
+
+import { semanticRulesFor } from "./resume-semantic-policy";
+import {
+  semanticReviewInstructions,
+  resumeRewriteInstructions,
+} from "./resume-ai-prompts";
+import { outputSchema, validateSemanticFindings } from "./resume-ai-findings";
+export {
+  unavailableSemanticChecks,
+  validateSemanticFindings,
+} from "./resume-ai-findings";
+const responseSchema = z.object({
+  choices: z
+    .array(
+      z.object({
+        finish_reason: z.string().nullable(),
+        message: z.object({
+          content: z.string().max(80_000).nullable(),
+          refusal: z.string().nullable().optional(),
+        }),
+      }),
+    )
+    .min(1),
+});
+
+export async function readAnalysisBody(
+  response: Response,
+  signal?: AbortSignal,
+) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new ResumeAiError({ code: "invalid-response" });
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const abort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    if (signal?.aborted) {
+      await reader.cancel();
+      signal.throwIfAborted();
+    }
+    while (true) {
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 100_000) {
+        await reader.cancel();
+        throw new ResumeAiError({ code: "invalid-response" });
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    reader.releaseLock();
+  }
+}
+
+@Injectable()
+export class ResumeAnalysisAiService implements OnModuleDestroy {
+  private readonly shutdown = new AbortController();
+  private remainingTokens = Infinity;
+  private tokensResetAt = 0;
+  constructor(private readonly config: ConfigService) {}
+  onModuleDestroy() {
+    this.shutdown.abort();
+  }
+  configuration() {
+    const model = this.config.get<string>("AI_MODEL")?.trim() || null;
+    const base = this.config.get<string>("AI_BASE_URL")?.trim();
+    const key = this.config.get<string>("AI_API_KEY")?.trim();
+    const provider = "AI";
+    let endpoint: string | null = null;
+    let valid = false;
+    try {
+      const url = new URL(base ?? "");
+      valid =
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash;
+      if (valid) endpoint = url.href.replace(/\/+$/, "");
+    } catch {
+      /* Missing configuration is an ordinary disabled state. */
+    }
+    return {
+      model,
+      provider,
+      endpoint,
+      available: Boolean(valid && model && key),
+    };
+  }
+  async analyze(
+    excerpts: AnalysisExcerpt[],
+    onProgress?: (message: string) => Promise<void>,
+    signal?: AbortSignal,
+    onUpdate?: (state: AiReviewProgress) => Promise<void>,
+  ) {
+    if (!this.configuration().available || !excerpts.length)
+      throw new ResumeAiError({ code: "configuration" });
+    const checks: ReportDiagnostic[] = [];
+    const cancelled = signal
+      ? AbortSignal.any([signal, this.shutdown.signal])
+      : this.shutdown.signal;
+    const notify = async (message: string) => {
+      try {
+        await onProgress?.(message);
+      } catch {
+        cancelled.throwIfAborted();
+      }
+    };
+    const batches = planReviewBatches(excerpts);
+    const state: AiReviewProgress = {
+      requests: 0,
+      plannedRequests: batches.length,
+      issues: [],
+    };
+    const update = async (issue?: AiIssue) => {
+      if (
+        issue &&
+        !state.issues.some(
+          (item) => item.code === issue.code && item.status === issue.status,
+        )
+      )
+        state.issues.push(issue);
+      try {
+        await onUpdate?.({ ...state, issues: [...state.issues] });
+      } catch {
+        cancelled.throwIfAborted();
+      }
+    };
+    await update();
+    let offset = 0;
+    for (const batch of batches) {
+      cancelled.throwIfAborted();
+      const budget = 4700 + Math.ceil(JSON.stringify(batch).length / 2);
+      if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
+        await notify(
+          `Reviewed ${offset} of ${excerpts.length} text sections. Waiting for the AI service before the next batch.`,
+        );
+        await wait(
+          Math.min(60_000, this.tokensResetAt - Date.now()) + 250,
+          undefined,
+          { signal: cancelled },
+        );
+      }
+      await notify(
+        `Reviewing text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
+      );
+      try {
+        state.requests++;
+        await update();
+        const findings = await this.analyzeBatch(batch, cancelled);
+        checks.push(
+          ...findings.map((check) => ({
+            ...check,
+            weight: (check.weight * batch.length) / excerpts.length,
+          })),
+        );
+        if (findings.some((check) => check.rating === null))
+          await update({
+            code: findings.some(
+              (check) =>
+                check.rating === null &&
+                !/insufficient context|not confident enough/i.test(
+                  check.reason,
+                ),
+            )
+              ? "unsupported-evidence"
+              : "insufficient-evidence",
+          });
+      } catch (error) {
+        cancelled.throwIfAborted();
+        const issue = aiFailure(error);
+        await update(issue);
+        const recoverable = [
+          "output-limit",
+          "invalid-response",
+          "refused",
+        ].includes(issue.code);
+        for (const excerpt of recoverable ? batch : excerpts.slice(offset)) {
+          for (const rule of semanticRulesFor(excerpt.section))
+            checks.push({
+              ...diagnostic(
+                rule,
+                null,
+                aiIssueMessage(issue),
+                "Review this excerpt manually or try another run later.",
+                [excerpt],
+              ),
+              id: `${rule}:${excerpt.id}`,
+              source: "ai",
+              weight:
+                (criteria.find((criterion) => criterion.id === rule)?.weight ??
+                  0) / excerpts.length,
+            });
+        }
+        if (!recoverable) break;
+      }
+      offset += batch.length;
+    }
+    return checks;
+  }
+  private async analyzeBatch(
+    excerpts: AnalysisExcerpt[],
+    signal: AbortSignal = this.shutdown.signal,
+  ) {
+    const output = await this.structuredResponse(
+      semanticReviewInstructions,
+      excerpts,
+      outputSchema,
+      "ogma_resume_findings",
+      signal,
+    );
+    return validateSemanticFindings(output, excerpts);
+  }
+
+  async suggestRewrite(input: {
+    before: string;
+    context: string;
+    section: string;
+    rule: string;
+    issue: string;
+    detail: string;
+  }) {
+    const schema = z
+      .object({
+        replacement: z.string().max(4000).nullable(),
+        question: z.string().max(400).nullable(),
+      })
+      .strict();
+    return this.structuredResponse(
+      resumeRewriteInstructions,
+      input,
+      schema,
+      "ogma_resume_rewrite",
+      this.shutdown.signal,
+      20_000,
+    ).then((value) => schema.parse(value));
+  }
+
+  private async structuredResponse(
+    instructions: string,
+    input: unknown,
+    schema: z.ZodType,
+    name: string,
+    signal: AbortSignal = this.shutdown.signal,
+    timeoutMs = 30_000,
+  ): Promise<unknown> {
+    const configuration = this.configuration();
+    if (!configuration.available || !configuration.endpoint)
+      throw new ResumeAiError({ code: "configuration" });
+    const requestSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
+    const response = await fetch(`${configuration.endpoint}/chat/completions`, {
+      method: "POST",
+      redirect: "error",
+      signal: requestSignal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.config.getOrThrow<string>("AI_API_KEY").trim()}`,
+      },
+      body: JSON.stringify({
+        model: this.configuration().model,
+        max_completion_tokens: 3500,
+        reasoning_effort: "low",
+        temperature: 0,
+        messages: [
+          {
+            role: "system",
+            content: instructions,
+          },
+          { role: "user", content: JSON.stringify(input) },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name,
+            strict: true,
+            schema: z.toJSONSchema(schema),
+          },
+        },
+      }),
+    });
+    const remaining = response.headers.get("x-ratelimit-remaining-tokens");
+    this.remainingTokens = remaining === null ? Infinity : Number(remaining);
+    const reset = response.headers.get("x-ratelimit-reset-tokens") ?? "";
+    const resetMs = [...reset.matchAll(/([\d.]+)(ms|h|m|s)/g)].reduce(
+      (total, match) =>
+        total +
+        Number(match[1]) *
+          ({ ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[match[2]] ?? 0),
+      0,
+    );
+    this.tokensResetAt = Date.now() + Math.min(resetMs || 60_000, 60_000);
+    if (!response.ok) {
+      let body: unknown = null;
+      if ([400, 402, 429].includes(response.status)) {
+        try {
+          body = JSON.parse(
+            await readAnalysisBody(
+              response,
+              AbortSignal.any([requestSignal, AbortSignal.timeout(1000)]),
+            ),
+          );
+        } catch {
+          await response.body?.cancel().catch(() => undefined);
+        }
+      } else await response.body?.cancel().catch(() => undefined);
+      throw new ResumeAiError(
+        providerFailure(
+          response.status,
+          body,
+          response.headers.get("retry-after"),
+        ),
+      );
+    }
+    try {
+      const raw = await readAnalysisBody(response, requestSignal);
+      const output = responseSchema.parse(JSON.parse(raw));
+      const choice = output.choices[0];
+      if (choice.finish_reason === "length")
+        throw new ResumeAiError({ code: "output-limit" });
+      if (choice.finish_reason === "content_filter" || choice.message.refusal)
+        throw new ResumeAiError({ code: "refused" });
+      if (choice.finish_reason !== "stop" || !choice.message.content)
+        throw new ResumeAiError({ code: "invalid-response" });
+      return JSON.parse(choice.message.content) as unknown;
+    } catch (error) {
+      if (error instanceof ResumeAiError) throw error;
+      if (error instanceof SyntaxError || error instanceof z.ZodError)
+        throw new ResumeAiError({ code: "invalid-response" });
+      throw error;
+    }
+  }
+}

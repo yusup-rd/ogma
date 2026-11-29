@@ -1,3 +1,4 @@
+import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -17,12 +18,9 @@ import {
   ResumeAnalysisAiService,
   readAnalysisBody,
   validateSemanticFindings,
-} from "../dist/resumes/resume-analysis-ai.service.js";
+} from "../dist/resumes/ai/resume-analysis-ai.service.js";
 import { ResumeAnalysisService } from "../dist/resumes/resume-analysis.service.js";
-import {
-  reportExcerpts,
-  reportContentForDraft,
-} from "../dist/resumes/resume-report-content.js";
+import { reportContentForDraft } from "../dist/resumes/resume-report-content.js";
 import { wordReportInputs } from "../dist/resumes/resume-word-report-inputs.js";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { layoutDraftSchema } from "../dist/resume-layouts/layout-draft.js";
@@ -35,7 +33,7 @@ import {
   reviewParagraphs,
   splitReviewParagraph,
   reviewPartEdges,
-} from "../dist/resumes/resume-review-text.js";
+} from "../dist/resumes/ai/resume-review-text.js";
 
 const empty = () => ({
   contact: {
@@ -721,11 +719,11 @@ test("structured observations cannot inject invented numerical claims into expla
   };
   const checks = validateSemanticFindings({ findings: [finding] }, excerpts);
   assert(!JSON.stringify(checks).includes("30%"));
-  assert.throws(() =>
+  assert(
     validateSemanticFindings(
       { findings: [{ ...finding, quote: " " }] },
       excerpts,
-    ),
+    ).every((check) => check.rating === null),
   );
   const inconsistent = validateSemanticFindings(
     { findings: [{ ...finding, rating: 0 }] },
@@ -733,11 +731,11 @@ test("structured observations cannot inject invented numerical claims into expla
   )[0];
   assert.equal(inconsistent.rating, null);
   assert.equal(inconsistent.state, "not-assessed");
-  assert.throws(() =>
+  assert(
     validateSemanticFindings(
       { findings: [{ ...finding, observation: "clear-language" }] },
       excerpts,
-    ),
+    ).every((check) => check.rating === null),
   );
 });
 test("response byte limits cancel the stream before it is fully buffered", async () => {
@@ -782,7 +780,7 @@ test("transient progress-write failures retain prior semantic batches", async (c
   const checks = await provider().analyze(excerpts, async () => {
     if (++progress === 2) throw new Error("Transient database failure");
   });
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   assert.equal(checks.filter((check) => check.rating !== null).length, 24);
 });
 
