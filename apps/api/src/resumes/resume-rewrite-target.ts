@@ -221,17 +221,69 @@ export function applyRewrite(
       field.slice(0, target.start) + replacement + field.slice(target.end);
     return next;
   }
-  let inserted = false;
+  // Restrict the edit to the changed range, retaining the original inline
+  // nodes and marks in the common prefix/suffix (including formatted URLs).
+  const beforePoints = Array.from(target.before),
+    afterPoints = Array.from(replacement);
+  let prefix = 0,
+    suffix = 0;
+  while (
+    prefix < beforePoints.length &&
+    prefix < afterPoints.length &&
+    beforePoints[prefix] === afterPoints[prefix]
+  )
+    prefix++;
+  while (
+    suffix < beforePoints.length - prefix &&
+    suffix < afterPoints.length - prefix &&
+    beforePoints[beforePoints.length - 1 - suffix] ===
+      afterPoints[afterPoints.length - 1 - suffix]
+  )
+    suffix++;
+  let editStart = target.start + beforePoints.slice(0, prefix).join("").length;
+  let editEnd =
+    target.end -
+    beforePoints.slice(beforePoints.length - suffix).join("").length;
+  let insertedText = afterPoints
+    .slice(prefix, afterPoints.length - suffix)
+    .join("");
+  const covered = source.runs.reduce(
+    (sum, run) =>
+      sum +
+      Math.max(0, Math.min(editEnd, run.end) - Math.max(editStart, run.start)),
+    0,
+  );
+  if (covered < editEnd - editStart) {
+    // Synthetic paragraph separators have no editable inline node. Preserve
+    // the existing whole-passage handling for imported paragraph wraps.
+    editStart = target.start;
+    editEnd = target.end;
+    insertedText = replacement;
+  }
+  let inserted = insertedText.length === 0;
   const touched = new Set<Paragraph>();
   for (const run of source.runs) {
-    const from = Math.max(0, target.start - run.start);
-    const to = Math.min(run.end - run.start, target.end - run.start);
+    if (
+      editStart === editEnd &&
+      !inserted &&
+      run.node.type === "text" &&
+      run.start <= editStart &&
+      run.end >= editStart
+    ) {
+      const at = editStart - run.start;
+      run.node.text =
+        run.node.text.slice(0, at) + insertedText + run.node.text.slice(at);
+      inserted = true;
+      continue;
+    }
+    const from = Math.max(0, editStart - run.start);
+    const to = Math.min(run.end - run.start, editEnd - run.start);
     if (from >= to) continue;
     touched.add(run.paragraph);
     if (run.node.type === "text") {
       run.node.text =
         run.node.text.slice(0, from) +
-        (inserted ? "" : replacement) +
+        (inserted ? "" : insertedText) +
         run.node.text.slice(to);
       inserted = true;
     } else
@@ -330,7 +382,7 @@ export function validateRewriteFacts(
   // details, and movement of an explicit tool phrase around the same action.
   const claimGrammar = new Set(
     words(
-      "a an the this that these those I my and or to of for with by in on at from into through was were is are as it its their our which while",
+      "a an the this that these those I my to of for with by in on at from into through was were is are as it its their our which while",
     ),
   );
   const useWords = new Set(words("use used using apply applied"));
@@ -345,15 +397,42 @@ export function validateRewriteFacts(
     )
       .map((word) => (useWords.has(word) ? "use" : word))
       .filter((word) => !claimGrammar.has(word));
-  const priorClaims = claimTerms(before);
-  const proposedClaims = claimTerms(after);
-  let position = 0;
-  for (const word of proposedClaims)
-    if (word === priorClaims[position]) position++;
-  if (
-    position !== priorClaims.length ||
-    !contains([...priorClaims, ...claimTerms(detail)], proposedClaims)
-  )
+  const sentenceClaims = (text: string) =>
+    Array.from(
+      new Intl.Segmenter("en", { granularity: "sentence" }).segment(
+        text.replace(/\s+/gu, " ").trim(),
+      ),
+      ({ segment }) => claimTerms(segment),
+    ).filter((terms) => terms.length > 0);
+  const priorClaims = sentenceClaims(before);
+  const suppliedClaims = sentenceClaims(detail);
+  const extraTerms = claimTerms(detail);
+  const unsupportedClaim = sentenceClaims(after).some((proposed) => {
+    const match = priorClaims.findIndex((prior) => {
+      let position = 0;
+      for (const word of proposed) if (word === prior[position]) position++;
+      return (
+        position === prior.length &&
+        contains(
+          [...prior, ...extraTerms, ...(extraTerms.length ? ["and"] : [])],
+          proposed,
+        )
+      );
+    });
+    if (match >= 0) {
+      priorClaims.splice(match, 1);
+      return false;
+    }
+    const supplied = suppliedClaims.findIndex(
+      (terms) => terms.join("|") === proposed.join("|"),
+    );
+    if (supplied >= 0) {
+      suppliedClaims.splice(supplied, 1);
+      return false;
+    }
+    return true;
+  });
+  if (unsupportedClaim || priorClaims.length > 0)
     throw new RewriteNeedsDetailsError(
       "The suggestion may change who did what or the meaning of a result. Please confirm the exact contribution and outcome.",
     );

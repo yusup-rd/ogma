@@ -5,11 +5,11 @@ import type {
 
 const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
+const accomplishmentStart =
+  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu;
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
-  !/^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu.test(
-    line,
-  ) &&
+  !accomplishmentStart.test(line) &&
   !/^(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:(?:\s|$))/u.test(line) &&
   !/[.!?;:。！？]$/u.test(line) &&
   (/^[^:\n]{1,50}:\s*$/u.test(context) ||
@@ -94,16 +94,22 @@ export function reviewUnits(text: string) {
   let offset = 0;
   let previousLabel = false;
   let separated = true;
+  let contextScope = false;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     const start = offset + raw.indexOf(line);
     const end = start + line.length;
     const last = units.at(-1);
+    const value = line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, "");
+    const contextBullet: boolean =
+      contextScope && bullet.test(line) && contextContinuation("Tools:", value);
     const continuesContext = Boolean(
       last?.contextOnly && contextContinuation(last.text, line),
     );
-    if (!line) separated = true;
-    else if (
+    if (!line) {
+      separated = true;
+      contextScope = false;
+    } else if (
       last &&
       !separated &&
       !bullet.test(line) &&
@@ -118,10 +124,12 @@ export function reviewUnits(text: string) {
         start,
         end,
         bullet: bullet.test(line),
-        contextOnly: contextLabel.test(
-          line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, ""),
-        ),
+        contextOnly: contextLabel.test(value) || contextBullet,
       });
+    if (line)
+      contextScope = Boolean(
+        contextLabel.test(value) || contextBullet || continuesContext,
+      );
     previousLabel = label.test(line);
     if (line) separated = false;
     offset += raw.length + 1;

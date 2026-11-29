@@ -701,4 +701,92 @@ test("punctuation-only rewrites retain rendered URL destinations across supporte
   );
   assert.match(html, /href="https:\/\/example.test\/work"/);
   assert.match(html, />example.test\/work<\/a>/);
+  assert.deepEqual(
+    result.content.experience[0].description.content[0].content.find(
+      (node) =>
+        node.type === "text" && node.text === "https://example.test/work",
+    ).marks,
+    [{ type: "bold" }],
+  );
+});
+
+test("claim grouping and conjunctions cannot transfer factual roles across sentences", () => {
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Alice led Bob. Charlie assisted Dana.",
+      "",
+      "Alice led Bob Charlie. Assisted Dana.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Built APIs or dashboards.",
+      "",
+      "Built APIs and dashboards.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Built APIs and dashboards.",
+      "",
+      "Built APIs or dashboards.",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Built APIs and dashboards.",
+      "",
+      "Built the APIs and dashboards!",
+    ),
+  );
+});
+
+test("proposals survive generation in another CV and supersede only their own CV", async () => {
+  const f = fixture();
+  const generate = async (resume) => {
+    const p = await f.service.preview("owner", resume, "run", f.checkId);
+    return f.service.generate(
+      "owner",
+      resume,
+      "run",
+      f.checkId,
+      p.fingerprint,
+      "",
+    );
+  };
+  const first = await generate("resume-a");
+  const other = await generate("resume-b");
+  assert(f.service.pending.has(first.id));
+  assert(f.service.pending.has(other.id));
+  const refreshed = await generate("resume-a");
+  assert(!f.service.pending.has(first.id));
+  assert(f.service.pending.has(other.id));
+  assert(f.service.pending.has(refreshed.id));
+  f.service.onModuleDestroy();
+});
+
+test("expiry during the source read returns Gone before checkpoints or writes", async (context) => {
+  const f = fixture();
+  const p = await f.service.preview("owner", "resume", "run", f.checkId);
+  const suggestion = await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    p.fingerprint,
+    "",
+  );
+  const originalGet = f.service.resumes.get;
+  const future = Date.now() + 11 * 60_000;
+  f.service.resumes.get = async () => {
+    context.mock.method(Date, "now", () => future);
+    return originalGet();
+  };
+  await assert.rejects(
+    f.service.apply("owner", "resume", suggestion.id, 1),
+    (error) => error.getStatus() === 410,
+  );
+  assert.equal(f.checkpoints.length, 0);
+  assert.equal(f.saved.draftRevision, 1);
+  f.service.onModuleDestroy();
 });

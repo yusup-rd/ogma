@@ -220,7 +220,10 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           );
         }
         for (const [key, pending] of this.pending)
-          if (pending.ownerId === ownerId || pending.expiresAt < Date.now())
+          if (
+            (pending.ownerId === ownerId && pending.resumeId === resumeId) ||
+            pending.expiresAt <= Date.now()
+          )
             this.removePending(key);
         const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
         cleanup.unref();
@@ -266,6 +269,8 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       )
         throw new GoneException("This suggestion expired. Generate a new one.");
       const saved = await this.resumes.get(ownerId, resumeId);
+      if (pending.expiresAt <= Date.now() || this.pending.get(id) !== pending)
+        throw new GoneException("This suggestion expired. Generate a new one.");
       if (
         saved.locked ||
         saved.draftRevision !== pending.revision ||

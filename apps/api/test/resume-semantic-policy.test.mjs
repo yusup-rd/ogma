@@ -267,3 +267,32 @@ test("technology and link labels cannot be penalized as accomplishments", () => 
     assert.equal(check("Built useful tools.").rating, 4);
   }
 });
+
+test("technology headings scope their technology bullets but not subsequent accomplishments", () => {
+  const excerpt = {
+    id: "one",
+    section: "projects",
+    field: "description",
+    excerpt:
+      "Tools:\n• SQL\n• TypeScript\n• Built reports.\n\n• Maintained tools",
+  };
+  const check = (quote) =>
+    validateSemanticFindings(
+      {
+        findings: [
+          findings(
+            excerpt,
+            "supporting-detail",
+            "outcome-context-limited",
+            quote,
+            4,
+          ),
+        ],
+      },
+      [excerpt],
+    ).find((item) => item.id.startsWith("supporting-detail:"));
+  assert.equal(check("SQL").rating, null);
+  assert.equal(check("TypeScript").rating, null);
+  assert.equal(check("Built reports.").rating, 4);
+  assert.equal(check("Maintained tools").rating, 4);
+});
