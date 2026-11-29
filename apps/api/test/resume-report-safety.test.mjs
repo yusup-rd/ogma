@@ -174,6 +174,49 @@ test("review context keeps uppercase continuations, explicit bullets and separat
   assert.equal(excerpts.at(-1).label, "Experience — Tester at Second");
 });
 
+test("imported award bullets join uppercase event continuations without consuming explicit gaps or following bullets", () => {
+  for (const [start, continuation] of [
+    [
+      "Awarded a certificate for organizing UNIVERSITY",
+      "International Arts Night 2024 (IAN2024)",
+    ],
+    [
+      "Получил благодарность за организацию УНИВЕРСИТЕТ",
+      "Международный культурный вечер 2024 (МКВ2024)",
+    ],
+  ]) {
+    const paragraph = (text) => rich(text).content[0];
+    const bullet = (text) => ({
+      type: "bulletList",
+      content: [{ type: "listItem", content: [paragraph(text)] }],
+    });
+    const description = {
+      type: "doc",
+      content: [
+        bullet(start),
+        paragraph(continuation),
+        bullet("Received an academic distinction"),
+      ],
+    };
+    const content = empty();
+    content.education = [
+      {
+        id: "school",
+        degree: "Computing",
+        university: "Example University",
+        description,
+      },
+    ];
+    const original = JSON.stringify(content);
+    const [part] = reportExcerpts(content);
+    assert(part.excerpt.includes(`${start} ${continuation}`));
+    assert(part.excerpt.includes("\n• Received an academic distinction"));
+    assert.equal(JSON.stringify(content), original);
+    description.content.splice(1, 0, paragraph(""));
+    assert(reportExcerpts(content)[0].excerpt.includes(`${start}\n\n`));
+  }
+});
+
 test("project and education context retains proper names, acronyms and non-Latin continuation lines", () => {
   const content = empty();
   const description = (...lines) => ({

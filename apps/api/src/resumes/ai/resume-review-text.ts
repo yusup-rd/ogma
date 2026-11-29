@@ -13,6 +13,11 @@ const continuesImportedBullet = (previous: string, line: string) =>
   !accomplishmentStart.test(line) &&
   !/^(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:(?:\s|$))/u.test(line) &&
   (/^\p{Ll}/u.test(line) ||
+    // Imported award titles can continue after a university acronym. Require
+    // a dated title/acronym cue rather than joining any capitalized paragraph.
+    (/(?:^|\s)[\p{Lu}\p{N}][\p{Lu}\p{N}.-]{1,}$/u.test(previous.trimEnd()) &&
+      /^\p{Lu}/u.test(line) &&
+      /(?:\b\d{4}\b|\([\p{Lu}\p{N}]{2,}\))/u.test(line)) ||
     /(?:[,]|\b(?:and|or|the|a|an|for|with|in|of|to|by))\s*$/iu.test(previous));
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
