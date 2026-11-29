@@ -1,4 +1,5 @@
 import type { AnalysisExcerpt } from "@ogma/contracts/resume-report";
+import { reviewUnits } from "./resume-review-text";
 
 export const semanticRules = [
   "supporting-detail",
@@ -36,19 +37,17 @@ export function quotesCompleteThought(quote: string, excerpt: AnalysisExcerpt) {
       .trim()
       .replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, "");
   const target = normalize(quote);
-  const units = excerpt.excerpt.split(
-    /\n\s*\n|\n(?=\s*(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:\s))/u,
-  );
+  const units = reviewUnits(excerpt.excerpt);
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
   return units.some((unit, index) => {
-    const text = normalize(unit);
+    const text = normalize(unit.text);
     const partialStart = index === 0 && excerpt.partialStart;
     const partialEnd = index === units.length - 1 && excerpt.partialEnd;
     const sentences = Array.from(segmenter.segment(text), ({ segment }) =>
       normalize(segment),
     );
     return (
-      (text === target && !partialStart && !partialEnd) ||
+      (unit.bullet && text === target && !partialStart && !partialEnd) ||
       sentences.some(
         (sentence, index) =>
           sentence === target &&

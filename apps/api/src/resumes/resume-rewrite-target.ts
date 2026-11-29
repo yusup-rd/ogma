@@ -6,6 +6,7 @@ import type {
   RichBlock,
 } from "../../../../packages/contracts/resume-content";
 import { linkedTextParts } from "../resume-layouts/resume-links";
+import { reviewUnits } from "./resume-review-text";
 
 type Paragraph = Extract<RichBlock, { type: "paragraph" }>;
 type Inline = NonNullable<Paragraph["content"]>[number];
@@ -128,6 +129,22 @@ export function rewriteTarget(
     );
   if (quote.replace(/^•\s+/u, "").includes("• "))
     throw new Error("Choose a finding affecting one sentence or bullet.");
+  const quoteStart = source.map[at],
+    quoteEnd = source.map[at + quote.length - 1] + 1;
+  const unit = reviewUnits(source.text).find(
+    (unit) => unit.start <= quoteStart && unit.end >= quoteEnd,
+  );
+  if (
+    !unit ||
+    (!unit.bullet &&
+      !Array.from(
+        new Intl.Segmenter("en", { granularity: "sentence" }).segment(
+          unit.text.replace(/\s+/gu, " "),
+        ),
+        ({ segment }) => segment,
+      ).some((sentence) => sentence.includes(quote)))
+  )
+    throw new Error("Choose a finding affecting one sentence or bullet.");
   let start = at,
     end = at + quote.length;
   for (const segment of new Intl.Segmenter("en", {
@@ -150,8 +167,6 @@ export function rewriteTarget(
   while (source.normalized[end - 1] === " ") end--;
   let rawStart = source.map[start],
     rawEnd = source.map[end - 1] + 1;
-  const quoteStart = source.map[at],
-    quoteEnd = source.map[at + quote.length - 1] + 1;
   // Sentence segmentation must never absorb an adjacent blank paragraph or
   // another list item. These boundaries refer to actual source blocks.
   for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
@@ -255,7 +270,9 @@ export function validateRewriteFacts(
   after: string,
 ) {
   const numbers = (text: string) =>
-    text.match(/[+-]?\d+(?:[.,]\d+)*(?:%|\+)?/g) ?? [];
+    text
+      .normalize("NFKC")
+      .match(/[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu) ?? [];
   const original = numbers(before),
     allowed = [...original, ...numbers(detail)],
     proposed = numbers(after);
@@ -286,6 +303,20 @@ export function validateRewriteFacts(
   const neutral = words(
     "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
   );
+  const negation =
+    /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
+  const negativeClaims = (text: string) =>
+    text
+      .split(/[,;!?]|\.(?=\s|$)/u)
+      .filter((clause) => {
+        negation.lastIndex = 0;
+        return negation.test(clause);
+      })
+      .map((clause) => words(clause).join(" "));
+  if (negativeClaims(before).join("|") !== negativeClaims(after).join("|"))
+    throw new RewriteNeedsDetailsError(
+      "The suggestion changes a negative statement. Please confirm what you did or did not do.",
+    );
   const allowedWords = new Set([...words(before + " " + detail), ...neutral]);
   if (words(after).some((word) => !allowedWords.has(word)))
     throw new RewriteNeedsDetailsError(
@@ -308,22 +339,24 @@ export function validateRewriteFacts(
       .join(" ");
   const originals = clauses(before + ";" + detail);
   if (
-    clauses(after).some(
-      (clause) =>
-        !originals.some((source) => {
-          if (numbers(source).join("|") !== numbers(clause).join("|"))
-            return false;
-          if (numbers(clause).length > 1)
-            return source.trim().toLowerCase() === clause.trim().toLowerCase();
-          const phrase = signature(source).split(" ");
-          const target = signature(clause).split(" ");
-          if (!phrase[0])
-            return source.trim().toLowerCase() === clause.trim().toLowerCase();
-          return target.some((_, offset) =>
-            phrase.every((term, part) => target[offset + part] === term),
-          );
-        }),
-    )
+    clauses(after).some((clause) => {
+      const match = originals.findIndex((source) => {
+        if (numbers(source).join("|") !== numbers(clause).join("|"))
+          return false;
+        if (numbers(clause).length > 1)
+          return source.trim().toLowerCase() === clause.trim().toLowerCase();
+        const phrase = signature(source).split(" ");
+        const target = signature(clause).split(" ");
+        if (!phrase[0])
+          return source.trim().toLowerCase() === clause.trim().toLowerCase();
+        return target.some((_, offset) =>
+          phrase.every((term, part) => target[offset + part] === term),
+        );
+      });
+      if (match < 0) return true;
+      originals.splice(match, 1);
+      return false;
+    })
   )
     throw new RewriteNeedsDetailsError(
       "Please confirm which result each number describes so AI can keep the facts correct.",

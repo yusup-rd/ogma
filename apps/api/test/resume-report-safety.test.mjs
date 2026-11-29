@@ -125,16 +125,23 @@ test("review context keeps uppercase continuations, explicit bullets and separat
   const paragraph = (text) => rich(text).content[0];
   const bullet = (text, id) => ({
     type: "bulletList",
-    content: [{ type: "listItem", attrs: { id }, content: [paragraph(text)] }],
+    content: [
+      {
+        type: "listItem",
+        attrs: { id },
+        content: (Array.isArray(text) ? text : [text]).map(paragraph),
+      },
+    ],
   });
   const description = {
     type: "doc",
     content: [
       paragraph("Tech Stack: TypeScript, PostgreSQL"),
-      bullet("Improved API response", "first"),
-      paragraph("time by 25% through query tuning."),
-      bullet("supported five user", "second"),
-      paragraph("roles."),
+      bullet(
+        ["Improved API response", "time by 25% through query tuning."],
+        "first",
+      ),
+      bullet(["supported five user", "roles."], "second"),
       bullet("maintained test coverage.", "third"),
       paragraph("Separate unfinished paragraph"),
       paragraph(""),
@@ -276,7 +283,7 @@ test("AI text unwraps soft lines and hard breaks while keeping bullets, labels a
   );
   assert(
     excerpts[1].excerpt.includes(
-      "\n• Built access controls for five user roles.\nLink:",
+      "\n• Built access controls for five user roles.\n\nLink:",
     ),
   );
   assert(
@@ -956,5 +963,42 @@ test("labels preserve boundaries on both sides while ordinary wraps join", () =>
   };
   assert.deepEqual(reviewParagraphs(content), [
     "Tech: SQL\nBuilt useful reports.",
+  ]);
+});
+
+test("standalone labels and following-list prose retain real boundaries through splitting", () => {
+  const content = {
+    type: "doc",
+    content: [
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Built a service" }],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "Independent paragraph." }],
+      },
+    ],
+  };
+  assert.deepEqual(reviewParagraphs(content), [
+    "• Built a service\n\nIndependent paragraph.",
+  ]);
+  const value = "Tech: SQL\nBuilt tools";
+  const parts = splitReviewParagraph(value, 11);
+  assert.deepEqual(parts, ["Tech: SQL", "Built tools"]);
+  assert.deepEqual(reviewPartEdges(value, parts), [{}, {}]);
+  assert.deepEqual(splitReviewParagraph("Tech:\nBuilt tools", 11), [
+    "Tech:",
+    "Built tools",
   ]);
 });

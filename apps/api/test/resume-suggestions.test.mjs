@@ -512,3 +512,59 @@ test("list proposals cannot consume following paragraphs or exchange result rela
     ),
   );
 });
+
+test("negation, Unicode metrics and distinct claim associations survive fact checks", () => {
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Did not lead the migration.",
+      "",
+      "Did lead the migration.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Did not lead migration A. Led migration B.",
+      "",
+      "Led migration A. Did not lead migration B.",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Did not lead the migration.",
+      "",
+      "Did not lead the migration!",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced errors by ٢٠٪.",
+      "",
+      "Reduced errors by ٥٠٪.",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts("Reduced errors by ٢٠٪.", "", "Reduced errors."),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Reduced errors by ٢٠٪.",
+      "",
+      "Reduced errors by ٢٠٪!",
+    ),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Reduced latency by 20%. Reduced errors by 20%.",
+      "",
+      "Reduced latency by 20%. Reduced latency by 20%.",
+    ),
+  );
+  const source = document();
+  assert.throws(() =>
+    rewriteTarget(source, {
+      section: "summary",
+      field: "summary",
+      excerpt: source.content.summary,
+    }),
+  );
+});

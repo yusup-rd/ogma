@@ -213,3 +213,24 @@ test("split continuation fragments cannot support penalties but later complete s
   assert.equal(result("Developed tools for").rating, null);
   assert.equal(result("Built useful reports.").rating, 4);
 });
+
+test("prose evidence cannot approve rewriting several sentences; a single bullet may contain sentences", () => {
+  const excerpt = {
+    id: "one",
+    section: "experience",
+    field: "description",
+    excerpt: "Built tools. Maintained reports.",
+  };
+  const check = (item) =>
+    validateSemanticFindings(
+      {
+        findings: [findings(item, "clarity", "wording-vague", item.excerpt, 4)],
+      },
+      [item],
+    ).find((result) => result.id.startsWith("clarity:"));
+  assert.equal(check(excerpt).rating, null);
+  assert.equal(
+    check({ ...excerpt, excerpt: "• " + excerpt.excerpt }).rating,
+    4,
+  );
+});

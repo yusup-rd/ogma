@@ -8,7 +8,7 @@ import type {
 const unwrapReviewLines = (value: string) => {
   const lines = value.replace(/\r\n?/g, "\n").split("\n");
   const result: string[] = [];
-  const label = /^[^:]{1,50}:\s/u;
+  const label = /^[^:]{1,50}:(?:\s|$)/u;
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+/gu, " ").trim();
     const previous = result.at(-1);
@@ -35,8 +35,11 @@ const paragraphText = (block: Extract<RichBlock, { type: "paragraph" }>) =>
 
 const reviewBlocks = (blocks: RichBlock[]): string =>
   blocks
-    .map((block) => {
-      if (block.type === "paragraph") return paragraphText(block);
+    .map((block, index) => {
+      if (block.type === "paragraph") {
+        const previous = blocks[index - 1];
+        return `${previous && previous.type !== "paragraph" ? "\n" : ""}${paragraphText(block)}`;
+      }
       return block.content
         .map((item, index) => {
           const marker =
@@ -58,20 +61,56 @@ export function reviewParagraphs(text: RichText): string[] {
   return context ? [context] : [];
 }
 
-export function reviewPartEdges(text: string, parts: string[]) {
+export function reviewUnits(text: string) {
+  const units: { text: string; start: number; end: number; bullet: boolean }[] =
+    [];
+  const label = /^[^:\n]{1,50}:(?:\s|$)/u;
+  const bullet = /^(?:[•●▪*-]\s|\d+[.)]\s)/u;
+  let offset = 0;
+  let previousLabel = false;
+  let separated = true;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const start = offset + raw.indexOf(line);
+    const end = start + line.length;
+    const last = units.at(-1);
+    if (!line) separated = true;
+    else if (
+      last &&
+      !separated &&
+      !bullet.test(line) &&
+      !label.test(line) &&
+      !previousLabel
+    ) {
+      last.text = text.slice(last.start, end);
+      last.end = end;
+    } else units.push({ text: line, start, end, bullet: bullet.test(line) });
+    previousLabel = label.test(line);
+    if (line) separated = false;
+    offset += raw.length + 1;
+  }
+  return units;
+}
+
+function reviewBoundaries(text: string) {
   const boundaries = new Set([0, text.length]);
-  for (const segment of new Intl.Segmenter("en", {
-    granularity: "sentence",
-  }).segment(text.replace(/\n/g, " "))) {
-    boundaries.add(segment.index + segment.segment.trimEnd().length);
-    boundaries.add(segment.index + segment.segment.length);
+  for (const unit of reviewUnits(text)) {
+    boundaries.add(unit.start);
+    boundaries.add(unit.end);
+    for (const segment of new Intl.Segmenter("en", {
+      granularity: "sentence",
+    }).segment(unit.text.replace(/\n/g, " "))) {
+      boundaries.add(
+        unit.start + segment.index + segment.segment.trimEnd().length,
+      );
+      boundaries.add(unit.start + segment.index + segment.segment.length);
+    }
   }
-  for (const boundary of text.matchAll(
-    /\n\s*\n|\n(?=\s*(?:[•●▪*-]\s|\d+[.)]\s|[^:\n]{1,50}:\s))/gu,
-  )) {
-    boundaries.add(boundary.index);
-    boundaries.add(boundary.index + boundary[0].length);
-  }
+  return boundaries;
+}
+
+export function reviewPartEdges(text: string, parts: string[]) {
+  const boundaries = reviewBoundaries(text);
   let cursor = 0;
   return parts.map((part) => {
     const start = text.indexOf(part, cursor);
@@ -97,14 +136,10 @@ export function splitReviewParagraph(value: string, limit = 600): string[] {
     );
   let remaining = unwrapReviewLines(value);
   const parts: string[] = [];
-  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
   while (remaining.length > limit) {
     let end = 0;
-    for (const segment of segmenter.segment(remaining.replace(/\n/g, " "))) {
-      const boundary = segment.index + segment.segment.trimEnd().length;
-      if (boundary > limit) break;
-      if (boundary > 0) end = boundary;
-    }
+    for (const boundary of reviewBoundaries(remaining))
+      if (boundary > end && boundary <= limit) end = boundary;
     if (!end)
       end = Math.max(
         remaining.lastIndexOf(" ", limit),
