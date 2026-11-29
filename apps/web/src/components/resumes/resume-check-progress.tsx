@@ -80,8 +80,8 @@ export const ResumeCheckProgress = ({ report }: ResumeCheckProgressProps) => {
         className="h-2 overflow-hidden rounded-full bg-line"
       >
         <div
-          className="h-full origin-left rounded-full bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
-          style={{ transform: `scaleX(${percent / 100})` }}
+          className="h-full rounded-full bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
+          style={{ transform: `translateX(${percent - 100}%)` }}
         />
       </div>
       <div

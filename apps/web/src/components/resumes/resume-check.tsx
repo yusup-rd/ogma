@@ -224,7 +224,7 @@ const ResumeCheck = ({
         </p>
       )}
       {active && (running || active.status === "complete") && (
-        <ResumeCheckProgress key={active.id} report={active} />
+        <ResumeCheckProgress key={`progress:${active.id}`} report={active} />
       )}
       {active && ["failed", "incomplete"].includes(active.status) && (
         <InlineAlert>{active.message}</InlineAlert>
@@ -256,7 +256,7 @@ const ResumeCheck = ({
       )}
       {result && (
         <ResumeReportView
-          key={result.id}
+          key={`report:${result.id}`}
           report={result}
           resumeId={resumeId}
           dirty={dirty}
