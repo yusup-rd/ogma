@@ -184,6 +184,25 @@ export class ResumesController {
     const { checkId } = readBody(suggestionSourceSchema, body);
     return this.suggestions.preview(ownerIdFor(request), id, runId, checkId);
   }
+  @Post(":id/analysis-runs/:runId/opening-verbs")
+  openingVerbs(
+    @Req() request: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("runId", ParseUUIDPipe) runId: string,
+    @Body() body: unknown,
+  ) {
+    const { checkId, expectedRevision } = readBody(
+      suggestionSourceSchema.extend({ expectedRevision: revisionSchema }),
+      body,
+    );
+    return this.suggestions.openingVerbs(
+      ownerIdFor(request),
+      id,
+      runId,
+      checkId,
+      expectedRevision,
+    );
+  }
   @Post(":id/analysis-runs/:runId/suggestions")
   generateSuggestion(
     @Req() request: OwnerRequest,

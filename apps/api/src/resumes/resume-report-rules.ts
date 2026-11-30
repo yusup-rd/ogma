@@ -238,17 +238,24 @@ const commonOpeners = new Set(
     " ",
   ),
 );
+const openingText = (excerpt: string) =>
+  excerpt.replace(/^\s*(?:[\u2022\u25cf\u25aa*-]|\d+[.)])?\s*/u, "").trim();
+
+export function recognizedOpeningVerb(excerpt: string) {
+  const verb = openingText(excerpt)
+    .match(/^[a-z]+\b/iu)?.[0]
+    .toLowerCase();
+  return verb && commonOpeners.has(verb) ? verb : null;
+}
 export function repeatedOpeningTips(
   excerpts: AnalysisExcerpt[],
 ): ReportDiagnostic[] {
   const groups = new Map<string, Map<string, EvidenceAnchor>>();
   for (const { section, field, entryId, excerpt } of excerpts) {
     if (!["experience", "projects", "volunteering"].includes(section)) continue;
-    const passage = excerpt
-      .replace(/^\s*(?:[\u2022\u25cf\u25aa*-]|\d+[.)])?\s*/u, "")
-      .trim();
-    const verb = passage.match(/^[a-z]+\b/iu)?.[0].toLowerCase();
-    if (!verb || !commonOpeners.has(verb)) continue;
+    const passage = openingText(excerpt);
+    const verb = recognizedOpeningVerb(excerpt);
+    if (!verb) continue;
     const group = groups.get(verb) ?? new Map<string, EvidenceAnchor>();
     group.set(passage.toLowerCase(), {
       section,

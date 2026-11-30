@@ -6,6 +6,7 @@ import {
   stateIcons,
 } from "./resume-report-status";
 import { ReportFindingList } from "./resume-report-checks";
+import { OpeningVerbFix } from "./opening-verb-fix";
 import { ResumeSuggestion } from "./resume-suggestion";
 import { useState } from "react";
 import { LuCircleAlert, LuArrowUpRight } from "react-icons/lu";
@@ -366,6 +367,19 @@ export const ResumeReportView = ({
                     : detail.action}
                 </p>
               </div>
+              {detail.source === "advisory" &&
+                detail.id.startsWith("opening-verb:") && (
+                  <OpeningVerbFix
+                    key={report.id + detail.id}
+                    resumeId={resumeId}
+                    runId={report.id}
+                    checkId={detail.id}
+                    revision={savedRevision}
+                    disabled={dirty || locked}
+                    beforeRun={beforeRun}
+                    onApplied={onApplied}
+                  />
+                )}
               {detail.source === "ai" && detail.state === "needs-attention" && (
                 <ResumeSuggestion
                   key={`${report.id}:${detail.id}:${savedRevision}`}

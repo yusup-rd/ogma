@@ -1216,3 +1216,66 @@ test("one suggestion receives all remaining findings on its own bullet", async (
   ]);
   f.service.onModuleDestroy();
 });
+test("opening verb edits preserve the remaining text and apply in one revision", async () => {
+  const f = fixture(undefined, undefined, (doc) => {
+    const list = doc.content.experience[0].description.content[0];
+    for (const [index, noun] of [
+      "stock reports",
+      "sales dashboards",
+      "support tools",
+    ].entries()) {
+      list.content.push({
+        type: "listItem",
+        attrs: { id: "extra-" + index },
+        content: [paragraph("Built " + noun + ".")],
+      });
+    }
+  });
+  const { repeatedOpeningTips } =
+    await import("../dist/resumes/resume-report-rules.js");
+  const [tip] = repeatedOpeningTips(reportExcerpts(f.saved.document.content));
+  f.report.checks.push(tip);
+  let calls = 0;
+  f.service.ai.suggestOpeningVerbs = async (passages) => {
+    calls++;
+    assert.deepEqual(
+      passages,
+      tip.evidence.map((anchor) => anchor.excerpt),
+    );
+    return ["Created", "Developed", "invent a metric"];
+  };
+  const draft = await f.service.openingVerbs(
+    "owner",
+    "resume",
+    "run",
+    tip.id,
+    1,
+  );
+  assert.deepEqual(
+    draft.changes.map((x) => x.after),
+    ["Created stock reports.", "Developed sales dashboards."],
+  );
+  assert.equal(f.saved.draftRevision, 1);
+  await assert.rejects(f.service.apply("owner", "resume", draft.id, 2));
+  await f.service.apply("owner", "resume", draft.id, 1);
+  assert.equal(f.checkpoints.length, 1);
+  assert.equal(f.saved.draftRevision, 2);
+  const text = reportExcerpts(f.saved.document.content)
+    .map((x) => x.excerpt)
+    .join(" ");
+  for (const phrase of [
+    "Created stock reports.",
+    "Developed sales dashboards.",
+    "Built support tools.",
+  ])
+    assert(text.includes(phrase));
+  const again = await f.service.openingVerbs(
+    "owner",
+    "resume",
+    "run",
+    tip.id,
+    2,
+  );
+  assert.equal(again.id, null);
+  assert.equal(calls, 1);
+});

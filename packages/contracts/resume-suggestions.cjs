@@ -24,7 +24,17 @@ const rewriteSuggestionSchema = z.object({
   explanation: z.string().max(600).nullable().optional(),
   expectedRevision: z.int().positive(),
 });
+const openingVerbDraftSchema = z.object({
+  id: z.uuid().nullable(),
+  expectedRevision: z.int().positive(),
+  changes: z
+    .array(
+      z.object({ before: z.string().max(4000), after: z.string().max(4050) }),
+    )
+    .max(30),
+});
 module.exports = {
+  openingVerbDraftSchema,
   rewritePreviewSchema,
   rewriteSuggestionSchema,
   suggestionSourceSchema,

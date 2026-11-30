@@ -1,3 +1,4 @@
+import { recognizedOpeningVerb } from "../resume-report-rules";
 import { reportExcerpts } from "./resume-ai-excerpts";
 import { rewriteGuidance, rewriteReviewNote } from "./resume-rewrite-guidance";
 import {
@@ -40,6 +41,7 @@ interface PendingRewrite {
   revision: number;
   target: RewriteTarget;
   replacement: string;
+  additionalEdits?: { target: RewriteTarget; replacement: string }[];
   expiresAt: number;
   cleanup: ReturnType<typeof setTimeout>;
 }
@@ -59,6 +61,23 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     const pending = this.pending.get(id);
     if (pending) clearTimeout(pending.cleanup);
     this.pending.delete(id);
+  }
+
+  private remember(draft: Omit<PendingRewrite, "cleanup" | "expiresAt">) {
+    const { id, ownerId, resumeId } = draft;
+    for (const [key, pending] of this.pending)
+      if (
+        (pending.ownerId === ownerId && pending.resumeId === resumeId) ||
+        pending.expiresAt <= Date.now()
+      )
+        this.removePending(key);
+    const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
+    cleanup.unref();
+    this.pending.set(id, {
+      ...draft,
+      expiresAt: Date.now() + 10 * 60_000,
+      cleanup,
+    });
   }
 
   onModuleDestroy() {
@@ -317,15 +336,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       }
       const id = result.replacement ? randomUUID() : null;
       if (result.replacement && id) {
-        for (const [key, pending] of this.pending)
-          if (
-            (pending.ownerId === ownerId && pending.resumeId === resumeId) ||
-            pending.expiresAt <= Date.now()
-          )
-            this.removePending(key);
-        const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
-        cleanup.unref();
-        this.pending.set(id, {
+        this.remember({
           question: result.question,
           fingerprint,
           id,
@@ -334,8 +345,6 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           revision: preview.expectedRevision,
           target,
           replacement: result.replacement,
-          expiresAt: Date.now() + 10 * 60_000,
-          cleanup,
         });
       }
       if (prior && !id) prior.question = result.question;
@@ -361,6 +370,128 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         explanation: result.explanation,
         expectedRevision: preview.expectedRevision,
       });
+    } finally {
+      this.generating.delete(ownerId);
+    }
+  }
+
+  async openingVerbs(
+    ownerId: string,
+    resumeId: string,
+    runId: string,
+    checkId: string,
+    expectedRevision: number,
+  ) {
+    if (this.generating.has(ownerId))
+      throw new ServiceUnavailableException("Wait for the current suggestion.");
+    this.generating.add(ownerId);
+    try {
+      const report = await this.analysis.getRun(ownerId, resumeId, runId);
+      const tip = report.checks.find(
+        (check) =>
+          check.id === checkId &&
+          check.source === "advisory" &&
+          check.id.startsWith("opening-verb:"),
+      );
+      if (!tip || report.status !== "complete")
+        throw new BadRequestException("Choose a repeated opening verb.");
+      const saved = await this.resumes.get(ownerId, resumeId);
+      if (
+        saved.locked ||
+        saved.draftRevision !== expectedRevision ||
+        report.draftRevision > expectedRevision
+      )
+        throw new ConflictException("The resume changed or is locked.");
+      const snapshot = await this.resumes.getRenderSnapshot(
+        ownerId,
+        resumeId,
+        expectedRevision,
+      );
+      const excerpts = reportExcerpts(
+        reportContentForDraft(snapshot.draft, snapshot.layout),
+      );
+      const counts = new Map<string, number>();
+      for (const part of excerpts) {
+        const word = recognizedOpeningVerb(part.excerpt);
+        if (word) counts.set(word, (counts.get(word) ?? 0) + 1);
+      }
+      const verb = checkId.slice("opening-verb:".length);
+      const targets: RewriteTarget[] = [];
+      for (const anchor of tip.evidence) {
+        if (
+          !excerpts.some(
+            (p) =>
+              p.section === anchor.section &&
+              p.entryId === anchor.entryId &&
+              p.field === anchor.field &&
+              p.excerpt === anchor.excerpt,
+          )
+        )
+          continue;
+        try {
+          const target = rewriteTarget(saved.document, anchor);
+          if (target.before.match(/^[a-z]+\b/iu)?.[0].toLowerCase() === verb)
+            targets.push(target);
+        } catch {
+          /* Ambiguous or changed text must be left alone. */
+        }
+      }
+      const empty = { id: null, expectedRevision, changes: [] };
+      if (targets.length < 3) return empty;
+      const frequent = [...counts]
+        .filter(([, n]) => n >= 2)
+        .map(([word]) => word);
+      let verbs: string[];
+      try {
+        verbs = await this.ai.suggestOpeningVerbs(
+          targets.map((target) => target.anchor.excerpt),
+          frequent,
+        );
+      } catch {
+        throw new ServiceUnavailableException(
+          "AI could not suggest opening verbs. Try again.",
+        );
+      }
+      const chosen = new Set<string>();
+      const edits = targets.flatMap((target, index) => {
+        const proposed = verbs[index]?.toLowerCase();
+        if (
+          !proposed ||
+          !/^[a-z]{2,24}$/u.test(proposed) ||
+          proposed === verb ||
+          chosen.has(proposed) ||
+          (counts.get(proposed) ?? 0) >= 2
+        )
+          return [];
+        const word = /^[A-Z]/u.test(target.before)
+          ? proposed[0].toUpperCase() + proposed.slice(1)
+          : proposed;
+        chosen.add(proposed);
+        counts.set(proposed, (counts.get(proposed) ?? 0) + 1);
+        return [
+          { target, replacement: target.before.replace(/^[a-z]+/iu, word) },
+        ];
+      });
+      if (!edits.length) return empty;
+      const id = randomUUID();
+      this.remember({
+        id,
+        ownerId,
+        resumeId,
+        revision: expectedRevision,
+        fingerprint: id,
+        question: null,
+        ...edits[0],
+        additionalEdits: edits.slice(1),
+      });
+      return {
+        id,
+        expectedRevision,
+        changes: edits.map((edit) => ({
+          before: edit.target.before,
+          after: edit.replacement,
+        })),
+      };
     } finally {
       this.generating.delete(ownerId);
     }
@@ -397,9 +528,18 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         );
       let document: ResumeDocument;
       try {
-        document = resumeDocumentSchema.parse(
-          applyRewrite(saved.document, pending.target, pending.replacement),
+        document = applyRewrite(
+          saved.document,
+          pending.target,
+          pending.replacement,
         );
+        for (const edit of pending.additionalEdits ?? []) {
+          const target = rewriteTarget(document, edit.target.anchor);
+          if (target.before !== edit.target.before)
+            throw new Error("The passage changed.");
+          document = applyRewrite(document, target, edit.replacement);
+        }
+        document = resumeDocumentSchema.parse(document);
       } catch {
         throw new ConflictException(
           "The passage changed. Generate a new suggestion.",

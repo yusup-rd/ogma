@@ -12,7 +12,7 @@ import {
   type RewriteSuggestion,
 } from "@ogma/contracts/resume-suggestions";
 import { requestResume, ResumeRequestError } from "@/lib/resumes/resume-api";
-import { cacheResumeSummary } from "@/lib/queries/resume-queries";
+import { cacheAppliedSuggestion } from "@/lib/queries/resume-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
 import { ActionButton } from "@/components/ui/action-button";
 import { DialogFrame } from "@/components/ui/dialog-frame";
@@ -179,23 +179,7 @@ export const ResumeSuggestion = ({
           body: { expectedRevision: suggestion.expectedRevision },
         },
       );
-      try {
-        await client.cancelQueries({
-          predicate: (query) =>
-            query.queryKey[0] === "resumes" && query.queryKey[2] === resumeId,
-        });
-        await cacheResumeSummary(client, saved);
-        await client.invalidateQueries({
-          queryKey: queryKeys.checkpoints(resumeId),
-          refetchType: "none",
-        });
-        await client.invalidateQueries({
-          queryKey: queryKeys.resumeReport(resumeId, "pdf"),
-          refetchType: "none",
-        });
-      } catch {
-        // The write is committed. A cache refresh failure must not hide its result.
-      }
+      await cacheAppliedSuggestion(client, saved);
       client.setQueryData(
         queryKeys.suggestionSource(
           resumeId,

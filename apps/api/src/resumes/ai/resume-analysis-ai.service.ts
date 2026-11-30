@@ -15,6 +15,7 @@ import { planReviewBatches, type AiReviewProgress } from "./resume-ai-batches";
 
 import { semanticRulesFor } from "./resume-semantic-policy";
 import {
+  openingVerbInstructions,
   semanticReviewInstructions,
   resumeRewriteInstructions,
   resumeRefinementInstructions,
@@ -356,6 +357,28 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       signal,
     );
     return validateSemanticFindings(response.findings(output), excerpts);
+  }
+
+  async suggestOpeningVerbs(passages: string[], frequentOpeners: string[]) {
+    const items = Object.fromEntries(
+      passages.map((text, index) => [`p${index + 1}`, text]),
+    );
+    const schema = z
+      .object(
+        Object.fromEntries(Object.keys(items).map((key) => [key, z.string()])),
+      )
+      .strict();
+    const result = schema.parse(
+      await this.structuredResponse(
+        openingVerbInstructions,
+        { passages: items, frequentOpeners },
+        schema,
+        "ogma_opening_verbs",
+        this.shutdown.signal,
+        20_000,
+      ),
+    );
+    return Object.keys(items).map((key) => result[key].trim());
   }
 
   async suggestRewrite(input: {

@@ -1,4 +1,10 @@
 import type { z } from "zod";
+export interface OpeningVerbDraft {
+  id: string | null;
+  expectedRevision: number;
+  changes: { before: string; after: string }[];
+}
+export const openingVerbDraftSchema: z.ZodType<OpeningVerbDraft>;
 export interface RewritePreview {
   expectedRevision: number;
   fingerprint: string;

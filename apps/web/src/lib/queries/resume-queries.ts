@@ -128,3 +128,26 @@ export async function removeCachedResume(client: QueryClient, id: string) {
     refetchType: "none",
   });
 }
+
+export async function cacheAppliedSuggestion(
+  client: QueryClient,
+  saved: ResumeSummary,
+) {
+  try {
+    await client.cancelQueries({
+      predicate: (query) =>
+        query.queryKey[0] === "resumes" && query.queryKey[2] === saved.id,
+    });
+    await cacheResumeSummary(client, saved);
+    await client.invalidateQueries({
+      queryKey: queryKeys.checkpoints(saved.id),
+      refetchType: "none",
+    });
+    await client.invalidateQueries({
+      queryKey: queryKeys.resumeReport(saved.id, "pdf"),
+      refetchType: "none",
+    });
+  } catch {
+    // The write is committed. A cache refresh failure must not hide its result.
+  }
+}
