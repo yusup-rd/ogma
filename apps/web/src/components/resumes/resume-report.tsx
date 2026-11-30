@@ -9,7 +9,12 @@ import { ReportFindingList } from "./resume-report-checks";
 import { OpeningVerbFix } from "./opening-verb-fix";
 import { ResumeSuggestion } from "./resume-suggestion";
 import { useState } from "react";
-import { LuCircleAlert, LuArrowUpRight } from "react-icons/lu";
+import {
+  LuCircleAlert,
+  LuArrowUpRight,
+  LuLightbulb,
+  LuChevronRight,
+} from "react-icons/lu";
 import {
   ratingAnchors,
   diagnosticState,
@@ -68,6 +73,22 @@ export const ResumeReportView = ({
       ? { ...check, state: diagnosticState(check.rating) }
       : check,
   );
+  const writingTips = checks.filter((check) => check.state === "advisory");
+  const selectFinding = (id: string) => {
+    setSelected(id);
+    requestAnimationFrame(() => {
+      const panel = document.getElementById(`report-detail-${report.id}`);
+      if (panel) {
+        panel.scrollTop = 0;
+        panel.focus({ preventScroll: true });
+        if (
+          panel.getBoundingClientRect().top < 0 ||
+          panel.getBoundingClientRect().top >= window.innerHeight
+        )
+          panel.scrollIntoView({ block: "start" });
+      }
+    });
+  };
   const priority = [...checks].sort(
     (a, b) =>
       Number(b.state === "needs-attention") -
@@ -155,6 +176,45 @@ export const ResumeReportView = ({
           )}
         </div>
       </div>
+      {writingTips.length > 0 && (
+        <section
+          aria-labelledby={`writing-tips-${report.id}`}
+          className="flex flex-col gap-3 rounded-2xl bg-accent-soft p-4 sm:p-5"
+        >
+          <div className="flex items-center gap-2">
+            <LuLightbulb aria-hidden="true" className="size-5 text-accent" />
+            <h3
+              id={`writing-tips-${report.id}`}
+              className="text-base font-semibold"
+            >
+              {writingTips.length} writing{" "}
+              {writingTips.length === 1 ? "tip" : "tips"}
+            </h3>
+          </div>
+          <p className="text-sm text-muted">
+            Optional wording improvements. These tips don’t affect your score.
+          </p>
+          <ul className="flex flex-wrap gap-2">
+            {writingTips.map((tip) => (
+              <li key={tip.id}>
+                <button
+                  type="button"
+                  aria-controls={`report-detail-${report.id}`}
+                  aria-current={detail?.id === tip.id ? "true" : undefined}
+                  onClick={() => selectFinding(tip.id)}
+                  className="pressable-action inline-flex min-h-11 items-center gap-2 rounded-lg border border-line bg-paper px-3 text-left text-sm font-medium hover:border-accent aria-current:border-accent"
+                >
+                  {tip.label}
+                  <LuChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-accent"
+                  />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {aiIncomplete && (
         <div
           role="alert"
@@ -210,11 +270,9 @@ export const ResumeReportView = ({
         >
           {report.categories.map((category) => {
             const categoryChecks = checks.filter(
-              (check) => check.category === category.id,
+              (check) =>
+                check.category === category.id && check.state !== "advisory",
             );
-            const tips = categoryChecks.filter(
-              (check) => check.state === "advisory",
-            ).length;
             const issues = categoryChecks.filter(
               (check) => check.state === "needs-attention",
             ).length;
@@ -227,11 +285,7 @@ export const ResumeReportView = ({
               <Disclosure
                 key={`${report.id}:${category.id}`}
                 defaultOpen={category.score !== 100}
-                title={
-                  tips
-                    ? `${category.label} · ${tips} writing ${tips === 1 ? "tip" : "tips"}`
-                    : category.label
-                }
+                title={category.label}
                 contentClassName="p-2"
                 trailing={
                   <span className="text-accent tabular-nums">
@@ -254,16 +308,7 @@ export const ResumeReportView = ({
                   <ReportFindingList
                     checks={categoryChecks}
                     selectedId={detail?.id}
-                    onSelect={(id) => {
-                      setSelected(id);
-                      const panel = document.getElementById(
-                        `report-detail-${report.id}`,
-                      );
-                      if (panel) {
-                        panel.scrollTop = 0;
-                        panel.focus();
-                      }
-                    }}
+                    onSelect={selectFinding}
                   />
                 </div>
               </Disclosure>
