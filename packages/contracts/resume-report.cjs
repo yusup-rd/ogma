@@ -250,7 +250,9 @@ function scoreReport(checks) {
   let denominator = 0;
   let hasGap = false;
   const breakdown = categories.map((category) => {
-    const members = checks.filter((check) => check.category === category.id);
+    const members = checks.filter(
+      (check) => check.category === category.id && check.state !== "advisory",
+    );
     const assessed = members.filter(
       (check) =>
         check.rating !== null &&

@@ -33,7 +33,11 @@ import {
 import { reportContentForDraft } from "./resume-report-content";
 import { reportVersions } from "./resume-report-versions";
 import { wordReportInputs } from "./resume-word-report-inputs";
-import { exportDiagnostics, structureDiagnostics } from "./resume-report-rules";
+import {
+  exportDiagnostics,
+  repeatedOpeningTips,
+  structureDiagnostics,
+} from "./resume-report-rules";
 
 const hash = (value: string | Buffer) =>
   createHash("sha256").update(value).digest("hex");
@@ -337,6 +341,7 @@ export class ResumeAnalysisService implements OnModuleInit {
       );
       report.checks.push(...structureDiagnostics(reportContent));
       const excerpts = reportExcerpts(reportContent);
+      report.checks.push(...repeatedOpeningTips(excerpts));
       if (report.ai.requested && excerpts.length) {
         try {
           const findings = await this.ai.analyze(

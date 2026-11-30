@@ -211,6 +211,9 @@ export const ResumeReportView = ({
             const categoryChecks = checks.filter(
               (check) => check.category === category.id,
             );
+            const tips = categoryChecks.filter(
+              (check) => check.state === "advisory",
+            ).length;
             const issues = categoryChecks.filter(
               (check) => check.state === "needs-attention",
             ).length;
@@ -223,7 +226,11 @@ export const ResumeReportView = ({
               <Disclosure
                 key={`${report.id}:${category.id}`}
                 defaultOpen={category.score !== 100}
-                title={category.label}
+                title={
+                  tips
+                    ? `${category.label} · ${tips} writing ${tips === 1 ? "tip" : "tips"}`
+                    : category.label
+                }
                 contentClassName="p-2"
                 trailing={
                   <span className="text-accent tabular-nums">

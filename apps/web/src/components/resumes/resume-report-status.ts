@@ -3,7 +3,7 @@ import { LuCircleCheck, LuCircleAlert, LuInfo, LuMinus } from "react-icons/lu";
 export const stateLabels: Record<ReportDiagnostic["state"], string> = {
   good: "Good",
   "needs-attention": "Needs attention",
-  advisory: "Advisory",
+  advisory: "Writing tip",
   "not-assessed": "Not assessed",
 };
 export const stateColors: Record<ReportDiagnostic["state"], string> = {

@@ -12,7 +12,10 @@ import {
 } from "@ogma/contracts/resolve-resume";
 import { getResumeLayout } from "../dist/resume-layouts/layout-catalog.js";
 import { linkedTextParts } from "../dist/resume-layouts/resume-links.js";
-import { structureDiagnostics } from "../dist/resumes/resume-report-rules.js";
+import {
+  repeatedOpeningTips,
+  structureDiagnostics,
+} from "../dist/resumes/resume-report-rules.js";
 
 const p = (text) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const bullet = (text, index) => ({
@@ -257,4 +260,30 @@ test("hiding an imported bullet also hides its continuation without changing the
     p("an independent paragraph."),
   ]);
   assert.equal(empty.length, 2);
+});
+
+test("repeated opening verbs produce a tip outside the score across entries", () => {
+  const cv = content(2);
+  cv.projects = [
+    {
+      id: "sample",
+      name: "Example",
+      description: {
+        type: "doc",
+        content: [
+          bullet("Built a dashboard.", 0),
+          bullet("Built a dashboard.", 1),
+        ],
+      },
+    },
+  ];
+  cv.summary = "Built our team.";
+  const tips = repeatedOpeningTips(reportExcerpts(cv));
+  assert.equal(tips.length, 1);
+  assert.equal(tips[0].evidence.length, 3);
+  assert.equal(tips[0].evidence[2].section, "projects");
+  const checks = structureDiagnostics(cv);
+  assert.deepEqual(scoreReport([...checks, ...tips]), scoreReport(checks));
+  cv.projects = [];
+  assert.deepEqual(repeatedOpeningTips(reportExcerpts(cv)), []);
 });

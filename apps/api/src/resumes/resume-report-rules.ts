@@ -1,6 +1,7 @@
 import {
   criteria,
   diagnosticState,
+  type AnalysisExcerpt,
   type EvidenceAnchor,
   type ReportDiagnostic,
 } from "@ogma/contracts/resume-report";
@@ -229,6 +230,53 @@ export function structureDiagnostics(
       })),
     ),
   ];
+}
+
+// Three distinct passages is Ogma's editorial threshold for showing a tip.
+const commonOpeners = new Set(
+  "achieve analyze author automate build collaborate coordinate create deliver design develop drive execute implement improve increase integrate launch lead manage maintain optimize organize plan produce provide reduce refine resolve streamline support test train upgrade work achieved analyzed authored automated built collaborated coordinated created delivered designed developed drove executed implemented improved increased integrated launched led managed maintained optimized organized planned produced provided reduced refined resolved streamlined supported tested trained upgraded worked".split(
+    " ",
+  ),
+);
+export function repeatedOpeningTips(
+  excerpts: AnalysisExcerpt[],
+): ReportDiagnostic[] {
+  const groups = new Map<string, Map<string, EvidenceAnchor>>();
+  for (const { section, field, entryId, excerpt } of excerpts) {
+    if (!["experience", "projects", "volunteering"].includes(section)) continue;
+    const passage = excerpt
+      .replace(/^\s*(?:[\u2022\u25cf\u25aa*-]|\d+[.)])?\s*/u, "")
+      .trim();
+    const verb = passage.match(/^[a-z]+\b/iu)?.[0].toLowerCase();
+    if (!verb || !commonOpeners.has(verb)) continue;
+    const group = groups.get(verb) ?? new Map<string, EvidenceAnchor>();
+    group.set(passage.toLowerCase(), {
+      section,
+      field,
+      entryId,
+      excerpt: truncateReportExcerpt(excerpt),
+    });
+    groups.set(verb, group);
+  }
+  return [...groups]
+    .filter(([, group]) => group.size >= 3)
+    .map(([verb, group]) => ({
+      id: `opening-verb:${verb}`,
+      category: "writing",
+      label: `Repeated opening verb: ${verb}`,
+      state: "advisory",
+      source: "advisory",
+      severity: "info",
+      confidence: 1,
+      rating: null,
+      weight: 0,
+      reason: `${group.size} distinct passages start with "${verb}".`,
+      action:
+        verb === "developed"
+          ? 'Consider "designed" if you planned how it would work, "built" if you implemented it, or "maintained" if you kept it running. Keep "developed" wherever it fits best.'
+          : "Look at what you did in each passage. Choose a more specific opening verb where it helps distinguish the work. Keep the original verb wherever it fits best.",
+      evidence: [...group.values()].slice(0, 30),
+    }));
 }
 
 export interface ExportInspection {
