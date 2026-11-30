@@ -472,6 +472,9 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           { target, replacement: target.before.replace(/^[a-z]+/iu, word) },
         ];
       });
+      // If the model replaced every opener, keep the first occurrence in resume order.
+      // An original already retained by the model or validation satisfies this rule.
+      if (edits.length === targets.length) edits.shift();
       if (!edits.length) return empty;
       const id = randomUUID();
       this.remember({

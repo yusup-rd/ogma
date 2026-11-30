@@ -1279,3 +1279,72 @@ test("opening verb edits preserve the remaining text and apply in one revision",
   assert.equal(again.id, null);
   assert.equal(calls, 1);
 });
+
+test("every verb group retains an original across entry types and group sizes", async (t) => {
+  for (const { verb, proposed, kept } of [
+    {
+      verb: "Built",
+      proposed: ["Engineered", "Created", "Delivered"],
+      kept: [0],
+    },
+    {
+      verb: "Implemented",
+      proposed: ["Added", "Integrated", "Implemented", "Configured"],
+      kept: [2],
+    },
+    {
+      verb: "Developed",
+      proposed: ["Developed", "Created", "Developed"],
+      kept: [0, 2],
+    },
+    {
+      verb: "Tested",
+      proposed: ["Verified", "Verified", "Evaluated", "Reviewed"],
+      kept: [1],
+    },
+  ])
+    await t.test(verb, async () => {
+      const f = fixture(undefined, undefined, (doc) => {
+        doc.content.projects = proposed.map((_, i) => ({
+          id: "project-" + i,
+          name: "Project " + i,
+          organization: "",
+          startDate: "",
+          endDate: "",
+          description: {
+            type: "doc",
+            content: [paragraph(verb + " project feature " + i + ".")],
+          },
+        }));
+      });
+      try {
+        const { repeatedOpeningTips } =
+          await import("../dist/resumes/resume-report-rules.js");
+        const [tip] = repeatedOpeningTips(
+          reportExcerpts(f.saved.document.content),
+        );
+        f.report.checks.push(tip);
+        f.service.ai.suggestOpeningVerbs = async () => proposed;
+        const draft = await f.service.openingVerbs(
+          "owner",
+          "resume",
+          "run",
+          tip.id,
+          1,
+        );
+        assert.equal(draft.changes.length, proposed.length - kept.length);
+        await f.service.apply("owner", "resume", draft.id, 1);
+        for (const [i, entry] of f.saved.document.content.projects.entries()) {
+          assert.equal(
+            entry.description.content[0].content[0].text,
+            (kept.includes(i) ? verb : proposed[i]) +
+              " project feature " +
+              i +
+              ".",
+          );
+        }
+      } finally {
+        f.service.onModuleDestroy();
+      }
+    });
+});
