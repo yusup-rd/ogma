@@ -19,6 +19,7 @@ import {
   resumeRewriteInstructions,
   resumeRefinementInstructions,
 } from "./resume-ai-prompts";
+import { formatResumeCounts } from "./resume-metric-style";
 import { preservesRewriteNumbers } from "./resume-rewrite-target";
 import { reviewUnits } from "./resume-review-text";
 import {
@@ -396,10 +397,24 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       20_000,
     ).then((value) => {
       const { assessment, supportingQuote, ...result } = schema.parse(value);
-      const draft = { ...result, example: cleanRewriteExample(result.example) };
+      const preferDigits =
+        !input.detail.trim() ||
+        (/\b(?:digits?|numeric(?:al)?|numerals?|as (?:a )?number|[0-9]+)\b/iu.test(
+          input.detail,
+        ) &&
+          !/\b(?:in words|spell(?:ed)? out|spell (?:it|them) out|(?:avoid|no|instead of|without) (?:digits?|numerals?|numbers?))\b/iu.test(
+            input.detail,
+          ));
+      const format = (text: string | null) =>
+        text && preferDigits ? formatResumeCounts(text) : text;
+      const draft = {
+        ...result,
+        replacement: format(result.replacement),
+        example: format(cleanRewriteExample(result.example)),
+      };
       if (!defaultDraft) return draft;
       const normalize = (text: string) =>
-        text.replace(/\s+/gu, " ").trim().toLowerCase();
+        formatResumeCounts(text).replace(/\s+/gu, " ").trim().toLowerCase();
       const before = normalize(input.before);
       const after = normalize(draft.replacement ?? "");
       const quote = normalize(supportingQuote ?? "");

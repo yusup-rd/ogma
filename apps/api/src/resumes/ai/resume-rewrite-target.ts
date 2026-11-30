@@ -6,6 +6,7 @@ import type {
   RichBlock,
 } from "../../../../../packages/contracts/resume-content";
 import { linkedTextParts } from "../../resume-layouts/resume-links";
+import { formatResumeCounts } from "./resume-metric-style";
 import { reviewUnits } from "./resume-review-text";
 
 type Paragraph = Extract<RichBlock, { type: "paragraph" }>;
@@ -428,9 +429,9 @@ export function preservesRewriteNumbers(
   detail: string,
   after: string,
 ) {
-  const original = numbers(before),
-    allowed = [...original, ...numbers(detail)],
-    proposed = numbers(after);
+  const original = numbers(formatResumeCounts(before)),
+    allowed = [...original, ...numbers(formatResumeCounts(detail))],
+    proposed = numbers(formatResumeCounts(after));
   return contains(allowed, proposed) && contains(proposed, original);
 }
 
@@ -439,6 +440,8 @@ export function validateRewriteFacts(
   detail: string,
   after: string,
 ) {
+  before = formatResumeCounts(before);
+  after = formatResumeCounts(after);
   if (!preservesRewriteNumbers(before, detail, after))
     throw new Error(
       "The suggestion changed a number. Try again or edit the passage yourself.",

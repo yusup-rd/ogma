@@ -30,6 +30,7 @@ export const reportVersions = {
       "ai/resume-review-text.js",
       "ai/resume-semantic-policy.js",
       "ai/resume-ai-prompts.js",
+      "ai/resume-metric-style.js",
       "ai/resume-ai-findings.js",
       "ai/resume-ai-response.js",
       "ai/resume-ai-errors.js",

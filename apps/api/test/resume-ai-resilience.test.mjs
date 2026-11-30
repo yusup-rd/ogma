@@ -894,3 +894,59 @@ test("a metric correction requests revised text and includes the question the us
   });
   assert.equal(draft.replacement, replacement);
 });
+
+test("a numeric refinement displays 4 even when the model repeats four", async () => {
+  const ai = service();
+  const previousDraft =
+    "Delivered sites for four small\u2011business clients using React.js.";
+  ai.structuredResponse = async () => ({
+    assessment: "specific-evidence:5",
+    supportingQuote: null,
+    replacement: previousDraft,
+    question: null,
+    example: null,
+    explanation: null,
+    needsFactReview: true,
+  });
+  const input = {
+    before: "Delivered sites for 3+ clients.",
+    previousDraft,
+    section: "experience",
+    context: previousDraft,
+    rule: "supporting-detail",
+    issue: "Clarify the scope.",
+    detail: "Write four as a numeral.",
+  };
+  assert.equal(
+    (await ai.suggestRewrite(input)).replacement,
+    previousDraft.replace("four", "4"),
+  );
+  assert.equal(
+    (
+      await ai.suggestRewrite({
+        ...input,
+        detail: "Spell the number out in words.",
+      })
+    ).replacement,
+    previousDraft,
+  );
+});
+
+test("metric formatting preserves compound quantities and factual differences", async () => {
+  const { formatResumeCounts } =
+    await import("../dist/resumes/ai/resume-metric-style.js");
+  const { preservesRewriteNumbers } =
+    await import("../dist/resumes/ai/resume-rewrite-target.js");
+  assert.equal(
+    formatResumeCounts("Served over four clients for twenty-four months."),
+    "Served over 4 clients for twenty-four months.",
+  );
+  assert.equal(
+    preservesRewriteNumbers("Served four clients.", "", "Served 4 clients."),
+    true,
+  );
+  assert.equal(
+    preservesRewriteNumbers("Served 3+ clients.", "", "Served 4 clients."),
+    false,
+  );
+});
