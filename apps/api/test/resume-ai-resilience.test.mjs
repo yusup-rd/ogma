@@ -835,3 +835,62 @@ test("example labels and paired wrappers are removed without changing internal q
     assert.equal(cleanRewriteExample(value), text);
   assert.equal(cleanRewriteExample(null), null);
 });
+
+test("a metric correction requests revised text and includes the question the user answered", async (context) => {
+  const before = "Developed backend services.";
+  const previousDraft =
+    "Improved response time from 350 ms to 210 ms for 5,000 transactions.";
+  const previousQuestion =
+    "Can you confirm the latency and the daily transaction count?";
+  const detail = "It was 250 ms. Remove the transaction count.";
+  const replacement = "Improved backend response time from 350 ms to 250 ms.";
+  context.mock.method(globalThis, "fetch", async (_url, init) => {
+    const body = JSON.parse(init.body);
+    assert.deepEqual(JSON.parse(body.messages[1].content), {
+      before,
+      previousDraft,
+      previousQuestion,
+      detail,
+      section: "experience",
+      context: before,
+      rule: "supporting-detail",
+      issue: "Clarify the outcome.",
+    });
+    assert.match(body.messages[0].content, /latest instructions/);
+    assert.equal(
+      body.response_format.json_schema.schema.properties.replacement.type,
+      "string",
+    );
+    return new globalThis.Response(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                assessment: "specific-evidence:5",
+                supportingQuote: null,
+                replacement,
+                question: null,
+                example: null,
+                explanation: null,
+                needsFactReview: true,
+              }),
+            },
+          },
+        ],
+      }),
+    );
+  });
+  const draft = await service().suggestRewrite({
+    before,
+    previousDraft,
+    previousQuestion,
+    detail,
+    section: "experience",
+    context: before,
+    rule: "supporting-detail",
+    issue: "Clarify the outcome.",
+  });
+  assert.equal(draft.replacement, replacement);
+});

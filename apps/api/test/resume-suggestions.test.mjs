@@ -1117,7 +1117,8 @@ test("an unrelated save before the first fix still leaves a durable comparison",
 
 test("refinement uses the displayed draft and preserves it when AI asks a question", async () => {
   const f = fixture((input, calls) => {
-    if (calls === 1) return { replacement, question: null };
+    if (calls === 1) return { replacement, question: "Which tools?" };
+    assert.equal(input.previousQuestion, "Which tools?");
     assert.equal(input.previousDraft, replacement);
     return { replacement: null, question: "Which reports?" };
   });

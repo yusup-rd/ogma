@@ -32,6 +32,7 @@ import {
 } from "./resume-rewrite-target";
 
 interface PendingRewrite {
+  question: string | null;
   fingerprint: string;
   id: string;
   ownerId: string;
@@ -261,7 +262,10 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
             .filter(Boolean)
             .join(" "),
           detail,
-          ...(prior && { previousDraft: prior.replacement }),
+          ...(prior && {
+            previousDraft: prior.replacement,
+            previousQuestion: prior.question ?? undefined,
+          }),
           label: preview.label,
         });
       } catch {
@@ -301,6 +305,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         const cleanup = setTimeout(() => this.removePending(id), 10 * 60_000);
         cleanup.unref();
         this.pending.set(id, {
+          question: result.question,
           fingerprint,
           id,
           ownerId,
@@ -312,6 +317,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           cleanup,
         });
       }
+      if (prior && !id) prior.question = result.question;
       return rewriteSuggestionSchema.parse({
         outcome: result.replacement
           ? reviewNote

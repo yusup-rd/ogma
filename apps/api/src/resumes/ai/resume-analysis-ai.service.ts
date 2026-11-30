@@ -17,6 +17,7 @@ import { semanticRulesFor } from "./resume-semantic-policy";
 import {
   semanticReviewInstructions,
   resumeRewriteInstructions,
+  resumeRefinementInstructions,
 } from "./resume-ai-prompts";
 import { preservesRewriteNumbers } from "./resume-rewrite-target";
 import { reviewUnits } from "./resume-review-text";
@@ -358,6 +359,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
 
   async suggestRewrite(input: {
     previousDraft?: string;
+    previousQuestion?: string;
     before: string;
     context: string;
     section: string;
@@ -370,13 +372,15 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       (rule) => rule === input.rule,
     );
     if (!rule) throw new Error("Unsupported rewrite criterion.");
-    const defaultDraft = !input.detail.trim();
+    const refining = Boolean(input.previousDraft);
+    const defaultDraft = !refining && !input.detail.trim();
+    const replacementText = z.string().trim().min(1).max(4000);
     const exampleText = z.string().trim().min(1).max(400);
     const schema = z
       .object({
         assessment: reviewFindingSchema(rule).shape.assessment,
         supportingQuote: z.string().max(600).nullable(),
-        replacement: z.string().max(4000).nullable(),
+        replacement: refining ? replacementText : replacementText.nullable(),
         question: z.string().max(400).nullable(),
         example: defaultDraft ? exampleText : exampleText.nullable(),
         explanation: z.string().max(600).nullable(),
@@ -384,7 +388,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       })
       .strict();
     return this.structuredResponse(
-      resumeRewriteInstructions,
+      refining ? resumeRefinementInstructions : resumeRewriteInstructions,
       input,
       schema,
       "ogma_resume_rewrite",

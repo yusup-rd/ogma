@@ -54,6 +54,7 @@ export const ResumeSuggestion = ({
   const [mode, setMode] = useState<"draft" | "review" | "refine" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [updateNotice, setUpdateNotice] = useState("");
   const [detail, setDetail] = useState("");
   const base = `/${resumeId}/analysis-runs/${reportId}`;
   const options = suggestionSourceQuery(
@@ -125,7 +126,21 @@ export const ResumeSuggestion = ({
           },
         },
       );
-      if (mode === "refine" && suggestion?.replacement && !next.replacement) {
+      const refining = mode === "refine";
+      const comparable = (text: string) => text.trim().replace(/\s+/gu, " ");
+      const unchanged =
+        refining &&
+        suggestion?.replacement &&
+        (!next.replacement ||
+          comparable(next.replacement) === comparable(suggestion.replacement));
+      setUpdateNotice(
+        refining
+          ? unchanged
+            ? "The wording is unchanged. You can adjust your instructions or keep the current draft."
+            : "Draft updated."
+          : "",
+      );
+      if (refining && suggestion?.replacement && !next.replacement) {
         setSuggestion({
           ...suggestion,
           question: next.question,
@@ -133,10 +148,13 @@ export const ResumeSuggestion = ({
         });
       } else {
         setSuggestion(next);
-        setMode(next.replacement ? "review" : "draft");
+        setMode(unchanged ? "refine" : next.replacement ? "review" : "draft");
       }
       requestAnimationFrame(() =>
-        (next.replacement ? reviewTitle.current : detailInput.current)?.focus(),
+        (next.replacement && !unchanged
+          ? reviewTitle.current
+          : detailInput.current
+        )?.focus(),
       );
     } catch (cause) {
       handleError(cause);
@@ -293,6 +311,11 @@ export const ResumeSuggestion = ({
               <p className="rounded-xl bg-success-soft p-3 text-sm">
                 {suggestion.replacement}
               </p>
+              {updateNotice && (
+                <p role="status" className="text-sm font-medium">
+                  {updateNotice}
+                </p>
+              )}
               {suggestion.reviewNote && (
                 <p
                   role="status"
@@ -308,6 +331,7 @@ export const ResumeSuggestion = ({
                   className="min-h-10 self-start rounded-lg px-2 text-sm font-semibold text-accent enabled:active:bg-accent-soft"
                   onClick={() => {
                     setError("");
+                    setUpdateNotice("");
                     setMode("refine");
                     requestAnimationFrame(() => detailInput.current?.focus());
                   }}
@@ -376,6 +400,7 @@ export const ResumeSuggestion = ({
                 className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold enabled:active:bg-canvas disabled:opacity-50"
                 onClick={() => {
                   setError("");
+                  setUpdateNotice("");
                   setMode("review");
                   reviewTitle.current?.focus();
                 }}
@@ -394,7 +419,12 @@ export const ResumeSuggestion = ({
             )}
             <button
               type="button"
-              disabled={busy || disabled || locked}
+              disabled={
+                busy ||
+                disabled ||
+                locked ||
+                (mode === "refine" && !detail.trim())
+              }
               onClick={() => void (mode === "review" ? apply() : generate())}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-white enabled:active:bg-accent-hover disabled:opacity-50"
             >
