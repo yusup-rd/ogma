@@ -1178,3 +1178,41 @@ test("project metadata has the same spacing after list and imported paragraph bu
     );
   }
 });
+
+test("one suggestion receives all remaining findings on its own bullet", async () => {
+  let input;
+  const f = fixture((request) => {
+    input = request;
+    return { replacement, question: null };
+  });
+  const original = f.report.checks[0];
+  f.report.checks.push(
+    {
+      ...original,
+      id: "supporting-detail:excerpt-2",
+      rating: 3,
+      label: "Supporting detail",
+      reviewerNote: "Describe the result.",
+    },
+    {
+      ...original,
+      id: "ownership:excerpt-3",
+      rating: 3,
+      evidence: [{ ...anchor, excerpt: "Maintained SQL reports." }],
+      reviewerNote: "Unrelated issue.",
+    },
+  );
+  const preview = await f.service.preview("owner", "resume", "run", f.checkId);
+  await f.service.generate(
+    "owner",
+    "resume",
+    "run",
+    f.checkId,
+    preview.fingerprint,
+    "",
+  );
+  assert.deepEqual(input.relatedFindings, [
+    "Supporting detail Describe the result.",
+  ]);
+  f.service.onModuleDestroy();
+});

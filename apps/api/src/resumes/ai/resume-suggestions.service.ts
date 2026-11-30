@@ -189,6 +189,26 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
     return {
       target,
       finding,
+      relatedFindings: report.checks
+        .filter(
+          (check) =>
+            check.id !== finding.id &&
+            check.source === "ai" &&
+            check.rating !== null &&
+            check.rating < 5 &&
+            check.state !== "not-assessed" &&
+            ((finding.reviewUnitId &&
+              check.reviewUnitId === finding.reviewUnitId) ||
+              (check.evidence[0]?.section === anchor.section &&
+                check.evidence[0]?.entryId === anchor.entryId &&
+                check.evidence[0]?.field === anchor.field &&
+                check.evidence[0]?.excerpt === anchor.excerpt)),
+        )
+        .map((check) =>
+          [check.label, check.reviewerNote, check.reason, check.action]
+            .filter(Boolean)
+            .join(" "),
+        ),
       preview: rewritePreviewSchema.parse({
         expectedRevision: saved.draftRevision,
         fingerprint,
@@ -261,6 +281,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           issue: [finding.reason, finding.reviewerNote, finding.action]
             .filter(Boolean)
             .join(" "),
+          relatedFindings: source.relatedFindings,
           detail,
           ...(prior && {
             previousDraft: prior.replacement,

@@ -950,3 +950,40 @@ test("metric formatting preserves compound quantities and factual differences", 
     false,
   );
 });
+
+test("a default draft covering only the selected issue falls back to the combined example", async () => {
+  const ai = service();
+  ai.structuredResponse = async (instructions, input, schema) => {
+    assert.match(instructions, /all relatedFindings/);
+    assert.deepEqual(input.relatedFindings, [
+      "Identify the users of the report.",
+    ]);
+    const response = {
+      assessment: "clear-language:5",
+      supportingQuote: "stock reports",
+      replacement: "Built stock reports.",
+      question: "Who used the reports?",
+      example:
+        "Built stock reports for purchasing staff to spot inventory discrepancies before ordering.",
+      explanation: null,
+      needsFactReview: false,
+      addressesRelatedFindings: false,
+    };
+    assert(schema.safeParse(response).success);
+    return response;
+  };
+  const result = await ai.suggestRewrite({
+    before: "I was building stock reports.",
+    context: "I was building stock reports.",
+    section: "experience",
+    rule: "clarity",
+    issue: "Use a direct action verb.",
+    relatedFindings: ["Identify the users of the report."],
+    detail: "",
+  });
+  assert.equal(
+    result.replacement,
+    "Built stock reports for purchasing staff to spot inventory discrepancies before ordering.",
+  );
+  assert.equal(result.needsFactReview, true);
+});

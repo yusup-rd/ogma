@@ -366,6 +366,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     section: string;
     rule: string;
     issue: string;
+    relatedFindings?: string[];
     detail: string;
     label?: string;
   }) {
@@ -381,6 +382,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       .object({
         assessment: reviewFindingSchema(rule).shape.assessment,
         supportingQuote: z.string().max(600).nullable(),
+        ...(input.relatedFindings?.length && defaultDraft
+          ? { addressesRelatedFindings: z.boolean() }
+          : {}),
         replacement: refining ? replacementText : replacementText.nullable(),
         question: z.string().max(400).nullable(),
         example: defaultDraft ? exampleText : exampleText.nullable(),
@@ -434,6 +438,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         after !== before &&
         grounded &&
         addsEvidence &&
+        result.addressesRelatedFindings !== false &&
         preservesRewriteNumbers(before, quote, after) &&
         !draft.needsFactReview &&
         decodeReviewAssessment(rule, assessment)?.rating === 5
