@@ -319,7 +319,7 @@ test("AI text unwraps soft lines and hard breaks while keeping bullets, labels a
   );
   assert(
     excerpts[1].context.includes(
-      "\n• Built access controls for five user roles.\n\nLink:",
+      "\n• Built access controls for five user roles.\nLink:",
     ),
   );
   assert(

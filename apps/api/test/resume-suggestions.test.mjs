@@ -1146,3 +1146,34 @@ test("refinement uses the displayed draft and preserves it when AI asks a questi
   assert.equal(f.saved.draftRevision, 2);
   f.service.onModuleDestroy();
 });
+
+test("project metadata has the same spacing after list and imported paragraph bullets", () => {
+  const bullet = "Built a stock report.";
+  const list = {
+    type: "bulletList",
+    content: [{ type: "listItem", content: [paragraph(bullet)] }],
+  };
+  const metadata = [paragraph("Tech: SQL"), paragraph("Link: example.test")];
+  const source = document();
+  for (const blocks of [
+    [list, ...metadata],
+    [list, paragraph(""), ...metadata],
+    [paragraph("\u2022 " + bullet), ...metadata],
+  ]) {
+    source.content.projects = [
+      {
+        id: "example",
+        name: "Example",
+        description: { type: "doc", content: blocks },
+      },
+    ];
+    const parts = reportExcerpts(source.content).filter(
+      (part) => part.section === "projects",
+    );
+    assert.equal(parts.length, 1);
+    assert.equal(
+      parts[0].context,
+      "\u2022 Built a stock report.\nTech: SQL\nLink: example.test",
+    );
+  }
+});

@@ -27,6 +27,11 @@ const unwrapReviewLines = (value: string) => {
   let context: string | null = null;
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+/gu, " ").trim();
+    // List-to-paragraph imports may leave layout-only blank lines before
+    // metadata. Keep one line break before a labeled stack or link.
+    if (contextLabel.test(line)) {
+      while (result.at(-1) === "") result.pop();
+    }
     const previous = result.at(-1);
     if (
       previous &&
