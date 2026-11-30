@@ -4,6 +4,7 @@ const rewritePreviewSchema = z.object({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   before: z.string().max(4000),
   context: z.string().max(6000),
+  otherOpeningVerbs: z.array(z.string().regex(/^[a-z]+$/u)).optional(),
   label: z.string().max(160),
 });
 const suggestionSourceSchema = z.union([

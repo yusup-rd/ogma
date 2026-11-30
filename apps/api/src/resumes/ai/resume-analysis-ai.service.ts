@@ -390,6 +390,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     rule: string;
     issue: string;
     relatedFindings?: string[];
+    otherOpeningVerbs?: string[];
     detail: string;
     label?: string;
   }) {

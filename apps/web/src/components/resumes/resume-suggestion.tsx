@@ -332,6 +332,12 @@ export const ResumeSuggestion = ({
                   <p className="text-sm whitespace-pre-wrap">
                     {preview?.context}
                   </p>
+                  {Boolean(preview?.otherOpeningVerbs?.length) && (
+                    <p className="text-sm text-muted">
+                      Opening verbs used elsewhere:{" "}
+                      {preview?.otherOpeningVerbs?.join(", ")}.
+                    </p>
+                  )}
                 </Disclosure>
               )}
               {suggestion?.question &&

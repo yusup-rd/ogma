@@ -1041,12 +1041,18 @@ test("a scoring-engine update does not block drafts for an unchanged current sou
 });
 
 test("one report can fix consecutive bullets, preserving updated text and rejecting obsolete evidence", async () => {
-  const f = fixture(({ before }) => ({
-    replacement: before.includes("SQL")
-      ? "Maintained monthly SQL reports."
-      : replacement,
-    question: null,
-  }));
+  const firstReplacement =
+    "Developed modular practices to reduce errors by 20% in new features.";
+  const seenOpeners = [];
+  const f = fixture(({ before, otherOpeningVerbs }) => {
+    seenOpeners.push(otherOpeningVerbs);
+    return {
+      replacement: before.includes("SQL")
+        ? "Maintained monthly SQL reports."
+        : firstReplacement,
+      question: null,
+    };
+  });
   const secondId =
     "clarity:" +
     reportExcerpts(f.saved.document.content).find((part) =>
@@ -1072,14 +1078,15 @@ test("one report can fix consecutive bullets, preserving updated text and reject
   await fix(f.checkId);
   assert.deepEqual(
     await f.service.preview("owner", "resume", "run", f.checkId),
-    { status: "changed", currentText: replacement },
+    { status: "changed", currentText: firstReplacement },
   );
   await fix(secondId);
+  assert.deepEqual(seenOpeners, [["maintained"], ["developed"]]);
   assert.equal(f.saved.draftRevision, 3);
   assert.equal(f.calls(), 2);
   assert.equal(
     (await f.service.preview("owner", "resume", "run", f.checkId)).currentText,
-    replacement,
+    firstReplacement,
   );
   assert.equal(
     (await f.service.preview("owner", "resume", "run", secondId)).currentText,

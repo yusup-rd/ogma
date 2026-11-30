@@ -234,7 +234,7 @@ export function structureDiagnostics(
 
 // Three distinct passages is Ogma's editorial threshold for showing a tip.
 const commonOpeners = new Set(
-  "achieve analyze author automate build collaborate coordinate create deliver design develop drive execute implement improve increase integrate launch lead manage maintain optimize organize plan produce provide reduce refine resolve streamline support test train upgrade work achieved analyzed authored automated built collaborated coordinated created delivered designed developed drove executed implemented improved increased integrated launched led managed maintained optimized organized planned produced provided reduced refined resolved streamlined supported tested trained upgraded worked".split(
+  "engineer engineered devise devised configure configured debug debugged deploy deployed refactor refactored validate validated verify verified write wrote establish established introduce introduced facilitate facilitated add added apply applied achieve analyze author automate build collaborate coordinate create deliver design develop drive execute implement improve increase integrate launch lead manage maintain optimize organize plan produce provide reduce refine resolve streamline support test train upgrade work achieved analyzed authored automated built collaborated coordinated created delivered designed developed drove executed implemented improved increased integrated launched led managed maintained optimized organized planned produced provided reduced refined resolved streamlined supported tested trained upgraded worked".split(
     " ",
   ),
 );

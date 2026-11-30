@@ -193,6 +193,22 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         "This passage cannot be safely isolated. Open it in Content to edit it directly.",
       );
     }
+    const actionSections = ["experience", "projects", "volunteering"];
+    const otherOpeningVerbs = actionSections.includes(context.section)
+      ? [
+          ...new Set(
+            entryParts.flatMap((part) => {
+              if (
+                part.id === context.id ||
+                !actionSections.includes(part.section)
+              )
+                return [];
+              const verb = recognizedOpeningVerb(part.excerpt);
+              return verb ? [verb] : [];
+            }),
+          ),
+        ]
+      : [];
     const configuration = this.ai.configuration();
     const fingerprint = createHash("sha256")
       .update(
@@ -201,6 +217,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           finding,
           target,
           context: reviewContext,
+          otherOpeningVerbs,
           configuration,
         }),
       )
@@ -233,6 +250,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         fingerprint,
         before: target.before.replace(/\s+/gu, " ").trim(),
         context: reviewContext,
+        otherOpeningVerbs,
         label: context.label ?? "Resume writing",
       }),
     };
@@ -301,6 +319,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
             .filter(Boolean)
             .join(" "),
           relatedFindings: source.relatedFindings,
+          otherOpeningVerbs: preview.otherOpeningVerbs,
           detail,
           ...(prior && {
             previousDraft: prior.replacement,

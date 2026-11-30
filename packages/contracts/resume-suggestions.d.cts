@@ -10,6 +10,7 @@ export interface RewritePreview {
   fingerprint: string;
   before: string;
   context: string;
+  otherOpeningVerbs?: string[];
   label: string;
 }
 export interface RewriteSuggestion {
