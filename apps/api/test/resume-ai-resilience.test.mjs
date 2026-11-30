@@ -1,3 +1,4 @@
+import { cleanRewriteExample } from "../dist/resumes/ai/resume-rewrite-guidance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { providerFindings } from "./helpers/resume-ai-output.mjs";
@@ -371,7 +372,7 @@ test("tailored notes survive only alongside supported judgments and remain optio
   );
 });
 
-test("default drafts must close the selected criterion with source evidence in one call", async (context) => {
+test("empty instructions return a grounded fix or the same cleaned example for review in one call", async (context) => {
   const cases = [
     {
       rule: "supporting-detail",
@@ -452,7 +453,7 @@ test("default drafts must close the selected criterion with source evidence in o
       supportingQuote: current.quote,
       replacement: current.replacement,
       question: "Which discrepancy did the report identify?",
-      example: null,
+      example: 'For example: "Built stock reports for the purchasing team."',
       explanation: null,
       needsFactReview: false,
     };
@@ -477,7 +478,14 @@ test("default drafts must close the selected criterion with source evidence in o
       issue: "Improve this passage.",
       detail: item.detail ?? "",
     });
-    assert.equal(draft.replacement, item.accepted ? item.replacement : null);
+    assert.equal(
+      draft.replacement,
+      item.accepted
+        ? item.replacement
+        : "Built stock reports for the purchasing team.",
+    );
+    assert.equal(draft.example, "Built stock reports for the purchasing team.");
+    assert.equal(draft.needsFactReview, !item.accepted);
     if (!item.accepted)
       assert.equal(
         draft.question,
@@ -814,4 +822,16 @@ test("criterion scores are identical across uneven provider batches and a flat a
   const batched = await service().analyze(input);
   const flat = validateSemanticFindings({ findings: graded(input) }, input);
   assert.deepEqual(scoreReport(batched), scoreReport(flat));
+});
+
+test("example labels and paired wrappers are removed without changing internal quotations", () => {
+  const text = 'Built the "daily totals" report.';
+  for (const value of [
+    text,
+    'For example: "' + text + '"',
+    "Example: \u201c" + text + "\u201d",
+    '"For example: ' + text + '"',
+  ])
+    assert.equal(cleanRewriteExample(value), text);
+  assert.equal(cleanRewriteExample(null), null);
 });

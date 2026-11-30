@@ -20,7 +20,10 @@ import {
 } from "./resume-ai-prompts";
 import { preservesRewriteNumbers } from "./resume-rewrite-target";
 import { reviewUnits } from "./resume-review-text";
-import { rewriteGuidance } from "./resume-rewrite-guidance";
+import {
+  cleanRewriteExample,
+  rewriteGuidance,
+} from "./resume-rewrite-guidance";
 import {
   decodeReviewAssessment,
   reviewFindingSchema,
@@ -367,13 +370,15 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       (rule) => rule === input.rule,
     );
     if (!rule) throw new Error("Unsupported rewrite criterion.");
+    const defaultDraft = !input.detail.trim();
+    const exampleText = z.string().trim().min(1).max(400);
     const schema = z
       .object({
         assessment: reviewFindingSchema(rule).shape.assessment,
         supportingQuote: z.string().max(600).nullable(),
         replacement: z.string().max(4000).nullable(),
         question: z.string().max(400).nullable(),
-        example: z.string().max(400).nullable(),
+        example: defaultDraft ? exampleText : exampleText.nullable(),
         explanation: z.string().max(600).nullable(),
         needsFactReview: z.boolean(),
       })
@@ -386,8 +391,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       this.shutdown.signal,
       20_000,
     ).then((value) => {
-      const { assessment, supportingQuote, ...draft } = schema.parse(value);
-      if (input.detail.trim()) return draft;
+      const { assessment, supportingQuote, ...result } = schema.parse(value);
+      const draft = { ...result, example: cleanRewriteExample(result.example) };
+      if (!defaultDraft) return draft;
       const normalize = (text: string) =>
         text.replace(/\s+/gu, " ").trim().toLowerCase();
       const before = normalize(input.before);
@@ -417,11 +423,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       const fallback = rewriteGuidance(rule, input.context, input.before);
       return {
         ...draft,
-        replacement: null,
+        replacement: draft.example ?? draft.replacement?.trim() ?? null,
+        needsFactReview: true,
         question: draft.question?.trim() || fallback.question,
-        explanation:
-          "A wording change alone could not resolve this finding using the available details.",
-        example: draft.example?.trim() || fallback.example,
       };
     });
   }

@@ -1,5 +1,29 @@
 import { RewriteNeedsDetailsError } from "./resume-rewrite-target";
 
+// Providers sometimes decorate examples even when asked for plain resume text.
+export function cleanRewriteExample(value: string | null) {
+  if (!value) return null;
+  const unquote = (text: string) => {
+    const wrappers = [
+      '""',
+      "''",
+      "\u201c\u201d",
+      "\u2018\u2019",
+      "\u00ab\u00bb",
+    ];
+    return wrappers.some(
+      (pair) => text.startsWith(pair[0]) && text.endsWith(pair[1]),
+    )
+      ? text.slice(1, -1).trim()
+      : text;
+  };
+  const text = unquote(value.trim()).replace(
+    /^(?:for example\b\s*[:,]?|example\s*:|e\.g\.\s*[:,]?)\s*/iu,
+    "",
+  );
+  return unquote(text) || null;
+}
+
 export const rewriteReviewNote = (error?: unknown) => {
   if (
     error instanceof RewriteNeedsDetailsError &&
