@@ -408,28 +408,38 @@ export class RewriteNeedsDetailsError extends Error {
   }
 }
 
+const numbers = (text: string) =>
+  text
+    .normalize("NFKC")
+    .match(/[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu) ?? [];
+
+const contains = (haystack: string[], needles: string[]) => {
+  const remaining = [...haystack];
+  return needles.every((needle) => {
+    const at = remaining.indexOf(needle);
+    if (at < 0) return false;
+    remaining.splice(at, 1);
+    return true;
+  });
+};
+
+export function preservesRewriteNumbers(
+  before: string,
+  detail: string,
+  after: string,
+) {
+  const original = numbers(before),
+    allowed = [...original, ...numbers(detail)],
+    proposed = numbers(after);
+  return contains(allowed, proposed) && contains(proposed, original);
+}
+
 export function validateRewriteFacts(
   before: string,
   detail: string,
   after: string,
 ) {
-  const numbers = (text: string) =>
-    text
-      .normalize("NFKC")
-      .match(/[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu) ?? [];
-  const original = numbers(before),
-    allowed = [...original, ...numbers(detail)],
-    proposed = numbers(after);
-  const contains = (haystack: string[], needles: string[]) => {
-    const remaining = [...haystack];
-    return needles.every((needle) => {
-      const at = remaining.indexOf(needle);
-      if (at < 0) return false;
-      remaining.splice(at, 1);
-      return true;
-    });
-  };
-  if (!contains(allowed, proposed) || !contains(proposed, original))
+  if (!preservesRewriteNumbers(before, detail, after))
     throw new Error(
       "The suggestion changed a number. Try again or edit the passage yourself.",
     );

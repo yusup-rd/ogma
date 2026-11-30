@@ -326,6 +326,13 @@ export const ResumeSuggestion = ({
                   </p>
                 </Disclosure>
               )}
+              {suggestion?.question &&
+                !suggestion.replacement &&
+                suggestion.explanation && (
+                  <p role="status" className="text-sm text-muted">
+                    {suggestion.explanation}
+                  </p>
+                )}
               {suggestion?.question && suggestion.example && (
                 <div className="rounded-xl bg-canvas p-3 text-sm">
                   <p className="font-semibold">Example you can adapt</p>

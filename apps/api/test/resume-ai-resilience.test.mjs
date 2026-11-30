@@ -371,40 +371,120 @@ test("tailored notes survive only alongside supported judgments and remain optio
   );
 });
 
-test("the provider rewrite adapter accepts a replacement with optional guidance together", async (context) => {
-  const result = {
-    replacement: "Built stock reports for operations staff.",
-    question: "Which reports did you maintain?",
-    example: "Stock movement reports.",
-    explanation: "The audience is clear. A report type can add useful detail.",
-    needsFactReview: false,
-  };
-  context.mock.method(
-    globalThis,
-    "fetch",
-    async () =>
-      new globalThis.Response(
-        JSON.stringify({
-          choices: [
-            {
-              finish_reason: "stop",
-              message: { content: JSON.stringify(result) },
-            },
-          ],
-        }),
-      ),
-  );
-  assert.deepEqual(
-    await service().suggestRewrite({
-      before: result.replacement,
-      context: result.replacement,
-      section: "experience",
+test("default drafts must close the selected criterion with source evidence in one call", async (context) => {
+  const cases = [
+    {
       rule: "supporting-detail",
-      issue: "Scope could be clearer.",
-      detail: "",
-    }),
-    result,
-  );
+      assessment: "specific-evidence:5",
+      quote: "SQL",
+      replacement: "Built stock reports with SQL.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "specific-evidence:5",
+      quote: "inventory discrepancies",
+      replacement: "Flagged inventory discrepancies and saved 40 hours.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "specific-evidence:5",
+      quote: "inventory discrepancies",
+      replacement: "Built reports to flag inventory discrepancies.",
+      accepted: true,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "outcome-context-limited:3",
+      quote: "inventory discrepancies",
+      replacement: "Built reports to flag inventory discrepancies.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "specific-evidence:5",
+      quote: "inventory discrepancies",
+      replacement: "Improved the reporting process.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "specific-evidence:5",
+      quote: "saved 40 hours",
+      replacement: "Built reports that saved 40 hours.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "specific-evidence:5",
+      quote: "stock reports",
+      replacement: "Created stock reports.",
+      accepted: false,
+    },
+    {
+      rule: "clarity",
+      assessment: "clear-language:5",
+      quote: "stock reports",
+      replacement: "Built stock reports.",
+      accepted: true,
+    },
+    {
+      rule: "clarity",
+      assessment: "clear-language:5",
+      quote: "stock reports",
+      replacement: "I was building stock reports.",
+      accepted: false,
+    },
+    {
+      rule: "supporting-detail",
+      assessment: "outcome-context-limited:3",
+      quote: null,
+      detail: "Make it shorter.",
+      replacement: "Built reports.",
+      accepted: true,
+    },
+  ];
+  let current;
+  const fetch = context.mock.method(globalThis, "fetch", async () => {
+    const response = {
+      assessment: current.assessment,
+      supportingQuote: current.quote,
+      replacement: current.replacement,
+      question: "Which discrepancy did the report identify?",
+      example: null,
+      explanation: null,
+      needsFactReview: false,
+    };
+    return new globalThis.Response(
+      JSON.stringify({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: JSON.stringify(response) },
+          },
+        ],
+      }),
+    );
+  });
+  for (const item of cases) {
+    current = item;
+    const draft = await service().suggestRewrite({
+      before: "I was building stock reports.",
+      context: "These reports flagged inventory discrepancies.\nTech: SQL",
+      section: "experience",
+      rule: item.rule,
+      issue: "Improve this passage.",
+      detail: item.detail ?? "",
+    });
+    assert.equal(draft.replacement, item.accepted ? item.replacement : null);
+    if (!item.accepted)
+      assert.equal(
+        draft.question,
+        "Which discrepancy did the report identify?",
+      );
+  }
+  assert.equal(fetch.mock.callCount(), cases.length);
 });
 
 test("implementation-vague survives provider decoding, evidence validation and report scoring", async (context) => {

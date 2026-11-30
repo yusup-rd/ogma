@@ -381,10 +381,19 @@ export const ResumeReportView = ({
         <div className="flex flex-col gap-3 text-sm leading-relaxed text-muted">
           <p>
             Each completed check earns 0 to 5 points. Good means 5/5; 4/5 means
-            strong with room to improve. Readability counts for 40%, sections
-            and contact for 20%, content detail for 25%, and writing and
-            consistency for 15%. Skipped or uncertain checks are left out, and
-            the remaining checks make up your score.
+            strong with room to improve. Ogma uses these category weights when
+            all checks are available.
+          </p>
+          <ul className="list-disc ps-5">
+            {report.categories.map((category) => (
+              <li key={category.id}>
+                {category.label} {formatPercent(category.weight)}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Skipped or uncertain checks are excluded. Your score reflects the
+            checks completed.
           </p>
           <p>
             A higher score means your resume passed more of the completed ATS

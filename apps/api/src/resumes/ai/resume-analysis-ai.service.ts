@@ -18,7 +18,14 @@ import {
   semanticReviewInstructions,
   resumeRewriteInstructions,
 } from "./resume-ai-prompts";
-import { validateSemanticFindings } from "./resume-ai-findings";
+import { preservesRewriteNumbers } from "./resume-rewrite-target";
+import { reviewUnits } from "./resume-review-text";
+import { rewriteGuidance } from "./resume-rewrite-guidance";
+import {
+  decodeReviewAssessment,
+  reviewFindingSchema,
+  validateSemanticFindings,
+} from "./resume-ai-findings";
 import { reviewResponse } from "./resume-ai-response";
 export {
   unavailableSemanticChecks,
@@ -356,8 +363,14 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     detail: string;
     label?: string;
   }) {
+    const rule = semanticRulesFor(input.section).find(
+      (rule) => rule === input.rule,
+    );
+    if (!rule) throw new Error("Unsupported rewrite criterion.");
     const schema = z
       .object({
+        assessment: reviewFindingSchema(rule).shape.assessment,
+        supportingQuote: z.string().max(600).nullable(),
         replacement: z.string().max(4000).nullable(),
         question: z.string().max(400).nullable(),
         example: z.string().max(400).nullable(),
@@ -372,7 +385,45 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       "ogma_resume_rewrite",
       this.shutdown.signal,
       20_000,
-    ).then((value) => schema.parse(value));
+    ).then((value) => {
+      const { assessment, supportingQuote, ...draft } = schema.parse(value);
+      if (input.detail.trim()) return draft;
+      const normalize = (text: string) =>
+        text.replace(/\s+/gu, " ").trim().toLowerCase();
+      const before = normalize(input.before);
+      const after = normalize(draft.replacement ?? "");
+      const quote = normalize(supportingQuote ?? "");
+      const grounded =
+        /[\p{L}\p{N}]/u.test(quote) &&
+        [
+          input.before,
+          ...reviewUnits(input.context)
+            .filter((unit) => !unit.contextOnly)
+            .map((unit) => unit.text),
+        ].some((text) => normalize(text).includes(quote));
+      const addsEvidence =
+        rule === "clarity" ||
+        (!before.includes(quote) && after.includes(quote));
+      if (
+        after &&
+        after !== before &&
+        grounded &&
+        addsEvidence &&
+        preservesRewriteNumbers(before, quote, after) &&
+        !draft.needsFactReview &&
+        decodeReviewAssessment(rule, assessment)?.rating === 5
+      )
+        return draft;
+      const fallback = rewriteGuidance(rule, input.context, input.before);
+      return {
+        ...draft,
+        replacement: null,
+        question: draft.question?.trim() || fallback.question,
+        explanation:
+          "A wording change alone could not resolve this finding using the available details.",
+        example: draft.example?.trim() || fallback.example,
+      };
+    });
   }
 
   private async structuredResponse(
