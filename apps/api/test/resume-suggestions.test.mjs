@@ -1176,7 +1176,7 @@ test("project metadata has the same spacing after list and imported paragraph bu
     assert.equal(parts.length, 1);
     assert.equal(
       parts[0].context,
-      "\u2022 Built a stock report.\nTech: SQL\nLink: example.test",
+      "\u2022 Built a stock report.\n\nTech: SQL\nLink: example.test",
     );
   }
 });

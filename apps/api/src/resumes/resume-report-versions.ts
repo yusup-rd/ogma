@@ -42,6 +42,7 @@ export const reportVersions = {
       "ai/resume-ai-batches.js",
       "ai/resume-ai-excerpts.js",
       "resume-report-rules.js",
+      "resume-reading-order.js",
       "resume-word-report-inputs.js",
     ].map((file) => join(__dirname, file)),
     readModule.resolve("@ogma/contracts/resume-report"),

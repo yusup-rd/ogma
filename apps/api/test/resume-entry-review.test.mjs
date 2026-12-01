@@ -2,6 +2,7 @@ import {
   rewriteTarget,
   applyRewrite,
 } from "../dist/resumes/ai/resume-rewrite-target.js";
+// cspell:ignore multiword
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scoreReport } from "@ogma/contracts/resume-report";

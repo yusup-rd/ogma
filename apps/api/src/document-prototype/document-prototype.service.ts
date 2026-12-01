@@ -92,6 +92,51 @@ export class DocumentPrototypeService implements OnModuleDestroy {
               parseFloat(getComputedStyle(element).fontSize) < 10.66,
           ),
           pageCount: sheets.length,
+          readingUnits: Array.from(
+            root.querySelectorAll<HTMLElement>("[data-reading-unit]"),
+          ).flatMap((element) => {
+            const sheet = element.closest<HTMLElement>(".page");
+            const column = element.closest<HTMLElement>(".column");
+            if (!sheet || !column || !element.innerText.trim()) return [];
+            const origin = sheet.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            const nearest = element.closest<HTMLElement>(
+              "[data-preview-anchor]:not(section)",
+            );
+            const owner =
+              element.closest<HTMLElement>("article[data-preview-anchor]") ??
+              nearest;
+            const anchor = owner?.dataset.previewAnchor ?? "";
+            const project =
+              owner !== nearest &&
+              nearest?.dataset.previewAnchor?.startsWith("projects:")
+                ? nearest.dataset.previewAnchor.slice(9)
+                : undefined;
+            const sectionAnchor =
+              element.closest<HTMLElement>("section")?.dataset.previewAnchor ??
+              "";
+            const section = sectionAnchor.startsWith("proficiency:")
+              ? "skills"
+              : sectionAnchor.replace("section:", "");
+            return [
+              {
+                id: element.dataset.readingUnit!,
+                entry: section === "languages" ? "" : anchor,
+                field: project ? `project:${project}` : "export",
+                section,
+                page: sheets.indexOf(sheet) + 1,
+                column: Array.from(column.parentElement!.children).indexOf(
+                  column,
+                ),
+                order: Number(element.dataset.readingUnit),
+                text: element.innerText,
+                x: (box.left - origin.left) * 0.75,
+                y: (box.top - origin.top) * 0.75,
+                width: box.width * 0.75,
+                height: box.height * 0.75,
+              },
+            ];
+          }),
           links: Array.from(
             root.querySelectorAll<HTMLAnchorElement>("a[href]"),
           ).map((element) => ({ url: element.href, label: element.innerText })),

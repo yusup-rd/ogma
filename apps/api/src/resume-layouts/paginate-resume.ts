@@ -16,6 +16,16 @@ export async function paginateResume(page: Page) {
     const firstColumns = firstSheet?.querySelector<HTMLElement>(".columns");
     if (!workspace || !first || !firstSheet || !firstColumns) return;
 
+    // IDs belong to renderer units, not PDF marked content. Cloning a split entry
+    // preserves its source identity on each page; PDF IDs are aligned separately.
+    let readingIndex = 0;
+    for (const unit of workspace.querySelectorAll<HTMLElement>(
+      ".section-copy p, .section-copy h3, .section-copy tbody th, .skill-list li",
+    )) {
+      if (unit.querySelector("p, h3")) continue;
+      unit.dataset.readingUnit = String(readingIndex++);
+    }
+
     // Measure at print size. The iframe can scale the resulting pages independently.
     const printWidth =
       ((Number(workspace.dataset.paperWidth) || 210) * 96) / 25.4;

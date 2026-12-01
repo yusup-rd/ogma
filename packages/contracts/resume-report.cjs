@@ -2,7 +2,7 @@ const { z } = require("zod");
 const { analysisResultSchema } = require("./resume-analysis.cjs");
 
 const rubricVersion = 2;
-const engineVersion = "ogma-report-3.1";
+const engineVersion = "ogma-report-3.2";
 const aiIssueSchema = z.object({
   code: z.enum([
     "configuration",
