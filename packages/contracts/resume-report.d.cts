@@ -69,6 +69,7 @@ export interface ResumeReport {
   ai: {
     requested: boolean;
     model: string | null;
+    endpoint?: string | null;
     status:
       "not-requested" | "pending" | "complete" | "partial" | "unavailable";
     message: string;
@@ -91,6 +92,7 @@ export interface AiIssue {
     | "request-rejected"
     | "invalid-response"
     | "output-limit"
+    | "input-limit"
     | "refused"
     | "unsupported-evidence"
     | "missing-findings"
@@ -134,6 +136,7 @@ export interface ReportEnvelope {
   history: ResumeReport[];
   legacyAvailable: boolean;
   aiAvailable: boolean;
+  aiConfiguration?: { model: string | null; endpoint: string | null };
 }
 export interface AnalysisConsent {
   fingerprint: string;

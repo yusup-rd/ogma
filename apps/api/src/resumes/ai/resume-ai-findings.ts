@@ -238,7 +238,10 @@ export function validateSemanticFindings(
       (finding.rating < 5 || excerpt.partialStart || excerpt.partialEnd);
     const completeQuote =
       !completeQuoteRequired ||
-      (excerpt.unitLabel !== undefined && quote === excerpt.excerpt) ||
+      (excerpt.unitLabel !== undefined &&
+        !excerpt.partialStart &&
+        !excerpt.partialEnd &&
+        quote === excerpt.excerpt) ||
       quotesCompleteThought(quote, excerpt);
     const assessed =
       finding.rating !== null &&

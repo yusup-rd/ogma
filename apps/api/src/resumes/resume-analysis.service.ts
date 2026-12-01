@@ -74,7 +74,7 @@ export class ResumeAnalysisService implements OnModuleInit {
           completedAt: new Date().toISOString(),
           message:
             "The API restarted during this check. Run again; the previous complete report is preserved.",
-        });
+        }).catch(() => undefined);
     }
   }
   private persist(report: ResumeReport) {
@@ -162,6 +162,10 @@ export class ResumeAnalysisService implements OnModuleInit {
     }
     return reportEnvelopeSchema.parse({
       versions: reportVersions,
+      aiConfiguration: {
+        model: this.ai.configuration().model ?? null,
+        endpoint: this.ai.configuration().endpoint ?? null,
+      },
       legacyResult: legacy.success ? legacy.data : null,
       result: previous,
       latestRun,
@@ -176,7 +180,30 @@ export class ResumeAnalysisService implements OnModuleInit {
       where: { id: runId, resumeId },
     });
     if (!row) throw new NotFoundException("Report not found.");
-    return reportSchema.parse(row.result);
+    const report = reportSchema.parse(row.result);
+    if (report.status === "running") {
+      const active = this.ownersRunning.get(ownerId);
+      if (
+        active?.id !== runId ||
+        Date.now() - Date.parse(report.createdAt) > 600_000
+      ) {
+        if (active?.id === runId) {
+          active.controller.abort();
+          this.ownersRunning.delete(ownerId);
+        }
+        await this.persist({
+          ...report,
+          status: "failed",
+          completedAt: new Date().toISOString(),
+          message: "This check did not finish. Run it again.",
+        });
+        const refreshed = await this.database.analysisRun.findFirst({
+          where: { id: runId, resumeId },
+        });
+        if (refreshed) return reportSchema.parse(refreshed.result);
+      }
+    }
+    return report;
   }
   async consent(ownerId: string, resumeId: string, revision: number) {
     const { draft, layout } = await this.resumes.getRenderSnapshot(
@@ -250,6 +277,7 @@ export class ResumeAnalysisService implements OnModuleInit {
         ai: {
           requested: includeAi,
           model: includeAi ? this.ai.configuration().model : null,
+          endpoint: includeAi ? this.ai.configuration().endpoint : null,
           status: includeAi ? "pending" : "not-requested",
           message: "",
           issues: [],
@@ -327,7 +355,7 @@ export class ResumeAnalysisService implements OnModuleInit {
         format: report.format,
         base64: bytes.toString("base64"),
       });
-      if (!extracted.text.trim()) throw new Error("No extractable text");
+
       report.checks = exportDiagnostics(
         snapshot.draft.content,
         inspection,
@@ -405,10 +433,11 @@ export class ResumeAnalysisService implements OnModuleInit {
       ].slice(0, 400);
       await stage("recommendations");
       Object.assign(report, scoreReport(report.checks));
-      report.status = "complete";
+      report.status = extracted.text.trim() ? "complete" : "incomplete";
       report.completedAt = new Date().toISOString();
-      report.message =
-        "Completed for this saved revision and export. Category weights are provisional; job-specific fit is assessed separately.";
+      report.message = !extracted.text.trim()
+        ? "The exported document contained no selectable text. Review the text preservation findings and try another template."
+        : "Completed for this saved revision and export. Category weights are provisional; job-specific fit is assessed separately.";
       await this.persist(report);
     } catch {
       report.status = report.artifactFingerprint ? "incomplete" : "failed";

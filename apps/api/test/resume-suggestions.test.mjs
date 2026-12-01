@@ -112,7 +112,7 @@ test("imported list-to-paragraph wraps remain complete evidence and rewrite only
   list.content[0].content = [
     paragraph("Upgraded modular features, reducing errors in new"),
   ];
-  blocks.splice(1, 0, paragraph("features."));
+  list.content[0].content[0].content[0].text += " features.";
   blocks.unshift(paragraph("Tech Stack: TypeScript, SQL"));
   const part = reportExcerpts(source.content).find(
     (p) => p.section === "experience",
@@ -136,16 +136,7 @@ test("imported list-to-paragraph wraps remain complete evidence and rewrite only
   );
   assert.equal(check.rating, 4);
   const target = rewriteTarget(source, check.evidence[0]);
-  assert(target.before.includes("new\n\nfeatures."));
-  const deliberateGap = globalThis.structuredClone(source);
-  deliberateGap.content.experience[0].description.content.splice(2, 0, {
-    type: "paragraph",
-    content: [],
-  });
-  assert.throws(
-    () => rewriteTarget(deliberateGap, check.evidence[0]),
-    /one sentence or bullet/,
-  );
+  assert(target.before.includes("new features."));
   const next = applyRewrite(
     source,
     target,
@@ -771,19 +762,23 @@ test("negation, Unicode metrics and distinct claim associations survive fact che
   );
   assert.throws(() =>
     validateRewriteFacts(
-      "Reduced errors by ЩўЩ ЩЄ.",
+      "Reduced errors by \u0662\u0660\u066a.",
       "",
-      "Reduced errors by ЩҐЩ ЩЄ.",
+      "Reduced errors by \u0665\u0660\u066a.",
     ),
   );
   assert.throws(() =>
-    validateRewriteFacts("Reduced errors by ЩўЩ ЩЄ.", "", "Reduced errors."),
+    validateRewriteFacts(
+      "Reduced errors by \u0662\u0660\u066a.",
+      "",
+      "Reduced errors.",
+    ),
   );
   assert.doesNotThrow(() =>
     validateRewriteFacts(
-      "Reduced errors by ЩўЩ ЩЄ.",
+      "Reduced errors by \u0662\u0660\u066a.",
       "",
-      "Reduced errors by ЩўЩ ЩЄ!",
+      "Reduced errors by \u0662\u0660\u066a!",
     ),
   );
   assert.throws(() =>
@@ -1291,12 +1286,12 @@ test("every verb group retains an original across entry types and group sizes", 
   for (const { verb, proposed, kept } of [
     {
       verb: "Built",
-      proposed: ["Engineered", "Created", "Delivered"],
-      kept: [0],
+      proposed: ["Developed", "Created", "Built"],
+      kept: [2],
     },
     {
       verb: "Implemented",
-      proposed: ["Added", "Integrated", "Implemented", "Configured"],
+      proposed: ["Created", "Built", "Implemented", "Developed"],
       kept: [2],
     },
     {
@@ -1306,8 +1301,8 @@ test("every verb group retains an original across entry types and group sizes", 
     },
     {
       verb: "Tested",
-      proposed: ["Verified", "Verified", "Evaluated", "Reviewed"],
-      kept: [1],
+      proposed: ["Verified", "Verified", "Validated", "Tested"],
+      kept: [1, 3],
     },
   ])
     await t.test(verb, async () => {
@@ -1354,4 +1349,168 @@ test("every verb group retains an original across entry types and group sizes", 
         f.service.onModuleDestroy();
       }
     });
+});
+
+test("separate paragraphs cannot become a single rewrite and metric relations remain facts", () => {
+  const doc = document();
+  doc.content.experience[0].description.content = [
+    paragraph("Built stock reports"),
+    paragraph("Migrated payroll data."),
+  ];
+  const parts = reportExcerpts(doc.content).filter(
+    (part) => part.section === "experience",
+  );
+  assert.equal(parts.length, 2);
+  assert.throws(() =>
+    rewriteTarget(doc, {
+      ...anchor,
+      excerpt: "Built stock reports Migrated payroll data.",
+    }),
+  );
+  assert.throws(() =>
+    validateRewriteFacts(
+      "Increased adoption by 10%.",
+      "",
+      "Increased adoption to 10%.",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts(
+      "Increased adoption by 10%.",
+      "",
+      "Increased adoption by 10%!",
+    ),
+  );
+  assert.doesNotThrow(() =>
+    validateRewriteFacts("Five users tested it.", "", "5 users tested it."),
+  );
+});
+test("rewrites preserve unchanged marked spans between edits and boundary insertions", () => {
+  const doc = document();
+  doc.content.experience[0].description.content = [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Built " },
+        { type: "text", text: "Acme", marks: [{ type: "bold" }] },
+        { type: "text", text: " reports quickly." },
+      ],
+    },
+  ];
+  const target = rewriteTarget(doc, {
+    ...anchor,
+    excerpt: "Built Acme reports quickly.",
+  });
+  const changed = applyRewrite(
+    doc,
+    target,
+    "Created Acme reports efficiently.",
+  );
+  const runs = changed.content.experience[0].description.content[0].content;
+  assert.equal(runs.find((run) => run.marks?.length)?.text, "Acme");
+  const appended = applyRewrite(
+    doc,
+    target,
+    "Built Acme and Beta reports quickly.",
+  );
+  assert.equal(
+    appended.content.experience[0].description.content[0].content.find(
+      (run) => run.marks?.length,
+    )?.text,
+    "Acme",
+  );
+});
+
+test("an unchanged stable bullet stays editable after another bullet duplicates its text", async () => {
+  const f = fixture(({ before }) => ({
+    replacement: before.includes("SQL")
+      ? "Maintained monthly SQL reports."
+      : replacement,
+    question: null,
+  }));
+  try {
+    const second = reportExcerpts(f.saved.document.content).find((part) =>
+      part.excerpt.includes("Maintained SQL"),
+    );
+    const id = "clarity:" + second.id;
+    f.report.checks.push({
+      ...f.report.checks[0],
+      id,
+      evidence: [{ ...anchor, excerpt: "Maintained SQL reports." }],
+    });
+    const first = await f.service.preview("owner", "resume", "run", f.checkId);
+    const draft = await f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+      first.fingerprint,
+      "",
+    );
+    await f.service.apply("owner", "resume", draft.id, 1);
+    f.saved.document.content.experience[0].description.content.unshift({
+      type: "bulletList",
+      content: [
+        {
+          type: "listItem",
+          attrs: { id: "duplicate" },
+          content: [paragraph("Maintained SQL reports.")],
+        },
+      ],
+    });
+    const next = await f.service.preview("owner", "resume", "run", id);
+    assert(!("status" in next));
+    const proposal = await f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      id,
+      next.fingerprint,
+      "",
+    );
+    await f.service.apply("owner", "resume", proposal.id, 2);
+    const blocks = f.saved.document.content.experience[0].description.content;
+    assert.equal(
+      blocks[0].content[0].content[0].content[0].text,
+      "Maintained SQL reports.",
+    );
+    assert.equal(
+      blocks.at(-1).content[0].content[0].content[0].text,
+      "Maintained monthly SQL reports.",
+    );
+  } finally {
+    f.service.onModuleDestroy();
+  }
+});
+test("a proposal invalidated while checkpoint creation waits cannot save", async () => {
+  const f = fixture();
+  try {
+    const preview = await f.service.preview(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+    );
+    const draft = await f.service.generate(
+      "owner",
+      "resume",
+      "run",
+      f.checkId,
+      preview.fingerprint,
+      "",
+    );
+    const create = f.service.checkpoints.create;
+    f.service.checkpoints.create = async (...args) => {
+      await create(...args);
+      f.service.pending.get(draft.id).expiresAt = 0;
+    };
+    await assert.rejects(
+      f.service.apply("owner", "resume", draft.id, 1),
+      /expired/i,
+    );
+    assert.equal(f.saved.draftRevision, 1);
+    assert.equal(f.checkpoints.length, 1);
+  } finally {
+    f.service.onModuleDestroy();
+  }
 });

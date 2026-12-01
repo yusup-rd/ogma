@@ -130,3 +130,29 @@ test("swapped destinations identify the wrong target and repeated labels report 
   ]);
   assert.match(ambiguous.evidence[0].excerpt, /Several exported links/);
 });
+
+test("exact exported links are reserved before diagnosing a similar label", () => {
+  const links = [
+    { label: "Missing", url: "https://example.test/one" },
+    { label: "Present", url: "https://example.test/one" },
+  ];
+  const checks = exportDiagnostics(
+    { contact: { firstName: "", lastName: "", phone: "", email: "" } },
+    {
+      text: "",
+      headings: ["Work", "Work"],
+      links,
+      overflow: false,
+      detachedHeadings: false,
+      smallText: false,
+      pageCount: 1,
+    },
+    { text: "Work", pageCount: 1, links: [{ ...links[1], page: 1 }] },
+    "pdf",
+  );
+  const link = checks.find((check) => check.id === "links");
+  assert.equal(link.evidence.length, 1);
+  assert.match(link.evidence[0].excerpt, /not found/);
+  assert(!link.evidence[0].excerpt.includes("Detected text"));
+  assert(checks.find((check) => check.id === "reading-order").rating < 5);
+});

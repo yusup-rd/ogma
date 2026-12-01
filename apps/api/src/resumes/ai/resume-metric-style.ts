@@ -6,7 +6,7 @@ const smallCounts =
   );
 const measuredCount = new RegExp(
   `\\b(${smallCounts.join("|")})(?= (?:small[ \\p{Pd}]business |business |daily |active |new )?(?:clients?|customers?|users?|projects?|teams?|years?|months?|weeks?|days?|hours?|minutes?|seconds?|tests?|releases?)\\b)`,
-  "gu",
+  "giu",
 );
 export function formatResumeCounts(text: string) {
   return text.replace(
@@ -21,7 +21,7 @@ export function formatResumeCounts(text: string) {
         )
       )
         return word;
-      return String(smallCounts.indexOf(word));
+      return String(smallCounts.indexOf(word.toLowerCase()));
     },
   );
 }

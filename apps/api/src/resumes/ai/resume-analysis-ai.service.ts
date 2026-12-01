@@ -11,7 +11,11 @@ import {
 } from "@ogma/contracts/resume-report";
 import { diagnostic } from "../resume-report-rules";
 import { ResumeAiError, aiFailure, providerFailure } from "./resume-ai-errors";
-import { planReviewBatches, type AiReviewProgress } from "./resume-ai-batches";
+import {
+  planReviewBatches,
+  reviewBatchFits,
+  type AiReviewProgress,
+} from "./resume-ai-batches";
 
 import { semanticRulesFor } from "./resume-semantic-policy";
 import {
@@ -155,7 +159,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         })),
       );
     const canContinue = (issue: AiIssue) =>
-      ["output-limit", "invalid-response", "refused"].includes(issue.code);
+      ["output-limit", "invalid-response", "refused", "input-limit"].includes(
+        issue.code,
+      );
     const notify = async (message: string) => {
       try {
         await onProgress?.(message);
@@ -233,6 +239,8 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         }
       };
       try {
+        if (!reviewBatchFits(batch))
+          throw new ResumeAiError({ code: "input-limit" });
         await waitForBudget();
         state.progress = {
           ...state.progress,
@@ -243,8 +251,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         await notify(
           `Reviewing text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
         );
-        state.requests++;
         await update();
+        await waitForBudget();
+        state.requests++;
         let findings = await this.analyzeBatch(batch, cancelled);
         const retryKeys = new Set(
           findings
@@ -270,12 +279,13 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           try {
             await waitForBudget();
             state.progress = { ...state.progress, phase: "recovering" };
-            state.requests++;
             state.plannedRequests++;
             await update();
             await notify(
               `Checking feedback for text sections ${offset + 1}–${offset + batch.length} of ${excerpts.length}.`,
             );
+            await waitForBudget();
+            state.requests++;
             const recovered = await this.analyzeBatch(
               batch,
               cancelled,
@@ -331,6 +341,13 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       } catch (error) {
         cancelled.throwIfAborted();
         const issue = aiFailure(error);
+        state.progress = {
+          ...state.progress,
+          completedParts: offset + batch.length,
+          firstPart: null,
+          lastPart: null,
+          phase: "waiting",
+        };
         recordBatch(0, [issue]);
         await update(issue);
         const recoverable = canContinue(issue);
@@ -365,7 +382,17 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     );
     const schema = z
       .object(
-        Object.fromEntries(Object.keys(items).map((key) => [key, z.string()])),
+        Object.fromEntries(
+          Object.keys(items).map((key) => [
+            key,
+            z
+              .object({
+                verb: z.string(),
+                assessment: z.enum(["same-action", "changes-action"]),
+              })
+              .strict(),
+          ]),
+        ),
       )
       .strict();
     const result = schema.parse(
@@ -378,7 +405,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         20_000,
       ),
     );
-    return Object.keys(items).map((key) => result[key].trim());
+    return Object.keys(items).map((key) =>
+      result[key].assessment === "same-action" ? result[key].verb.trim() : "",
+    );
   }
 
   async suggestRewrite(input: {
@@ -409,7 +438,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         ...(input.relatedFindings?.length && defaultDraft
           ? { addressesRelatedFindings: z.boolean() }
           : {}),
-        replacement: refining ? replacementText : replacementText.nullable(),
+        replacement: replacementText.nullable(),
         question: z.string().max(400).nullable(),
         example: defaultDraft ? exampleText : exampleText.nullable(),
         explanation: z.string().max(600).nullable(),
@@ -427,10 +456,10 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       const { assessment, supportingQuote, ...result } = schema.parse(value);
       const preferDigits =
         !input.detail.trim() ||
-        (/\b(?:digits?|numeric(?:al)?|numerals?|as (?:a )?number|[0-9]+)\b/iu.test(
+        (/\b(?:use|write|prefer|format|convert|render|show|as)\b[^.!?]*\b(?:digits?|numeric(?:al)?|numerals?)\b/iu.test(
           input.detail,
         ) &&
-          !/\b(?:in words|spell(?:ed)? out|spell (?:it|them) out|(?:avoid|no|instead of|without) (?:digits?|numerals?|numbers?))\b/iu.test(
+          !/\b(?:not|avoid|without|instead of|no)\b[^.!?]*\b(?:digits?|numeric(?:al)?|numerals?|[0-9]+)\b|\b(?:words|spell)\b/iu.test(
             input.detail,
           ));
       const format = (text: string | null) =>
@@ -471,7 +500,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       const fallback = rewriteGuidance(rule, input.context, input.before);
       return {
         ...draft,
-        replacement: draft.example ?? draft.replacement?.trim() ?? null,
+        replacement: draft.example,
         needsFactReview: true,
         question: draft.question?.trim() || fallback.question,
       };

@@ -35,6 +35,7 @@ export const rewriteReviewNote = (error?: unknown) => {
 
 export function rewriteGuidance(rule: string, context = "", before = "") {
   if (
+    rule === "supporting-detail" &&
     /clean architecture|modular coding/iu.test(before) &&
     !/\b(?:controllers?|modules?|layers?|separated|extracted|reusable)\b/iu.test(
       before,

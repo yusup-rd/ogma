@@ -480,8 +480,15 @@ test("actual async run persists stages and completes deterministic scoring after
   };
   const text =
     "Alex Morgan alex@example.test Experience Coordinated supply deliveries for three remote camps. Skills Logistics";
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
   const documents = {
-    inspectResume: async () => inspection(text),
+    inspectResume: async () => {
+      await held;
+      return inspection(text);
+    },
     printPdf: async () => Buffer.from("synthetic artifact"),
   };
   const extraction = {
@@ -516,7 +523,11 @@ test("actual async run persists stages and completes deterministic scoring after
     consent.fingerprint,
   );
   assert.equal(started.status, "running");
-  await assert.rejects(service.run("owner", "resume", 1, "pdf", true));
+  await assert.rejects(
+    service.run("owner", "resume", 1, "pdf", true, consent.fingerprint),
+    /progress|running|wait/i,
+  );
+  release();
   for (
     let count = 0;
     count < 100 && rows[0].result.status === "running";

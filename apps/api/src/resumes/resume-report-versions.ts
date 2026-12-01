@@ -11,7 +11,12 @@ const packageVersion = (name: string) =>
     .object({ version: z.string() })
     .parse(
       JSON.parse(
-        readFileSync(readModule.resolve(`${name}/package.json`), "utf8"),
+        readFileSync(
+          name === "docx"
+            ? join(dirname(dirname(readModule.resolve(name))), "package.json")
+            : readModule.resolve(`${name}/package.json`),
+          "utf8",
+        ),
       ),
     ).version;
 const fingerprint = (paths: string[]) => {
@@ -47,7 +52,7 @@ export const reportVersions = {
     ),
   ])}`,
   parserVersion: `pdfjs-${packageVersion("pdfjs-dist")}/mammoth-${packageVersion("mammoth")}/${fingerprint([join(__dirname, "../imports/extract-import-process.js")])}`,
-  rendererVersion: `ogma-${fingerprint([
+  rendererVersion: `docx-${packageVersion("docx")}/ogma-${fingerprint([
     readModule.resolve("@ogma/contracts/resolve-resume"),
     join(
       dirname(readModule.resolve("@ogma/contracts/resolve-resume")),

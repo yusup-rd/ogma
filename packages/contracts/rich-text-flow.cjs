@@ -17,14 +17,14 @@ const paragraphText = (block) =>
     .join("")
     .trim();
 
-// Normalize a render/selection copy, preserving source, IDs, marks and gaps.
-function resumeFlowBlocks(blocks) {
+// Join detected wrapping only during import. Render copies retain authored boundaries.
+function resumeFlowBlocks(blocks, imported = false) {
   const result = [];
   for (const original of blocks) {
     const block = globalThis.structuredClone(original);
     if (block.type !== "paragraph") {
       for (const item of block.content)
-        item.content = resumeFlowBlocks(item.content);
+        item.content = resumeFlowBlocks(item.content, imported);
       result.push(block);
       continue;
     }
@@ -34,7 +34,9 @@ function resumeFlowBlocks(blocks) {
         ? previous.content.at(-1)?.content.at(-1)
         : undefined;
     if (
+      imported &&
       tail?.type === "paragraph" &&
+      (tail.content?.length ?? 0) + (block.content?.length ?? 0) + 1 <= 500 &&
       continuesResumeBullet(paragraphText(tail), paragraphText(block))
     )
       tail.content = [

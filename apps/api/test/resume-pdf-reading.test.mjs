@@ -98,6 +98,13 @@ test("PDF list text stays between its surrounding paragraphs across resume layou
       ])
         assert(text.indexOf(phrase) >= 0, `${layoutId}: ${phrase}`);
       assert(
+        text.indexOf("Tools: TypeScript") <
+          text.indexOf("Applied modular coding practices") &&
+          text.indexOf("Applied modular coding practices") <
+            text.indexOf("Context after the list."),
+        layoutId,
+      );
+      assert(
         text.includes(
           "Applied modular coding practices, reducing errors in new features.",
         ),

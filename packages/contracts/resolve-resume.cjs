@@ -52,7 +52,6 @@ function visibleBulletIds(description, entryId, hidden, projectId) {
 }
 
 function visibleResume(content, hidden) {
-  if (!hidden.size) return content;
   const entries = (id, values) =>
     hidden.has(sectionKey(id))
       ? []

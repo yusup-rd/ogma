@@ -138,6 +138,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           saved.draftRevision,
         )
       : null;
+    let bulletId: string | undefined;
     if (checkpoint) {
       const state = compareReviewedPassage(
         checkpoint.document,
@@ -146,6 +147,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
         checkpoint.revision !== report.draftRevision,
       );
       if (state.status === "changed") return { changed: state };
+      bulletId = state.bulletId;
     }
     const candidates = entryParts.filter(
       (excerpt) =>
@@ -157,7 +159,8 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           ? checkpoint !== null || excerpt.excerpt === anchor.excerpt
           : finding.id.endsWith(`:${excerpt.id}`)),
     );
-    const context = candidates.length === 1 ? candidates[0] : undefined;
+    const context =
+      candidates.length === 1 || bulletId ? candidates[0] : undefined;
     if (!context)
       return { changed: { status: "changed" as const, currentText: null } };
     const included = new Set([context.id]);
@@ -187,7 +190,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
             .join("\n\n");
     let target: RewriteTarget;
     try {
-      target = rewriteTarget(saved.document, anchor);
+      target = rewriteTarget(saved.document, anchor, bulletId);
     } catch {
       throw new BadRequestException(
         "This passage cannot be safely isolated. Open it in Content to edit it directly.",
@@ -471,6 +474,21 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           "AI could not suggest opening verbs. Try again.",
         );
       }
+      const equivalentActions = [
+        ["build", "create", "develop", "implement"],
+        ["built", "created", "developed", "implemented"],
+        ["maintain", "support"],
+        ["maintained", "supported"],
+        ["test", "verify", "validate"],
+        ["tested", "verified", "validated"],
+        ["design", "devise"],
+        ["designed", "devised"],
+        ["improve", "refine", "optimize"],
+        ["improved", "refined", "optimized"],
+      ];
+      const equivalents = equivalentActions.find((group) =>
+        group.includes(verb),
+      ) ?? [verb];
       const chosen = new Set<string>();
       const edits = targets.flatMap((target, index) => {
         const proposed = verbs[index]?.toLowerCase();
@@ -478,6 +496,7 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
           !proposed ||
           !/^[a-z]{2,24}$/u.test(proposed) ||
           proposed === verb ||
+          !equivalents.includes(proposed) ||
           chosen.has(proposed) ||
           (counts.get(proposed) ?? 0) >= 2
         )
@@ -570,10 +589,12 @@ export class ResumeSuggestionsService implements OnModuleDestroy {
       await this.checkpoints.create(
         ownerId,
         resumeId,
-        randomUUID(),
+        id,
         "Before AI suggestion",
         expectedRevision,
       );
+      if (pending.expiresAt <= Date.now() || this.pending.get(id) !== pending)
+        throw new GoneException("This suggestion expired. Generate a new one.");
       const summary = await this.resumes.save(
         ownerId,
         resumeId,

@@ -1,3 +1,4 @@
+import { reviewUnits } from "../dist/resumes/ai/resume-review-text.js";
 import { reportExcerpts } from "../dist/resumes/ai/resume-ai-excerpts.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -183,8 +184,7 @@ test("imported award bullets join uppercase event continuations without consumin
     const description = {
       type: "doc",
       content: [
-        bullet(start),
-        paragraph(continuation),
+        bullet(start + " " + continuation),
         bullet("Received an academic distinction"),
       ],
     };
@@ -207,7 +207,11 @@ test("imported award bullets join uppercase event continuations without consumin
     );
     assert.equal(JSON.stringify(content), original);
     description.content.splice(1, 0, paragraph(""));
-    assert(reportExcerpts(content)[0].context.includes(`${start}\n\n`));
+    assert(
+      reportExcerpts(content)[0].context.includes(
+        `${start} ${continuation}\n\n`,
+      ),
+    );
   }
 });
 
@@ -215,7 +219,7 @@ test("project and education context retains proper names, acronyms and non-Latin
   const content = empty();
   const description = (...lines) => ({
     type: "doc",
-    content: lines.map((text) => rich(text).content[0]),
+    content: rich(lines.join("\n")).content,
   });
   content.projects = [
     {
@@ -319,12 +323,12 @@ test("AI text unwraps soft lines and hard breaks while keeping bullets, labels a
   );
   assert(
     excerpts[1].context.includes(
-      "\n• Built access controls for five user roles.\nLink:",
+      "\n\n• Built access controls for five user roles.\nLink:",
     ),
   );
   assert(
     excerpts[1].context.includes(
-      "Another complete paragraph.\n\nSeparate paragraph",
+      "Another complete paragraph.\n\n\n\nSeparate paragraph",
     ),
   );
   assert.equal(JSON.stringify(content), original);
@@ -398,6 +402,17 @@ test("all consent text reaches bounded AI batches beyond twenty selections and o
     consent.excerpts,
   );
   assert.equal(checks.length, 108);
+  assert.deepEqual(
+    reportSchema
+      .parse({ ...storedReport(), checks })
+      .checks.map((check) => [check.id, check.rating]),
+    consent.excerpts.flatMap((part) =>
+      ["supporting-detail", "ownership", "clarity"].map((rule) => [
+        rule + ":" + part.id,
+        5,
+      ]),
+    ),
+  );
   assert.equal(
     reportSchema.parse({ ...storedReport(), checks }).checks.length,
     108,
@@ -818,6 +833,7 @@ test("provider normalization binds consent to endpoint paths and ports without e
   const values = {
     ...config,
     AI_BASE_URL: " https://provider.example:8443/v1/ ",
+    AI_API_KEY: "unique-credential-sentinel",
   };
   const ai = new ResumeAnalysisAiService({
     get: (key) => values[key],
@@ -839,21 +855,31 @@ test("provider normalization binds consent to endpoint paths and ports without e
       layout,
     ),
   );
+  let creates = 0;
   const service = new ResumeAnalysisService(
     { getRenderSnapshot: async () => ({ draft, layout, revision: 1 }) },
     {},
     {},
-    {},
+    {
+      analysisRun: {
+        create: async () => {
+          creates++;
+          throw new Error("must not persist stale consent");
+        },
+      },
+    },
     ai,
   );
   const first = await service.consent("owner", "resume", 1);
   values.AI_BASE_URL = "https://provider.example:9443/v1";
   const second = await service.consent("owner", "resume", 1);
   assert.notEqual(first.fingerprint, second.fingerprint);
-  assert(!JSON.stringify(first).includes("synthetic-key"));
+  assert(!JSON.stringify(first).includes(values.AI_API_KEY));
   await assert.rejects(
     service.run("owner", "resume", 1, "pdf", true, first.fingerprint),
+    /current excerpts and provider/i,
   );
+  assert.equal(creates, 0);
 });
 
 test("provider errors cancel their response stream", async (context) => {
@@ -906,6 +932,10 @@ test("Word checks have independent renamed headings and linked-text expectations
   assert(expected.text.includes("work.example.test"));
   let renderedWithChromium = false;
   const rows = [];
+  let finished;
+  const done = new Promise((resolve) => {
+    finished = resolve;
+  });
   const db = {
     analysisRun: {
       create: async ({ data }) => rows.push(data),
@@ -915,6 +945,7 @@ test("Word checks have independent renamed headings and linked-text expectations
         );
         if (!target) return { count: 0 };
         Object.assign(target, data);
+        if (data.result.status !== "running") finished();
         return { count: 1 };
       },
     },
@@ -955,12 +986,16 @@ test("Word checks have independent renamed headings and linked-text expectations
     { configuration: () => ({ available: false }) },
   );
   await service.run("owner", "resume", 1, "docx");
-  for (
-    let count = 0;
-    count < 100 && rows[0].result.status === "running";
-    count++
-  )
-    await setImmediate();
+  await Promise.race([
+    done,
+    new Promise((_, reject) => {
+      const timeout = globalThis.setTimeout(
+        () => reject(new Error("DOCX run did not finalize")),
+        5000,
+      );
+      timeout.unref();
+    }),
+  ]);
   assert.equal(rows[0].result.status, "complete");
   assert.equal(renderedWithChromium, false);
   assert.equal(
@@ -980,7 +1015,7 @@ test("labels preserve boundaries on both sides while ordinary wraps join", () =>
     ],
   };
   assert.deepEqual(reviewParagraphs(content), [
-    "Tech: SQL\nBuilt useful reports.",
+    "Tech: SQL\n\nBuilt useful\n\nreports.",
   ]);
 });
 
@@ -1076,4 +1111,14 @@ test("technology label continuations stay contextual while following accomplishm
     ).find((item) => item.id.startsWith("supporting-detail:"));
   assert.equal(check("SQL").rating, null);
   assert.equal(check("Built tools.").rating, 4);
+});
+
+test("metadata scope closes at blank lines and stack lists retain accomplishment targets", () => {
+  assert.equal(
+    reviewUnits("Tools:\nSQL\n\nAutomation notes").at(-1).contextOnly,
+    false,
+  );
+  const units = reviewUnits("Tools:\n• SQL\n• Automated deployments");
+  assert.equal(units[1].contextOnly, true);
+  assert.equal(units[2].contextOnly, false);
 });

@@ -1,4 +1,3 @@
-import { continuesResumeBullet } from "@ogma/contracts/resolve-resume";
 import type {
   RichBlock,
   RichText,
@@ -8,7 +7,7 @@ const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
 const accomplishmentStart =
   /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu;
-const continuesImportedBullet = continuesResumeBullet;
+
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
   !accomplishmentStart.test(line) &&
@@ -60,17 +59,11 @@ const paragraphText = (block: Extract<RichBlock, { type: "paragraph" }>) =>
     .join("")
     .trim();
 
-const reviewBlocks = (blocks: RichBlock[]): string =>
+const reviewBlocks = (blocks: RichBlock[], listItem = false): string =>
   blocks
-    .map((block, index) => {
+    .map((block) => {
       if (block.type === "paragraph") {
-        const previous = blocks[index - 1];
-        const text = paragraphText(block);
-        const previousText =
-          previous && previous.type !== "paragraph"
-            ? reviewBlocks(previous.content.at(-1)?.content ?? [])
-            : "";
-        return `${previous && previous.type !== "paragraph" && !continuesImportedBullet(previousText, text) ? "\n" : ""}${text}`;
+        return paragraphText(block);
       }
       return block.content
         .map((item, index) => {
@@ -78,11 +71,11 @@ const reviewBlocks = (blocks: RichBlock[]): string =>
             block.type === "orderedList"
               ? `${(block.attrs?.start ?? 1) + index}.`
               : "•";
-          return `${marker} ${reviewBlocks(item.content)}`;
+          return `${marker} ${reviewBlocks(item.content, true)}`;
         })
         .join("\n");
     })
-    .join("\n")
+    .join(listItem ? "\n" : "\n\n")
     .trim();
 
 // Imported lines can start with any letter, numeral or proper name. Keep the
@@ -107,7 +100,6 @@ export function reviewUnits(text: string) {
   let offset = 0;
   let previousLabel = false;
   let separated = true;
-  let blankLines = 0;
   let contextScope = false;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
@@ -116,24 +108,20 @@ export function reviewUnits(text: string) {
     const last = units.at(-1);
     const value = line.replace(/^(?:[•●▪*-]|\d+[.)])\s+/u, "");
     const contextBullet: boolean =
-      contextScope && bullet.test(line) && contextContinuation("Tools:", value);
+      contextScope &&
+      bullet.test(line) &&
+      /^[\p{L}\p{N}+#./-]+[,]?$/u.test(value) &&
+      !accomplishmentStart.test(value);
     const continuesContext = Boolean(
-      last?.contextOnly && contextContinuation(last.text, line),
+      !separated && last?.contextOnly && contextContinuation(last.text, line),
     );
-    const importedContinuation = Boolean(
-      last?.bullet &&
-      separated &&
-      blankLines === 1 &&
-      !last.contextOnly &&
-      continuesImportedBullet(last.text, line),
-    );
+    const importedContinuation = false;
     if (!line) {
-      blankLines++;
       separated = true;
       contextScope = false;
     } else if (
       last &&
-      (!separated || importedContinuation) &&
+      !separated &&
       !bullet.test(line) &&
       !label.test(line) &&
       ((!previousLabel && !last.contextOnly) || continuesContext)
@@ -159,7 +147,6 @@ export function reviewUnits(text: string) {
     previousLabel = label.test(line);
     if (line) {
       separated = false;
-      blankLines = 0;
     }
     offset += raw.length + 1;
   }

@@ -356,9 +356,7 @@ export function exportDiagnostics(
     )
       preserved++;
   }
-  const headings = [
-    ...new Set(inspection.headings.map(normalizeReportText).filter(Boolean)),
-  ];
+  const headings = inspection.headings.map(normalizeReportText).filter(Boolean);
   const lines = extracted.text.split(/\r?\n/).map(normalizeReportText);
   let cursor = 0;
   let ordered = 0;
@@ -382,13 +380,21 @@ export function exportDiagnostics(
   };
   const remainingLinks = [...extracted.links];
   const linkProblems: EvidenceAnchor[] = [];
-  const linkMatches = inspection.links.filter((link) => {
+  const unmatchedLinks = inspection.links.filter((link) => {
     const position = remainingLinks.findIndex(
       (target) =>
         labelKey(target.label) === labelKey(link.label) &&
         destinationKey(target.url) === destinationKey(link.url),
     );
-    if (position < 0) {
+    if (position >= 0) {
+      remainingLinks.splice(position, 1);
+      return false;
+    }
+    return true;
+  });
+  const linkMatches = inspection.links.length - unmatchedLinks.length;
+  for (const link of unmatchedLinks) {
+    {
       const destinations = remainingLinks.filter(
         (target) => destinationKey(target.url) === destinationKey(link.url),
       );
@@ -416,11 +422,9 @@ export function exportDiagnostics(
         ),
         ...(format === "pdf" && observed ? { page: observed.page } : {}),
       });
-      return false;
+      if (observed) remainingLinks.splice(remainingLinks.indexOf(observed), 1);
     }
-    remainingLinks.splice(position, 1);
-    return true;
-  }).length;
+  }
   const exportAnchor = (excerpt: string): EvidenceAnchor[] => [
     { section: "export", field: format, excerpt },
   ];

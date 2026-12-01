@@ -83,6 +83,14 @@ export function planReviewBatches(
           batches.push(batch);
           batch = [];
         }
+        if (!fits([unit])) {
+          if (batch.length) {
+            batches.push(batch);
+            batch = [];
+          }
+          batches.push(attachContexts([unit]));
+          continue;
+        }
         batch.push(unit);
       }
     }
@@ -111,3 +119,6 @@ export function planReviewBatches(
   if (batch.length) batches.push(batch);
   return batches;
 }
+
+export const reviewBatchFits = (batch: AnalysisExcerpt[]) =>
+  JSON.stringify(reviewResponse(batch).input).length <= 18000;

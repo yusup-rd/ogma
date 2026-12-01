@@ -15,6 +15,7 @@ const aiIssueSchema = z.object({
     "request-rejected",
     "invalid-response",
     "output-limit",
+    "input-limit",
     "refused",
     "unsupported-evidence",
     "missing-findings",
@@ -47,6 +48,8 @@ function aiIssueMessage(issue) {
       "The AI service rejected the request. Check the server’s model and API settings.",
     "invalid-response":
       "The AI service returned a response Ogma could not read. Try again.",
+    "input-limit":
+      "Some passages and their context are too long for one AI request. Shorten them or review them manually.",
     "output-limit":
       "The AI service stopped before its response was complete. Try again.",
     refused:
@@ -180,6 +183,7 @@ const reportSchema = z.object({
   ai: z.object({
     requested: z.boolean(),
     model: z.string().nullable(),
+    endpoint: z.string().nullable().optional(),
     status: z.enum([
       "not-requested",
       "pending",
@@ -227,6 +231,9 @@ const reportEnvelopeSchema = z.object({
   history: z.array(reportSchema).max(20),
   legacyAvailable: z.boolean(),
   aiAvailable: z.boolean(),
+  aiConfiguration: z
+    .object({ model: z.string().nullable(), endpoint: z.string().nullable() })
+    .optional(),
 });
 const analysisConsentSchema = z.object({
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/),

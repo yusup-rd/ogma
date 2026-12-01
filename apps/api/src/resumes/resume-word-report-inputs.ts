@@ -15,7 +15,10 @@ import {
   contactLabel,
   linkedTextParts,
 } from "../resume-layouts/resume-links";
-import { reportParagraphs } from "./resume-report-content";
+import type {
+  RichBlock,
+  RichText,
+} from "../../../../packages/contracts/resume-content";
 import type { ExportInspection } from "./resume-report-rules";
 
 // Word uses a linear export model. Compare its intended field text, not browser geometry or column headings.
@@ -35,6 +38,29 @@ export function wordReportInputs(
     text.push(parts.map((part) => part.text).join(""));
     for (const part of parts)
       if (part.href) links.push({ url: part.href, label: part.text });
+  };
+  const addRich = (rich: RichText) => {
+    const visit = (blocks: RichBlock[]) => {
+      for (const block of blocks) {
+        if (block.type !== "paragraph") {
+          for (const item of block.content) visit(item.content);
+          continue;
+        }
+        let paragraph = "";
+        for (const node of block.content ?? []) {
+          if (node.type !== "text") {
+            paragraph += "\n";
+            continue;
+          }
+          const parts = linkedTextParts(node.text);
+          paragraph += parts.map((part) => part.text).join("");
+          for (const part of parts)
+            if (part.href) links.push({ url: part.href, label: part.text });
+        }
+        text.push(paragraph);
+      }
+    };
+    visit(rich.content ?? []);
   };
   for (const detail of header.details) {
     const label = contactLabel(detail.kind, detail.value);
@@ -104,14 +130,11 @@ export function wordReportInputs(
         ...(entry.metadata ?? []),
       ])
         add(value);
-      if (entry.description)
-        for (const paragraph of reportParagraphs(entry.description))
-          add(paragraph);
+      if (entry.description) addRich(entry.description);
       for (const skill of entry.skills ?? []) add(skill.name);
       for (const project of entry.workProjects ?? []) {
         add(project.name);
-        for (const paragraph of reportParagraphs(project.description))
-          add(paragraph);
+        addRich(project.description);
       }
     }
   }

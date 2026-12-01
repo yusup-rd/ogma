@@ -129,6 +129,7 @@ function richText(lines: string[]): RichText {
             }
           : paragraph;
       }),
+      true,
     ),
   };
 }

@@ -182,7 +182,7 @@ test("render flow joins imported continuations while preserving inline marks, ID
   ];
   blocks[1].content[0].marks = [{ type: "bold" }];
   const original = JSON.stringify(blocks);
-  const rendered = resumeFlowBlocks(blocks);
+  const rendered = resumeFlowBlocks(blocks, true);
   assert.equal(rendered.length, 2);
   assert.equal(rendered[0].content[0].attrs.id, "bullet-0");
   assert(
@@ -231,11 +231,14 @@ test("repeated stack labels are context, while duplicated accomplishment bullets
 
 test("hiding an imported bullet also hides its continuation without changing the saved source", () => {
   const cv = content(1);
-  cv.experience[0].description.content = [
-    bullet("Built reusable modules for new", 0),
-    p("features."),
-    bullet("Maintained stock reports.", 1),
-  ];
+  cv.experience[0].description.content = resumeFlowBlocks(
+    [
+      bullet("Built reusable modules for new", 0),
+      p("features."),
+      bullet("Maintained stock reports.", 1),
+    ],
+    true,
+  );
   const original = JSON.stringify(cv);
   const resolved = resolveResume(
     {
@@ -286,4 +289,47 @@ test("repeated opening verbs produce a tip outside the score across entries", ()
   assert.deepEqual(scoreReport([...checks, ...tips]), scoreReport(checks));
   cv.projects = [];
   assert.deepEqual(repeatedOpeningTips(reportExcerpts(cv)), []);
+});
+
+test("authored paragraphs survive hidden preceding lists and imported joins honor inline limits", () => {
+  const cv = content(1);
+  cv.experience[0].description.content = [
+    bullet("Built internal tools", 0),
+    p("iOS experience is detailed below."),
+  ];
+  const resolved = resolveResume(
+    {
+      schemaVersion: 1,
+      layoutId: "classic",
+      content: cv,
+      settings: {},
+      hiddenKeyVersion: 2,
+      hidden: [bulletKey("work-0", "bullet-0")],
+    },
+    getResumeLayout("classic"),
+  );
+  assert(JSON.stringify(resolved.content).includes("iOS experience"));
+  for (const count of [498, 499]) {
+    const first = bullet("for", 0);
+    first.content[0].content[0].content = Array.from({ length: count }, () => ({
+      type: "text",
+      text: "for ",
+    }));
+    const blocks = resumeFlowBlocks([first, p("new features")], true);
+    assert.equal(blocks.length, count === 498 ? 1 : 2);
+    assert(blocks[0].content[0].content[0].content.length <= 500);
+  }
+});
+
+test("oversized passages are bounded before consent and retain partial markers", () => {
+  const cv = content(1);
+  const text = "Built tools for staff. ".repeat(1600);
+  cv.experience[0].description.content = [p(text)];
+  const parts = reportExcerpts(cv).filter(
+    (part) => part.section === "experience",
+  );
+  assert(parts.length > 1);
+  assert(parts.every((part) => part.excerpt.length <= 32000));
+  assert.equal(parts[0].partialEnd, true);
+  assert.equal(parts[1].partialStart, true);
 });

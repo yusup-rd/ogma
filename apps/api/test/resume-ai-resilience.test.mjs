@@ -858,7 +858,8 @@ test("a metric correction requests revised text and includes the question the us
     });
     assert.match(body.messages[0].content, /latest instructions/);
     assert.equal(
-      body.response_format.json_schema.schema.properties.replacement.type,
+      body.response_format.json_schema.schema.properties.replacement.anyOf[0]
+        .type,
       "string",
     );
     return new globalThis.Response(
@@ -986,4 +987,185 @@ test("a default draft covering only the selected issue falls back to the combine
     "Built stock reports for purchasing staff to spot inventory discrepancies before ordering.",
   );
   assert.equal(result.needsFactReview, true);
+});
+
+test("contextual batches preserve every target and repeat context when entries split", async () => {
+  const { reportExcerpts } =
+    await import("../dist/resumes/ai/resume-ai-excerpts.js");
+  const { resumeDocumentSchema } =
+    await import("@ogma/contracts/resume-workspace");
+  const p = (text) => ({
+    type: "paragraph",
+    content: [{ type: "text", text }],
+  });
+  const input = resumeDocumentSchema.parse({
+    schemaVersion: 1,
+    layoutId: "classic",
+    settings: {},
+    hidden: [],
+    content: {
+      contact: {
+        firstName: "Alex",
+        lastName: "Morgan",
+        pronouns: "",
+        email: "",
+        phone: "",
+        address: "",
+        website: "",
+        github: "",
+        linkedin: "",
+      },
+      targetTitle: "",
+      summary: "",
+      experience: Array.from({ length: 5 }, (_, entry) => ({
+        id: "work-" + entry,
+        position: "Engineer",
+        employer: "Example",
+        location: "",
+        employmentType: "",
+        startDate: "",
+        endDate: "",
+        current: false,
+        projects: [],
+        description: {
+          type: "doc",
+          content: Array.from({ length: entry === 0 ? 8 : 1 }, (_, i) =>
+            p("Built report " + i + "."),
+          ),
+        },
+      })),
+      education: [],
+      projects: [],
+      skills: [],
+      languages: [],
+      certifications: [],
+      awards: [],
+      volunteering: [],
+      publications: [],
+    },
+  }).content;
+  const targets = reportExcerpts(input),
+    batches = planReviewBatches(targets);
+  assert.deepEqual(
+    batches.flat().map((part) => part.id),
+    targets.map((part) => part.id),
+  );
+  assert(batches.length >= 3);
+  for (const batch of batches) {
+    assert(batch.length * 3 <= 18);
+    assert(new Set(batch.map((part) => part.contextId)).size <= 4);
+    assert(batch[0].context);
+  }
+});
+
+test("oversized singleton is excluded without a provider request and later passages still run", async () => {
+  const input = [
+    {
+      id: "large",
+      section: "experience",
+      field: "description",
+      excerpt: "Built " + "features ".repeat(1300),
+      context: "Built " + "features ".repeat(1300),
+      contextId: "large",
+    },
+    {
+      id: "small",
+      section: "experience",
+      field: "description",
+      excerpt: "Built stock reports.",
+      context: "Built stock reports.",
+      contextId: "small",
+    },
+  ];
+  const ai = service();
+  let calls = 0;
+  ai.structuredResponse = async (_instructions, parts) => {
+    calls++;
+    assert.equal(parts[0].id, "small");
+    return {
+      findings: Object.fromEntries(
+        parts[0].checks.map((check) => [
+          check.key,
+          {
+            assessment: {
+              "supporting-detail": "specific-evidence:5",
+              ownership: "clear-contribution:5",
+              clarity: "clear-language:5",
+            }[check.criterion],
+            confidence: 1,
+            reviewerNote: null,
+          },
+        ]),
+      ),
+    };
+  };
+  let final;
+  const checks = await ai.analyze(input, undefined, undefined, (state) => {
+    final = state;
+  });
+  assert.equal(calls, 1);
+  assert.equal(
+    checks.filter((check) => check.reviewIssue === "input-limit").length,
+    3,
+  );
+  assert.equal(checks.filter((check) => check.rating === 5).length, 3);
+  assert.equal(final.progress.completedParts, 2);
+  assert.equal(final.progress.firstPart, null);
+});
+test("question-only refinements pass the provider response boundary", async () => {
+  const ai = service();
+  ai.structuredResponse = async (_instructions, _input, schema) =>
+    schema.parse({
+      assessment: "insufficient-context:unassessed",
+      supportingQuote: null,
+      replacement: null,
+      question: "Which reports?",
+      example: null,
+      explanation: null,
+      needsFactReview: false,
+    });
+  const result = await ai.suggestRewrite({
+    before: "Built reports.",
+    context: "Built reports.",
+    previousDraft: "Created stock reports.",
+    detail: "Make it clearer.",
+    section: "experience",
+    rule: "clarity",
+    issue: "Name the reports.",
+  });
+  assert.equal(result.replacement, null);
+  assert.equal(result.question, "Which reports?");
+});
+
+test("Retry-After dates retain their delay and respect the daily cap", async (t) => {
+  const { providerFailure } =
+    await import("../dist/resumes/ai/resume-ai-errors.js");
+  t.mock.method(Date, "now", () => 1700000000000);
+  assert.equal(
+    providerFailure(429, {}, new Date(Date.now() + 45000).toUTCString())
+      .retryAfterSeconds,
+    45,
+  );
+  assert.equal(providerFailure(429, {}, "1.5").retryAfterSeconds, 2);
+  assert.equal(
+    providerFailure(429, {}, new Date(Date.now() + 172800000).toUTCString())
+      .retryAfterSeconds,
+    86400,
+  );
+});
+
+test("opening verb candidates require context-specific action equivalence", async () => {
+  const ai = service();
+  ai.structuredResponse = async (_instructions, _input, schema) =>
+    schema.parse({
+      p1: { verb: "Led", assessment: "changes-action" },
+      p2: { verb: "Created", assessment: "same-action" },
+    });
+  assert.deepEqual(
+    await ai.suggestOpeningVerbs(
+      ["Built report filters.", "Built stock dashboards."],
+      [],
+    ),
+    ["", "Created"],
+  );
 });

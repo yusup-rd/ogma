@@ -25,7 +25,10 @@ export interface ResolvedResume {
 
 export function sectionKey(id: "personal" | ResumeSectionId): string;
 export function continuesResumeBullet(previous: string, line: string): boolean;
-export function resumeFlowBlocks(blocks: RichBlock[]): RichBlock[];
+export function resumeFlowBlocks(
+  blocks: RichBlock[],
+  imported?: boolean,
+): RichBlock[];
 export function entryKey(id: string): string;
 export function projectBulletKey(
   entryId: string,

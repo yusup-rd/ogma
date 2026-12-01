@@ -70,5 +70,13 @@ export function providerFailure(
   };
   if (retryAfter && /^\d+(?:\.\d+)?$/.test(retryAfter))
     failure.retryAfterSeconds = Math.min(86400, Math.ceil(Number(retryAfter)));
+  if (retryAfter && failure.retryAfterSeconds === undefined) {
+    const reset = Date.parse(retryAfter);
+    if (Number.isFinite(reset))
+      failure.retryAfterSeconds = Math.min(
+        86400,
+        Math.max(0, Math.ceil((reset - Date.now()) / 1000)),
+      );
+  }
   return failure;
 }

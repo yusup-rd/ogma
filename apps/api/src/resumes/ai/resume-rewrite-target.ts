@@ -75,10 +75,10 @@ function flatten(value: string | RichText) {
     markerEnd: number;
     id?: string;
   }[] = [];
-  const walk = (blocks: RichBlock[]) => {
+  const walk = (blocks: RichBlock[], listItem = false) => {
     for (const [index, block] of blocks.entries()) {
       if (block.type === "paragraph") {
-        if (index > 0 && blocks[index - 1].type !== "paragraph") text += "\n";
+        if (index > 0 && !listItem) text += "\n";
         for (const inline of block.content ?? []) {
           const start = text.length;
           text += inline.type === "text" ? inline.text : "\n";
@@ -98,7 +98,7 @@ function flatten(value: string | RichText) {
               ? `${(block.attrs?.start ?? 1) + index}. `
               : "• ";
           const markerEnd = text.length;
-          walk(item.content);
+          walk(item.content, true);
           items.push({
             start,
             markerEnd,
@@ -130,12 +130,28 @@ function flatten(value: string | RichText) {
 export function rewriteTarget(
   document: ResumeDocument,
   anchor: EvidenceAnchor,
+  bulletId?: string,
 ): RewriteTarget {
   const field = fieldFor(document, anchor);
   const source = flatten(field);
   const quote = anchor.excerpt.replace(/\s+/gu, " ").trim();
-  const at = source.normalized.indexOf(quote);
-  if (!quote || at < 0 || source.normalized.indexOf(quote, at + 1) >= 0)
+  const items = source.items.filter((item) => item.id === bulletId);
+  if (bulletId && items.length !== 1) throw new Error("The bullet changed.");
+  const positions: number[] = [];
+  for (
+    let at = source.normalized.indexOf(quote);
+    quote && at >= 0;
+    at = source.normalized.indexOf(quote, at + 1)
+  ) {
+    if (
+      !bulletId ||
+      (source.map[at] >= items[0].start &&
+        source.map[at + quote.length - 1] < items[0].end)
+    )
+      positions.push(at);
+  }
+  const at = positions[0] ?? -1;
+  if (!quote || positions.length !== 1)
     throw new Error(
       "The quoted passage is missing or repeated. Open it in Content to edit it directly.",
     );
@@ -251,13 +267,13 @@ export function compareReviewedPassage(
     )
       return changed;
     try {
-      const now = rewriteTarget(current, anchor);
+      const now = rewriteTarget(current, anchor, item?.id);
       if (
         normalize(now.before) === normalize(target.before) &&
         (!item?.id ||
           (matches[0].markerEnd <= now.start && now.start < matches[0].end))
       )
-        return { status: "available" as const };
+        return { status: "available" as const, bulletId: item?.id };
     } catch {
       // The original quote normally disappears after a successful rewrite.
     }
@@ -302,6 +318,49 @@ export function applyRewrite(
       field.slice(0, target.start) + replacement + field.slice(target.end);
     return next;
   }
+  const links = source.runs.filter(
+    (run) =>
+      run.node.type === "text" &&
+      run.node.marks?.length &&
+      run.start >= target.start &&
+      run.end <= target.end &&
+      (run.start !== target.start || run.end !== target.end),
+  );
+  if (links.length) {
+    const chunks: { start: number; end: number; text: string }[] = [];
+    let start = target.start,
+      cursor = 0;
+    for (const run of links) {
+      const from = Math.max(run.start, target.start),
+        to = Math.min(run.end, target.end);
+      const text = source.text.slice(from, to);
+      const at = replacement.indexOf(text, cursor);
+      if (at < 0 || replacement.indexOf(text, at + 1) >= 0)
+        throw new Error("The edit cannot preserve the inline link safely.");
+      chunks.push({ start, end: from, text: replacement.slice(cursor, at) });
+      start = to;
+      cursor = at + text.length;
+    }
+    chunks.push({ start, end: target.end, text: replacement.slice(cursor) });
+    let edited = next;
+    for (const chunk of chunks.reverse()) {
+      const value = fieldFor(edited, target.anchor);
+      const before = flatten(value).text.slice(chunk.start, chunk.end);
+      if (before === chunk.text) continue;
+      edited = applyRewrite(
+        edited,
+        {
+          ...target,
+          start: chunk.start,
+          end: chunk.end,
+          before,
+          fieldHash: hash(value),
+        },
+        chunk.text,
+      );
+    }
+    return edited;
+  }
   // Restrict the edit to the changed range, retaining the original inline
   // nodes and marks in the common prefix/suffix (including formatted URLs).
   const beforePoints = Array.from(target.before),
@@ -343,6 +402,24 @@ export function applyRewrite(
   }
   let inserted = insertedText.length === 0;
   const touched = new Set<Paragraph>();
+  if (editStart === editEnd && insertedText) {
+    const boundary =
+      source.runs.find(
+        (run) => run.start === editStart && run.node.type === "text",
+      ) ??
+      source.runs.find(
+        (run) => run.end === editStart && run.node.type === "text",
+      );
+    if (boundary?.node.type === "text") {
+      const nodes = boundary.paragraph.content ?? [];
+      nodes.splice(
+        nodes.indexOf(boundary.node) + (boundary.end === editStart ? 1 : 0),
+        0,
+        { type: "text", text: insertedText },
+      );
+      return next;
+    }
+  }
   for (const run of source.runs) {
     if (
       editStart === editEnd &&
@@ -569,6 +646,15 @@ export function validateRewriteFacts(
   if (
     clauses(after).some((clause) => {
       const match = originals.findIndex((source) => {
+        const relation = (value: string) =>
+          [
+            ...value.matchAll(
+              /\b(by|to|from|at|over|under|about|approximately)\s+(?=[+−-]?\p{Nd})/giu,
+            ),
+          ]
+            .map((match) => match[1].toLowerCase())
+            .join("|");
+        if (relation(source) !== relation(clause)) return false;
         if (numbers(source).join("|") !== numbers(clause).join("|"))
           return false;
         if (numbers(clause).length > 1)
