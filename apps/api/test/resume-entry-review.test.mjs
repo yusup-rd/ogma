@@ -1,3 +1,7 @@
+import {
+  rewriteTarget,
+  applyRewrite,
+} from "../dist/resumes/ai/resume-rewrite-target.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scoreReport } from "@ogma/contracts/resume-report";
@@ -78,6 +82,48 @@ const valuesFor = (excerpts) =>
       ]),
     ),
   );
+
+test("review context separates writing from grouped metadata and retains list labels", () => {
+  const cv = content(1);
+  cv.experience[0].description.content = [
+    p("Tools:"),
+    {
+      type: "bulletList",
+      content: [
+        ...bullet("TypeScript", 0).content,
+        ...bullet("SQL", 1).content,
+      ],
+    },
+    p("Built reports for operations staff."),
+    p("Maintained the reporting service."),
+    p("Tech: TypeScript, SQL"),
+    p("Link: example.test"),
+  ];
+  const units = reportExcerpts(cv);
+  assert.deepEqual(
+    units.map((unit) => unit.excerpt),
+    [
+      "Built reports for operations staff.",
+      "Maintained the reporting service.",
+    ],
+  );
+  assert.equal(
+    units[0].context,
+    "Tools:\n• TypeScript\n• SQL\n\nBuilt reports for operations staff.\n\nMaintained the reporting service.\n\nTech: TypeScript, SQL\nLink: example.test",
+  );
+});
+
+test("project metadata starts after a blank line following the last bullet", () => {
+  const cv = content(2);
+  cv.experience[0].description.content.push(
+    p("Tech: TypeScript, SQL"),
+    p("Link: example.test"),
+  );
+  assert.match(
+    reportExcerpts(cv)[0].context,
+    /• Built report 2 for operations staff\.\n\nTech: TypeScript, SQL\nLink: example\.test$/u,
+  );
+});
 
 test("each complete bullet has its own target while consent retains the entry context once", () => {
   const cv = content();
@@ -332,4 +378,72 @@ test("oversized passages are bounded before consent and retain partial markers",
   assert(parts.every((part) => part.excerpt.length <= 32000));
   assert.equal(parts[0].partialEnd, true);
   assert.equal(parts[1].partialStart, true);
+});
+
+test("rewrites retain repeated marked text outside the changed range", () => {
+  const source = { content: content() };
+  source.content.experience[0].description.content = [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "SQL", marks: [{ type: "bold" }] },
+        {
+          type: "text",
+          text: " reports used SQL and improved SQL workflows with ",
+        },
+        { type: "text", text: "SQL", marks: [{ type: "italic" }] },
+      ],
+    },
+  ];
+  const target = rewriteTarget(source, {
+    section: "experience",
+    entryId: "work-0",
+    field: "description",
+    excerpt: "SQL reports used SQL and improved SQL workflows with SQL",
+  });
+  const result = applyRewrite(
+    source,
+    target,
+    "SQL reports used SQL and simplified SQL workflows with SQL",
+  );
+  const nodes = result.content.experience[0].description.content[0].content;
+  assert.equal(
+    nodes.map((node) => node.text).join(""),
+    "SQL reports used SQL and simplified SQL workflows with SQL",
+  );
+  assert.deepEqual(nodes[0].marks, [{ type: "bold" }]);
+  assert.deepEqual(nodes.at(-1).marks, [{ type: "italic" }]);
+});
+
+test("marked text inside a changed range still requires an unambiguous mapping", () => {
+  const source = { content: content() };
+  source.content.experience[0].description.content = [
+    {
+      type: "paragraph",
+      content: [
+        { type: "text", text: "Built " },
+        { type: "text", text: "SQL", marks: [{ type: "bold" }] },
+        { type: "text", text: " reports." },
+      ],
+    },
+  ];
+  const target = rewriteTarget(source, {
+    section: "experience",
+    entryId: "work-0",
+    field: "description",
+    excerpt: "Built SQL reports.",
+  });
+  assert.throws(
+    () => applyRewrite(source, target, "Created SQL and SQL dashboards."),
+    /preserve the inline link safely/u,
+  );
+  const result = applyRewrite(source, target, "Created SQL dashboards.");
+  const nodes = result.content.experience[0].description.content[0].content;
+  assert.equal(
+    nodes.map((node) => node.text).join(""),
+    "Created SQL dashboards.",
+  );
+  assert.deepEqual(nodes.find((node) => node.text === "SQL").marks, [
+    { type: "bold" },
+  ]);
 });

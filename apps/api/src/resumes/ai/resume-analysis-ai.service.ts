@@ -223,7 +223,10 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         4700 +
         Math.ceil(JSON.stringify(reviewResponse(batch).input).length / 2);
       const waitForBudget = async () => {
-        if (this.remainingTokens < budget && this.tokensResetAt > Date.now()) {
+        while (
+          this.remainingTokens < budget &&
+          this.tokensResetAt > Date.now()
+        ) {
           const delay = this.tokensResetAt - Date.now();
           if (delay > 60_000)
             throw new ResumeAiError({

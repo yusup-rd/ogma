@@ -989,6 +989,44 @@ test("a default draft covering only the selected issue falls back to the combine
   assert.equal(result.needsFactReview, true);
 });
 
+for (const recovery of [false, true]) {
+  test(`shared token resets are rechecked after sleeping during ${recovery ? "recovery" : "normal batches"}`, async (context) => {
+    const ai = service();
+    let calls = 0;
+    let extendedReset = 0;
+    let extension;
+    context.after(() => globalThis.clearTimeout(extension));
+    ai.analyzeBatch = async (parts) => {
+      calls++;
+      if (calls === 1) {
+        ai.remainingTokens = 0;
+        ai.tokensResetAt = Date.now() + 10;
+        extension = globalThis.setTimeout(() => {
+          extendedReset = Date.now() + 400;
+          ai.tokensResetAt = extendedReset;
+        }, 20);
+      } else {
+        assert(extendedReset > 0);
+        assert(Date.now() >= extendedReset);
+      }
+      const valid = validateSemanticFindings(
+        { findings: findings(parts) },
+        parts,
+      );
+      return recovery && calls === 1
+        ? valid.map((check) => ({
+            ...check,
+            rating: null,
+            reviewIssue: "missing-findings",
+          }))
+        : valid;
+    };
+    const checks = await ai.analyze(excerpts(recovery ? 1 : 4));
+    assert.equal(calls, 2);
+    assert(checks.every((check) => check.rating === 5));
+  });
+}
+
 test("contextual batches preserve every target and repeat context when entries split", async () => {
   const { reportExcerpts } =
     await import("../dist/resumes/ai/resume-ai-excerpts.js");
@@ -1051,10 +1089,25 @@ test("contextual batches preserve every target and repeat context when entries s
     targets.map((part) => part.id),
   );
   assert(batches.length >= 3);
+  const splitEntry = batches.filter((batch) =>
+    batch.some((part) => part.contextId === targets[0].contextId),
+  );
+  assert(splitEntry.length > 1);
+  for (const batch of splitEntry) {
+    assert.equal(
+      batch.find((part) => part.contextId === targets[0].contextId).context,
+      targets[0].context,
+    );
+  }
   for (const batch of batches) {
     assert(batch.length * 3 <= 18);
     assert(new Set(batch.map((part) => part.contextId)).size <= 4);
-    assert(batch[0].context);
+    for (const part of batch.filter((part) => part.context !== undefined)) {
+      assert.equal(
+        part.context,
+        targets.find((target) => target.contextId === part.contextId).context,
+      );
+    }
   }
 });
 

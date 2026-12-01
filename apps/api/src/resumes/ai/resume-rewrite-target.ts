@@ -318,10 +318,38 @@ export function applyRewrite(
       field.slice(0, target.start) + replacement + field.slice(target.end);
     return next;
   }
+  // Restrict the edit to the changed range, retaining the original inline
+  // nodes and marks in the common prefix/suffix (including formatted URLs).
+  const beforePoints = Array.from(target.before),
+    afterPoints = Array.from(replacement);
+  let prefix = 0,
+    suffix = 0;
+  while (
+    prefix < beforePoints.length &&
+    prefix < afterPoints.length &&
+    beforePoints[prefix] === afterPoints[prefix]
+  )
+    prefix++;
+  while (
+    suffix < beforePoints.length - prefix &&
+    suffix < afterPoints.length - prefix &&
+    beforePoints[beforePoints.length - 1 - suffix] ===
+      afterPoints[afterPoints.length - 1 - suffix]
+  )
+    suffix++;
+  let editStart = target.start + beforePoints.slice(0, prefix).join("").length;
+  let editEnd =
+    target.end -
+    beforePoints.slice(beforePoints.length - suffix).join("").length;
+  let insertedText = afterPoints
+    .slice(prefix, afterPoints.length - suffix)
+    .join("");
   const links = source.runs.filter(
     (run) =>
       run.node.type === "text" &&
       run.node.marks?.length &&
+      run.start < editEnd &&
+      run.end > editStart &&
       run.start >= target.start &&
       run.end <= target.end &&
       (run.start !== target.start || run.end !== target.end),
@@ -361,32 +389,6 @@ export function applyRewrite(
     }
     return edited;
   }
-  // Restrict the edit to the changed range, retaining the original inline
-  // nodes and marks in the common prefix/suffix (including formatted URLs).
-  const beforePoints = Array.from(target.before),
-    afterPoints = Array.from(replacement);
-  let prefix = 0,
-    suffix = 0;
-  while (
-    prefix < beforePoints.length &&
-    prefix < afterPoints.length &&
-    beforePoints[prefix] === afterPoints[prefix]
-  )
-    prefix++;
-  while (
-    suffix < beforePoints.length - prefix &&
-    suffix < afterPoints.length - prefix &&
-    beforePoints[beforePoints.length - 1 - suffix] ===
-      afterPoints[afterPoints.length - 1 - suffix]
-  )
-    suffix++;
-  let editStart = target.start + beforePoints.slice(0, prefix).join("").length;
-  let editEnd =
-    target.end -
-    beforePoints.slice(beforePoints.length - suffix).join("").length;
-  let insertedText = afterPoints
-    .slice(prefix, afterPoints.length - suffix)
-    .join("");
   const covered = source.runs.reduce(
     (sum, run) =>
       sum +

@@ -26,10 +26,10 @@ const unwrapReviewLines = (value: string) => {
   let context: string | null = null;
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+/gu, " ").trim();
-    // List-to-paragraph imports may leave layout-only blank lines before
-    // metadata. Keep one line break before a labeled stack or link.
+    // Keep metadata together, separated from the preceding writing.
     if (contextLabel.test(line)) {
       while (result.at(-1) === "") result.pop();
+      if (result.length && !context) result.push("");
     }
     const previous = result.at(-1);
     if (
@@ -43,8 +43,9 @@ const unwrapReviewLines = (value: string) => {
     )
       result[result.length - 1] = `${previous} ${line}`;
     else result.push(line);
-    context =
-      context && contextContinuation(context, line)
+    context = !line
+      ? context
+      : context && contextContinuation(context, line)
         ? `${context}\n${line}`
         : contextLabel.test(line)
           ? line
@@ -61,21 +62,35 @@ const paragraphText = (block: Extract<RichBlock, { type: "paragraph" }>) =>
 
 const reviewBlocks = (blocks: RichBlock[], listItem = false): string =>
   blocks
-    .map((block) => {
+    .map((block, index) => {
+      const previous = blocks[index - 1];
+      const separator =
+        index === 0
+          ? ""
+          : listItem ||
+              (block.type !== "paragraph" &&
+                previous?.type === "paragraph" &&
+                contextLabel.test(paragraphText(previous)) &&
+                /^[^:\n]+:\s*$/u.test(paragraphText(previous)))
+            ? "\n"
+            : "\n\n";
       if (block.type === "paragraph") {
-        return paragraphText(block);
+        return separator + paragraphText(block);
       }
-      return block.content
-        .map((item, index) => {
-          const marker =
-            block.type === "orderedList"
-              ? `${(block.attrs?.start ?? 1) + index}.`
-              : "•";
-          return `${marker} ${reviewBlocks(item.content, true)}`;
-        })
-        .join("\n");
+      return (
+        separator +
+        block.content
+          .map((item, index) => {
+            const marker =
+              block.type === "orderedList"
+                ? `${(block.attrs?.start ?? 1) + index}.`
+                : "•";
+            return `${marker} ${reviewBlocks(item.content, true)}`;
+          })
+          .join("\n")
+      );
     })
-    .join(listItem ? "\n" : "\n\n")
+    .join("")
     .trim();
 
 // Imported lines can start with any letter, numeral or proper name. Keep the

@@ -117,6 +117,7 @@ const ResumeCheck = ({
       history: previous?.history ?? [],
       legacyAvailable: previous?.legacyAvailable ?? false,
       aiAvailable: previous?.aiAvailable ?? false,
+      aiConfiguration: previous?.aiConfiguration,
     }));
     setSelectedHistory("");
     setConsent(null);
