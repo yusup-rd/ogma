@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* A disabled control never acknowledges a pointer action. */
+@custom-variant active (&:active:not(:disabled, [aria-disabled="true"], [data-disabled]));
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   --color-canvas: #f6f4ef;
   --color-paper: #ffffff;
@@ -10,6 +20,15 @@
   --color-accent-soft: #f1e8fa;
   --color-line: #e1dcd4;
   --color-preview: #ece8e1;
+  --color-success: #24653e;
+  --color-success-soft: #edf7ef;
+  --color-warning: #855b0a;
+  --color-warning-soft: #fff5d7;
+  --color-danger: #a52b36;
+  --color-danger-hover: #87222c;
+  --color-danger-soft: #fff0f1;
+  --color-status-muted: #626862;
+  --color-status-muted-soft: #efeeeb;
 }
 
 @theme inline {
@@ -121,8 +140,13 @@
     transform 140ms var(--ease-out);
 }
 
+.pressable-action:is(:disabled, [aria-disabled="true"], [data-disabled]) {
+  transition: none;
+}
+
 .pressable-action:active:not(
     :disabled,
+    [data-disabled],
     :focus-visible,
     [aria-disabled="true"]
   ) {

@@ -38,10 +38,10 @@ header { display:grid; gap:.42em; margin-bottom:var(--gap); }
 .rich-text { margin-top:.37em; }
 .rich-text ol { padding-left:1.16em; }
 .rich-text li p { margin:0; }
-.resume-page .rich-text ul { padding-inline-start:.85em; list-style:none; }
-.resume-page .rich-text ul > li { position:relative; padding-inline-start:.95em; }
-.resume-page .rich-text ul > li::before {
-  content:var(--list-marker,"\u2022"); position:absolute; inset-block-start:0; inset-inline-start:0;
+.resume-page .rich-text ul { padding-inline-start:1.8em; list-style:disc outside; }
+.resume-page .rich-text ul > li { padding-inline-start:0; }
+.resume-page .rich-text ul > li::marker {
+  content:var(--list-marker,"\u2022") "\u2002";
   font:inherit; line-height:inherit;
 }
 .head-center.heading-spaced .job .rich-text,.template-crest-projects .projects .rich-text { --list-marker:"\u2014"; }
@@ -379,8 +379,7 @@ img.employer-logo { height:2.3em; object-fit:cover; object-position:center; back
 .template-essential .projects .rich-text { margin-top:calc(3.25 * var(--reference-point)); }
 .template-essential .projects .rich-text p { margin-top:0; }
 .resume-page.template-essential .projects .rich-text > p + p { margin-top:var(--essential-project-paragraph-gap) !important; }
-.template-essential .rich-text ul { padding-inline-start:calc(6 * var(--reference-point)); }
-.template-essential .rich-text ul > li { padding-inline-start:calc(9.65 * var(--reference-point)); }
+.template-essential .rich-text ul { padding-inline-start:calc(15.65 * var(--reference-point)); }
 .template-essential .rich-text strong { font-weight:700; }
 .template-essential .skill-category-label { font-weight:600; }
 .template-essential .skills .entry + .entry { margin-top:var(--essential-skill-gap) !important; }

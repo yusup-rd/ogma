@@ -61,6 +61,7 @@ const WorkProjectsFields = ({
       {projects.map((project, index) => (
         <div
           key={project.id}
+          data-editor-project={project.id}
           className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-paper p-2.5"
         >
           <TextField
@@ -95,7 +96,7 @@ const WorkProjectsFields = ({
           <button
             type="button"
             aria-label={`Remove project ${index + 1}`}
-            className="min-h-9 self-start rounded-md px-2 text-xs font-semibold text-red-800 hover:bg-red-50 active:bg-red-100"
+            className="min-h-9 self-start rounded-md px-2 text-xs font-semibold text-danger hover:bg-danger-soft active:bg-danger-soft"
             onClick={() => {
               onChange(projects.filter(({ id }) => id !== project.id));
               requestAnimationFrame(() => addButton.current?.focus());

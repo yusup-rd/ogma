@@ -55,6 +55,14 @@ export function formatDateTime(iso: string, timeZone?: string) {
   }).format(new Date(iso));
 }
 
+export function formatReportDateTime(iso: string, timeZone?: string) {
+  return new Intl.DateTimeFormat("en", {
+    timeZone,
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(new Date(iso));
+}
+
 export function formatPageCount(pages: number) {
   return `${pages} ${pages === 1 ? "page" : "pages"}`;
 }

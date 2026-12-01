@@ -1,11 +1,11 @@
 import type { ImportReview } from "@ogma/contracts/resume-import";
 import {
-  LuChevronDown,
   LuCircleAlert,
   LuFileCheck2,
   LuFileText,
   LuLink,
 } from "react-icons/lu";
+import { Disclosure } from "@/components/ui/disclosure";
 import { formatPageCount } from "@/lib/formatUtil";
 
 interface ImportSourcePanelProps {
@@ -36,34 +36,34 @@ const ImportSourcePanel = ({ fileName, review }: ImportSourcePanelProps) => {
             </p>
           </div>
         </div>
-        <details className="group border-t border-line">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-medium">
+        <Disclosure
+          variant="plain"
+          className="border-t border-line"
+          contentClassName="p-0"
+          title={
             <span className="inline-flex items-center gap-2">
               <LuFileText aria-hidden="true" className="size-4 text-muted" />
               Extracted text
             </span>
-            <LuChevronDown
-              aria-hidden="true"
-              className="size-4 text-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
-            />
-          </summary>
-          <div className="max-h-96 overflow-auto border-t border-line px-4 py-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
+          }
+        >
+          <div className="max-h-96 overflow-auto px-4 py-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
             {review.text || "No selectable text found."}
           </div>
-        </details>
+        </Disclosure>
         {review.links.length > 0 && (
-          <details className="group border-t border-line">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-medium">
+          <Disclosure
+            variant="plain"
+            className="border-t border-line"
+            contentClassName="p-0"
+            title={
               <span className="inline-flex items-center gap-2">
                 <LuLink aria-hidden="true" className="size-4 text-muted" />
                 Link destinations
               </span>
-              <LuChevronDown
-                aria-hidden="true"
-                className="size-4 text-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
-              />
-            </summary>
-            <ul className="flex max-h-80 flex-col gap-4 overflow-auto border-t border-line p-4 text-sm">
+            }
+          >
+            <ul className="flex max-h-80 flex-col gap-4 overflow-auto p-4 text-sm">
               {review.links.map((link, index) => (
                 <li
                   key={`${link.url}:${index}`}
@@ -76,19 +76,22 @@ const ImportSourcePanel = ({ fileName, review }: ImportSourcePanelProps) => {
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         )}
       </div>
       {review.unmapped && (
-        <details
-          open
-          className="overflow-hidden rounded-2xl border border-accent/20 bg-paper"
+        <Disclosure
+          defaultOpen
+          className="border-accent/20"
+          contentClassName="p-0"
+          title={
+            <span className="inline-flex items-center gap-2 text-accent">
+              <LuCircleAlert aria-hidden="true" className="size-4 shrink-0" />
+              Needs your attention
+            </span>
+          }
         >
-          <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-sm font-semibold text-accent">
-            <LuCircleAlert aria-hidden="true" className="size-4 shrink-0" />
-            Needs your attention
-          </summary>
-          <div className="flex flex-col gap-3 border-t border-line p-4">
+          <div className="flex flex-col gap-3 p-4">
             <p className="text-sm text-muted">
               Place this text in the right section.
             </p>
@@ -96,7 +99,7 @@ const ImportSourcePanel = ({ fileName, review }: ImportSourcePanelProps) => {
               {review.unmapped}
             </div>
           </div>
-        </details>
+        </Disclosure>
       )}
     </aside>
   );

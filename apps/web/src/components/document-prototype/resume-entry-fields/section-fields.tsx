@@ -130,7 +130,7 @@ export const SkillsFields = ({
           />
           <button
             type="button"
-            className="min-h-9 self-start px-1 text-xs font-semibold text-red-800"
+            className="min-h-9 self-start px-1 text-xs font-semibold text-danger"
             onClick={() =>
               patch({
                 skills: entry.skills.filter((item) => item.id !== skill.id),

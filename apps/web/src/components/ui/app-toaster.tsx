@@ -42,10 +42,10 @@ const AppToaster = () => {
         } as CSSProperties
       }
       icons={{
-        success: <LuCircleCheck className="size-5 text-accent" />,
-        error: <LuCircleAlert className="size-5 text-red-700" />,
+        success: <LuCircleCheck className="size-5 text-success" />,
+        error: <LuCircleAlert className="size-5 text-danger" />,
         info: <LuInfo className="size-5 text-accent" />,
-        warning: <LuTriangleAlert className="size-5 text-amber-700" />,
+        warning: <LuTriangleAlert className="size-5 text-warning" />,
       }}
       toastOptions={{
         classNames: {

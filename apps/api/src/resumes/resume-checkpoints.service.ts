@@ -22,6 +22,29 @@ const checkpointFields = {
 export class ResumeCheckpointsService {
   constructor(private readonly database: DatabaseService) {}
 
+  async firstDocumentSinceReview(
+    ownerId: string,
+    resumeId: string,
+    reviewedRevision: number,
+    currentRevision: number,
+  ) {
+    const row = await this.database.resumeCheckpoint.findFirst({
+      where: {
+        resumeId,
+        draftRevision: { gte: reviewedRevision, lt: currentRevision },
+        resume: { ownerId, archivedAt: null },
+      },
+      orderBy: { draftRevision: "asc" },
+      select: { document: true, draftRevision: true },
+    });
+    return row
+      ? {
+          revision: row.draftRevision,
+          document: resumeDocumentSchema.parse(row.document),
+        }
+      : null;
+  }
+
   list(ownerId: string, resumeId: string) {
     return this.database.resumeCheckpoint.findMany({
       where: { resumeId, resume: { ownerId, archivedAt: null } },

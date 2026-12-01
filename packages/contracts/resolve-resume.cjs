@@ -1,4 +1,8 @@
 const {
+  continuesResumeBullet,
+  resumeFlowBlocks,
+} = require("./rich-text-flow.cjs");
+const {
   sectionKey,
   entryKey,
   bulletKey,
@@ -25,7 +29,10 @@ function visibleDescription(value, entryId, hidden, projectId) {
     });
     return content.length ? [{ ...block, content }] : [];
   }
-  return { ...value, content: value.content?.flatMap(filter) };
+  return {
+    ...value,
+    content: resumeFlowBlocks(value.content ?? []).flatMap(filter),
+  };
 }
 
 function visibleBulletIds(description, entryId, hidden, projectId) {
@@ -45,7 +52,6 @@ function visibleBulletIds(description, entryId, hidden, projectId) {
 }
 
 function visibleResume(content, hidden) {
-  if (!hidden.size) return content;
   const entries = (id, values) =>
     hidden.has(sectionKey(id))
       ? []
@@ -171,6 +177,8 @@ function resolveResume(document, template) {
 }
 
 module.exports = {
+  continuesResumeBullet,
+  resumeFlowBlocks,
   sectionKey,
   entryKey,
   bulletKey,

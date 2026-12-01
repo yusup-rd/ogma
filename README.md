@@ -48,4 +48,18 @@ Ogma requests `openid email` for Google and checks the signed token's `sub` agai
 
 ## Optional AI configuration
 
-The planned rewrite and cover letter features will use `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL` from `apps/api/.env.local`. Set these to the credentials, API base URL, and model ID for your OpenAI-compatible provider when those features are implemented. Resume Check works independently of AI.
+Resume Check supports optional, server-side language analysis. Keep your AI API key in `apps/api/.env.local`. This version was developed and tested with Groq using the configuration below:
+
+```dotenv
+AI_API_KEY=<your-ai-api-key>
+AI_BASE_URL=https://api.groq.com/openai/v1
+AI_MODEL=openai/gpt-oss-120b
+```
+
+Restart the API after changing these values. Click **Run Resume Check** to combine PDF checks and AI writing review. A short confirmation offers **View text being sent** before any writing is sent to AI. Use **Check without AI** for PDF checks alone. PDF is used internally without a format label; DOCX downloads remain available separately. When AI is not configured or there is no writing to review, the main action runs PDF checks with an inline explanation. Each AI run includes all supported writing from the resolved CV, excluding contact fields and photos. There is no twenty-part cap or current run allowance. Entry descriptions stay together as review context, including imported lines beginning with names, acronyms, numbers or other scripts. Explicit list markers remain visible, and the CV is not edited. Complete passages are reviewed with their entry context. Oversized selections are bounded before consent and remain visible; targets too large for a provider batch are marked unassessed. The confirmation shows exactly what will be sent. AI requests contain up to four entries and eighteen applicable judgments and paced using available token-limit headers; free-tier runs may take several minutes. Provider failures and unsupported or low-confidence judgments remain visibly unassessed. An incomplete AI review shows a semantic red alert with its recorded reason, and the score is labeled Non-AI score or Partial score so missing AI checks cannot look like a completed combined review. No CV text is changed by analysis. For a writing finding, choose **Suggest a fix**, review the passage and context before generation, then review **Before / After** before applying. Missing facts may produce a clearly flagged illustrative draft and an optional specific question. Check every added detail in Before / After before applying. Applying saves a recovery checkpoint and marks the old report outdated; rerunning remains your choice. Cover-letter flows remain planned work.
+
+Detailed reports include category scores, evidence, suggested next steps, saved history, and actual persisted stages that remain observable after navigation. ATS scores use rubric 2 with provisional weights and summarize completed resume checks; Job Match remains separate. PDF parsing checks use the generated artifact; Word geometry remains unassessed. Earlier rubric 1 reports remain stored for compatibility but are no longer shown in the editor. Run `corepack yarn workspace @ogma/api test` for synthetic scoring, evidence-validation, batching, history, and lifecycle regressions.
+
+A future multi-user milestone will introduce Clerk authentication and weekly AI-run allowances. The owner’s server-assigned superuser account will be exempt from the product quota. Provider rate limits still apply to all accounts; the current private app has no weekly quota.
+
+The editor shows its last acknowledged revision beside the save status, and resume list metadata shows the saved revision. Revisions are version counters; History checkpoints are preserved, restorable snapshots. AI workflow and prompt navigation are documented in [the resume AI folder](apps/api/src/resumes/ai/README.md).

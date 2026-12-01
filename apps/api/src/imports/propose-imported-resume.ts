@@ -1,3 +1,4 @@
+import { resumeFlowBlocks } from "@ogma/contracts/resolve-resume";
 import { randomUUID } from "node:crypto";
 import {
   resumeDocumentSchema,
@@ -106,27 +107,30 @@ const toDate = (value: string) =>
 function richText(lines: string[]): RichText {
   return {
     type: "doc",
-    content: lines.map((line) => {
-      const bullet = /^[•●▪*-]\s+/.test(line);
-      const paragraph = {
-        type: "paragraph" as const,
-        content: [
-          { type: "text" as const, text: line.replace(/^[•●▪*-]\s+/, "") },
-        ],
-      };
-      return bullet
-        ? {
-            type: "bulletList" as const,
-            content: [
-              {
-                type: "listItem" as const,
-                attrs: { id: randomUUID() },
-                content: [paragraph],
-              },
-            ],
-          }
-        : paragraph;
-    }),
+    content: resumeFlowBlocks(
+      lines.map((line) => {
+        const bullet = /^[•●▪*-]\s+/.test(line);
+        const paragraph = {
+          type: "paragraph" as const,
+          content: [
+            { type: "text" as const, text: line.replace(/^[•●▪*-]\s+/, "") },
+          ],
+        };
+        return bullet
+          ? {
+              type: "bulletList" as const,
+              content: [
+                {
+                  type: "listItem" as const,
+                  attrs: { id: randomUUID() },
+                  content: [paragraph],
+                },
+              ],
+            }
+          : paragraph;
+      }),
+      true,
+    ),
   };
 }
 
@@ -168,7 +172,7 @@ export function proposeImportedResume(
   const blankContent = structuredClone(content);
   const lines = text
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => line.replace(/\s+/gu, " ").trim())
     .filter(Boolean);
   const sections = new Map<string, string[]>();
   let section = "header";
@@ -208,6 +212,10 @@ export function proposeImportedResume(
     headerText.match(/\+\d[\d ()-]{6,}\d/)?.[0]?.trim() ?? "";
   const candidates = [
     ...links
+      .map((link) => ({
+        ...link,
+        label: link.label.replace(/\s+/gu, " ").trim(),
+      }))
       .filter(
         (link) =>
           link.page === 1 &&
@@ -268,15 +276,31 @@ export function proposeImportedResume(
       /* Ambiguous links remain in the original source for review. */
     }
   }
+  // Work preferences often sit between a city/country and the next contact.
+  // Keep them with the location, preserving the original separators.
+  const preference =
+    /^(?:remote(?: work)?|hybrid|on[ -]?site|(?:open|willing) to (?:relocate|relocation))$/iu;
+  const locationGroup = (line: string, start: number) => {
+    const parts = line.split(/([•|])/u);
+    let end = start;
+    while (end + 2 < parts.length && preference.test(parts[end + 2].trim()))
+      end += 2;
+    return {
+      text: parts
+        .slice(start, end + 1)
+        .join("")
+        .trim(),
+      end,
+    };
+  };
   const addressLine = header.find((line) =>
     /^(?:address|location)\s*:\s*.+$/i.test(line),
   );
   const labeledAddress = addressLine?.match(
     /^(?:address|location)\s*:\s*(.+)$/i,
   )?.[1];
-  const labeledAddressFragments =
-    labeledAddress?.split(/[•|]/).map((fragment) => fragment.trim()) ?? [];
-  const explicitAddress = labeledAddressFragments[0];
+  const explicitAddress =
+    labeledAddress && locationGroup(labeledAddress, 0).text;
   if (addressLine && explicitAddress && explicitAddress.length <= 240) {
     content.contact.address = explicitAddress;
     addMappedContactToken(explicitAddress);
@@ -287,38 +311,39 @@ export function proposeImportedResume(
     wholeLineTokens.add(prefix + explicitAddress);
     wholeLineContactTokens.set(addressLine, wholeLineTokens);
   } else {
-    const contactLine = header.find((line) =>
-      [...mappedContactTokens].some((token) => token && line.includes(token)),
-    );
-    const fragments =
-      contactLine?.split(/[•|]/).map((fragment) => fragment.trim()) ?? [];
-    const contactFragments = new Set(
-      fragments.flatMap((fragment, index) =>
+    const candidates = header.flatMap((line) => {
+      const parts = line.split(/([•|])/u);
+      const isContact = (value: string) =>
         [...mappedContactTokens].some(
-          (token) => token && fragment.includes(token),
+          (token) => token && value.includes(token),
+        );
+      if (!parts.some(isContact)) return [];
+      return parts.flatMap((part, index) => {
+        if (
+          !part.includes(",") ||
+          !/\p{L}/u.test(part) ||
+          isContact(part) ||
+          /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:https?:\/\/|www\.)|\+?\d[\d ()-]{6,}\d/i.test(
+            part,
+          )
         )
-          ? [index]
-          : [],
-      ),
-    );
-    const addressCandidates = fragments.filter(
-      (fragment, index) =>
-        (contactFragments.has(index - 1) || contactFragments.has(index + 1)) &&
-        fragment.includes(",") &&
-        fragment.length <= 240 &&
-        /\p{L}/u.test(fragment) &&
-        !/[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:https?:\/\/|www\.)|\+?\d[\d ()-]{6,}\d/i.test(
-          fragment,
-        ) &&
-        ![...mappedContactTokens].some(
-          (token) => token && fragment.includes(token),
-        ),
-    );
-    const inlineAddress =
-      addressCandidates.length === 1 ? addressCandidates[0] : undefined;
-    if (inlineAddress && !content.contact.address) {
-      content.contact.address = inlineAddress;
-      addMappedContactToken(inlineAddress, contactLine);
+          return [];
+        const group = locationGroup(line, index);
+        if (
+          group.text.length > 240 ||
+          !(
+            isContact(parts[index - 2] ?? "") ||
+            isContact(parts[group.end + 2] ?? "")
+          )
+        )
+          return [];
+        return [{ address: group.text, line }];
+      });
+    });
+    if (candidates.length === 1) {
+      const { address, line } = candidates[0];
+      content.contact.address = address;
+      addMappedContactToken(address, line);
     }
   }
   const headerRemainder = header

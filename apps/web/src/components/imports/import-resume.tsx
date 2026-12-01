@@ -287,7 +287,7 @@ const ImportResume = () => {
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
+              className="flex items-start gap-3 rounded-xl border border-danger/25 bg-danger-soft p-4 text-sm text-danger"
             >
               <LuCircleAlert
                 aria-hidden="true"

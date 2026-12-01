@@ -47,6 +47,7 @@ import {
   renderLinkedText,
   renderLink,
 } from "./resume-links";
+import { resumeFlowBlocks } from "@ogma/contracts/resolve-resume";
 
 const markElements = { bold: "strong", italic: "em", underline: "u" } as const;
 
@@ -171,9 +172,11 @@ function renderProjectTable(projects: readonly ResumeEntry[]) {
         ]
           .filter(Boolean)
           .map((item) => renderLinkedText(item!))
-          .join(
-            "<br>",
-          )}</span></th><td>${entry.description?.content?.map(richBlock).join("") ?? ""}</td></tr>`,
+          .join("<br>")}</span></th><td>${resumeFlowBlocks(
+          entry.description?.content ?? [],
+        )
+          .map(richBlock)
+          .join("")}</td></tr>`,
     )
     .join("");
   return `<table class="project-table"><thead><tr><th scope="col">Project name</th><th scope="col">Description</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -248,7 +251,7 @@ function renderEntry(
     )
     .join("");
   const description = entry.description?.content?.length
-    ? `<div class="rich-text">${entry.description.content.map(richBlock).join("")}</div>`
+    ? `<div class="rich-text">${resumeFlowBlocks(entry.description.content).map(richBlock).join("")}</div>`
     : "";
   const anchor = `data-preview-anchor="${id}:${escapeText(entry.id)}"`;
   const headingTitle = title

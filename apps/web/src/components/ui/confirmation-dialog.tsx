@@ -93,7 +93,7 @@ const ConfirmationDialog = ({
           <button
             type="submit"
             disabled={pending}
-            className={`min-h-11 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-60 ${confirmation.destructive ? "bg-red-700 hover:bg-red-800" : "bg-accent hover:bg-accent-hover"}`}
+            className={`min-h-11 rounded-lg px-3 text-sm font-semibold text-white disabled:opacity-60 ${confirmation.destructive ? "bg-danger hover:bg-danger-hover" : "bg-accent hover:bg-accent-hover"}`}
           >
             {confirmation.confirmLabel}
           </button>

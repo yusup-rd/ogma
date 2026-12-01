@@ -287,6 +287,7 @@ const ResumesDashboard = ({
                 latest.templateName,
                 pageCount(latest),
               )}
+              {" · "}Revision {latest.draftRevision}
             </p>
             <div className="mt-4 flex flex-wrap gap-2.5 md:mt-7">
               {/* Full page navigation lets the editor guard browser Back. */}
@@ -386,6 +387,10 @@ const ResumesDashboard = ({
                         row.templateName,
                         pageCount(row),
                       )}
+                      {" · "}
+                      <span className="rounded-md bg-canvas px-1.5 py-0.5">
+                        Revision {row.draftRevision}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -487,7 +492,7 @@ const ResumesDashboard = ({
                           variant="secondary"
                           type="button"
                           disabled={busy}
-                          className="text-red-800 hover:bg-red-50"
+                          className="text-danger hover:bg-danger-soft"
                           aria-label={`Delete ${row.title}`}
                         >
                           <LuTrash2 aria-hidden="true" className="size-4" />

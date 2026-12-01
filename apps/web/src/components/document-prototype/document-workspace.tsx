@@ -6,10 +6,12 @@ import {
   LuPalette,
   LuListChecks,
 } from "react-icons/lu";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useCallback, useRef, useState } from "react";
+import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
+import { useResumeFindingFocus } from "@/hooks/resumes/use-resume-finding-focus";
 import type { SavedResume } from "@ogma/contracts/resume-workspace";
 import { ResumeLibraryDialog } from "@/components/content-library/resume-library-dialog";
 import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
@@ -28,10 +30,18 @@ import { ResumePreview } from "./resume-preview";
 const TemplateGallery = dynamic(() =>
   import("./template-gallery").then((module) => module.TemplateGallery),
 );
-const ResumeCheck = dynamic(() =>
-  import("@/components/resumes/resume-check").then(
-    (module) => module.ResumeCheck,
-  ),
+const ResumeCheck = dynamic(
+  () =>
+    import("@/components/resumes/resume-check").then(
+      (module) => module.ResumeCheck,
+    ),
+  {
+    loading: () => (
+      <p role="status" className="text-sm text-muted">
+        Loading Resume Check…
+      </p>
+    ),
+  },
 );
 const TemplateDesignForm = dynamic(() =>
   import("./template-design-form").then((module) => module.TemplateDesignForm),
@@ -69,10 +79,30 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     model.document,
     hasSectionDrafts,
   );
-  const [screen, setScreen] = useState<"Content" | "Design" | "Resume Check">(
-    "Content",
-  );
-  const [checkOpened, setCheckOpened] = useState(false);
+  const searchParams = useSearchParams();
+  const tab = searchParams.get("tab");
+  const screen =
+    tab === "design"
+      ? "Design"
+      : tab === "resume-check"
+        ? "Resume Check"
+        : "Content";
+  const setScreen = (next: "Content" | "Design" | "Resume Check") => {
+    const url = new URL(window.location.href);
+    if (next === "Content") url.searchParams.delete("tab");
+    else
+      url.searchParams.set(
+        "tab",
+        next === "Design" ? "design" : "resume-check",
+      );
+    // Next copies its router state; the workspace history wrapper keeps its
+    // guard position. Passing Next's internal state would bypass URL syncing.
+    window.history.replaceState(null, "", url);
+  };
+  const [findingFocus, setFindingFocus] = useState<EvidenceAnchor | null>(null);
+  const clearFindingFocus = useCallback(() => setFindingFocus(null), []);
+  useResumeFindingFocus(findingFocus, screen, clearFindingFocus);
+  const [checkOpened, setCheckOpened] = useState(screen === "Resume Check");
   const [mobileView, setMobileView] = useState<"Edit" | "Preview">("Edit");
   const [leaving, setLeaving] = useState(false);
   const [leaveAfterPreview, setLeaveAfterPreview] = useState(false);
@@ -183,6 +213,10 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                     : autosave.phase === "saving"
                       ? "Saving…"
                       : "Save failed"}
+              <span title="Last saved revision">
+                {" "}
+                · Revision {autosave.revision}
+              </span>
             </p>
             {autosave.phase === "error" && (
               <button
@@ -334,7 +368,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
 
       <div
         inert={leaving || autosave.lockBusy}
-        className="min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(21rem,34.3%)_minmax(0,1fr)]"
+        className={`min-h-0 flex-1 lg:grid ${screen === "Resume Check" ? "lg:grid-cols-1" : "lg:grid-cols-[minmax(21rem,34.3%)_minmax(0,1fr)]"}`}
       >
         <section
           aria-label="Resume controls"
@@ -444,50 +478,68 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   </p>
                 </div>
                 {model.template && model.style ? (
-                  <TemplateDesignForm
-                    key={previewReset}
-                    sectionOrder={model.order}
-                    gallery={gallery}
-                    template={model.template}
-                    style={model.style}
-                    fonts={model.catalog.fonts}
-                    onChange={model.updateStyle}
-                    onReset={model.resetStyle}
-                  />
+                  <div data-design-controls>
+                    <TemplateDesignForm
+                      key={previewReset}
+                      sectionOrder={model.order}
+                      gallery={gallery}
+                      template={model.template}
+                      style={model.style}
+                      fonts={model.catalog.fonts}
+                      onChange={model.updateStyle}
+                      onReset={model.resetStyle}
+                    />
+                  </div>
                 ) : (
                   gallery
                 )}
               </>
             )}
             <div hidden={screen !== "Resume Check"}>
-              {checkOpened && (
+              {(checkOpened || screen === "Resume Check") && (
                 <ResumeCheck
+                  locked={autosave.locked}
                   resumeId={resume.id}
                   documentKey={JSON.stringify(model.document)}
-                  initialRevision={resume.draftRevision}
-                  initialDocumentKey={JSON.stringify(resume.document)}
+                  savedRevision={autosave.revision}
+                  savedDocumentKey={JSON.stringify(
+                    autosave.savedSnapshot.document,
+                  )}
                   dirty={hasSectionDrafts || autosave.previewChanged}
                   beforeRun={requireSavedSections}
                   onConflict={autosave.reportConflict}
+                  onApplied={(saved) => {
+                    if (autosave.acceptAppliedSuggestion(saved))
+                      model.setDocument(() => saved.document);
+                  }}
+                  onLocate={(anchor) => {
+                    setScreen(
+                      anchor.section === "design" ? "Design" : "Content",
+                    );
+                    setMobileView("Edit");
+                    setFindingFocus(anchor);
+                  }}
                 />
               )}
             </div>
           </div>
         </section>
 
-        <ResumePreview
-          html={model.preview?.html}
-          pages={model.preview?.pages}
-          paper={
-            model.preview?.paper ??
-            (model.style?.paperSize === "letter" ? "Letter" : "A4")
-          }
-          templateName={model.preview?.templateName ?? model.template?.name}
-          mobileVisible={mobileView === "Preview"}
-          hasUnsavedChanges={
-            hasSectionDrafts || (autosave.locked && autosave.previewChanged)
-          }
-        />
+        <div className={screen === "Resume Check" ? "lg:hidden" : "contents"}>
+          <ResumePreview
+            html={model.preview?.html}
+            pages={model.preview?.pages}
+            paper={
+              model.preview?.paper ??
+              (model.style?.paperSize === "letter" ? "Letter" : "A4")
+            }
+            templateName={model.preview?.templateName ?? model.template?.name}
+            mobileVisible={mobileView === "Preview"}
+            hasUnsavedChanges={
+              hasSectionDrafts || (autosave.locked && autosave.previewChanged)
+            }
+          />
+        </div>
       </div>
     </main>
   );

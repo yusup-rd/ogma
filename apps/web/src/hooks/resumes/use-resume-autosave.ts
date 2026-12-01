@@ -45,6 +45,7 @@ export function useResumeAutosave(
   hasSectionDrafts: boolean,
 ) {
   const client = useQueryClient();
+  const [revision, setRevision] = useState(initial.draftRevision);
   const [phase, setPhase] = useState<"saved" | "saving" | "error" | "conflict">(
     "saved",
   );
@@ -101,6 +102,7 @@ export function useResumeAutosave(
         .then(async (result) => {
           await cacheResumeSummary(client, result);
           state.revision = result.draftRevision;
+          setRevision(result.draftRevision);
           state.saved = snapshot;
           setAcknowledged(snapshot);
           if (!state.conflict) setPhase("saved");
@@ -242,6 +244,7 @@ export function useResumeAutosave(
       );
       await cacheResumeSummary(client, result);
       state.revision = result.draftRevision;
+      setRevision(result.draftRevision);
       state.locked = result.locked;
       if (!nextLocked) {
         state.saved = snapshot;
@@ -279,6 +282,7 @@ export function useResumeAutosave(
     phase === "saved" && !matches(acknowledged, { title, document: draft });
 
   return {
+    revision,
     phase: dirty && !locked ? "saving" : phase,
     locked,
     lockBusy,
@@ -303,6 +307,28 @@ export function useResumeAutosave(
     conflictOpen,
     setConflictOpen,
     flush,
+    acceptAppliedSuggestion: (result: SavedResume) => {
+      const state = queue.current;
+      if (
+        state.conflict ||
+        state.request ||
+        state.hasSectionDrafts ||
+        state.changingLock ||
+        result.draftRevision !== state.revision + 1 ||
+        !sameContent(state.latest, state.saved)
+      ) {
+        reportConflict();
+        return false;
+      }
+      const snapshot = { title: result.title, document: result.document };
+      state.saved = snapshot;
+      state.latest = snapshot;
+      state.revision = result.draftRevision;
+      setAcknowledged(snapshot);
+      setRevision(result.draftRevision);
+      setPhase("saved");
+      return true;
+    },
     reloadFromServer,
     saveCopy,
     reportConflict,

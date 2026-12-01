@@ -145,24 +145,32 @@ async function extract(input: { format: "pdf" | "docx"; base64: string }) {
           .object({
             url: z.string().optional(),
             rect: z.array(z.number()).length(4).optional(),
+            overlaidText: z.string().optional(),
           })
           .passthrough()
           .safeParse(annotation);
         if (!link.success || !link.data.url) continue;
         const rect = link.data.rect;
-        const label = rect
-          ? content.items
-              .filter(
-                (item) =>
-                  "str" in item &&
-                  item.transform[4] <= rect[2] &&
-                  item.transform[4] + item.width >= rect[0] &&
-                  item.transform[5] >= rect[1] - 3 &&
-                  item.transform[5] <= rect[3] + 3,
-              )
-              .map((item) => ("str" in item ? item.str : ""))
-              .join(" ")
-          : "";
+        // PDF.js resolves text at glyph level; a text item can span both
+        // the link and neighboring contact details on the same line.
+        const label =
+          link.data.overlaidText ??
+          (rect
+            ? content.items
+                .filter(
+                  (item) =>
+                    "str" in item &&
+                    // Text merely touching a link's edge belongs to its neighbor.
+                    // PDF coordinates can differ slightly after rounding.
+                    Math.min(item.transform[4] + item.width, rect[2]) -
+                      Math.max(item.transform[4], rect[0]) >
+                      Math.min(1, item.width / 2, (rect[2] - rect[0]) / 2) &&
+                    item.transform[5] >= rect[1] - 3 &&
+                    item.transform[5] <= rect[3] + 3,
+                )
+                .map((item) => ("str" in item ? item.str : ""))
+                .join(" ")
+            : "");
         links.push({ url: link.data.url, label, page: number });
       }
       const text = content.items
