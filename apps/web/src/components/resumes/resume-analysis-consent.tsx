@@ -19,9 +19,7 @@ export const ResumeAnalysisConsent = ({
 }: ResumeAnalysisConsentProps) => {
   const entries =
     consent?.excerpts.filter(
-      (excerpt, index, all) =>
-        !excerpt.contextId ||
-        all.findIndex((item) => item.contextId === excerpt.contextId) === index,
+      (excerpt) => excerpt.context !== undefined || !excerpt.contextId,
     ) ?? [];
   return (
     <Dialog.Root

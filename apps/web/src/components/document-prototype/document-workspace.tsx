@@ -478,16 +478,18 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   </p>
                 </div>
                 {model.template && model.style ? (
-                  <TemplateDesignForm
-                    key={previewReset}
-                    sectionOrder={model.order}
-                    gallery={gallery}
-                    template={model.template}
-                    style={model.style}
-                    fonts={model.catalog.fonts}
-                    onChange={model.updateStyle}
-                    onReset={model.resetStyle}
-                  />
+                  <div data-design-controls>
+                    <TemplateDesignForm
+                      key={previewReset}
+                      sectionOrder={model.order}
+                      gallery={gallery}
+                      template={model.template}
+                      style={model.style}
+                      fonts={model.catalog.fonts}
+                      onChange={model.updateStyle}
+                      onReset={model.resetStyle}
+                    />
+                  </div>
                 ) : (
                   gallery
                 )}

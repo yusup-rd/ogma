@@ -11,9 +11,13 @@ import { formatPercent } from "@/lib/formatUtil";
 
 interface ResumeCheckProgressProps {
   report: ResumeReport;
+  hasPreviousReport?: boolean;
 }
 
-export const ResumeCheckProgress = ({ report }: ResumeCheckProgressProps) => {
+export const ResumeCheckProgress = ({
+  report,
+  hasPreviousReport = false,
+}: ResumeCheckProgressProps) => {
   const labelId = useId();
   const running = report.status === "running";
   const aiIncomplete =
@@ -137,8 +141,8 @@ export const ResumeCheckProgress = ({ report }: ResumeCheckProgressProps) => {
             ))}
           </ol>
           <p className="text-xs text-muted">
-            You can leave and return to check progress. Your previous report
-            stays below.
+            You can leave and return to check progress.
+            {hasPreviousReport && " Your previous report stays below."}
           </p>
         </>
       )}

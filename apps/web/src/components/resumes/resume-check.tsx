@@ -69,8 +69,22 @@ const ResumeCheck = ({
     dirty ||
     result?.draftRevision !== savedRevision ||
     savedDocumentKey !== documentKey;
+  const consentChanged =
+    dirty ||
+    Boolean(
+      consent &&
+      (consent.key !== documentKey ||
+        consent.value.expectedRevision !== savedRevision),
+    );
+  const configurationChanged = Boolean(
+    result?.ai.requested &&
+    query.data?.aiConfiguration &&
+    (result.ai.model !== query.data.aiConfiguration.model ||
+      result.ai.endpoint !== query.data.aiConfiguration.endpoint),
+  );
   const stale =
     sourceStale ||
+    configurationChanged ||
     result?.engineVersion !== query.data?.versions.engineVersion ||
     result?.parserVersion !== query.data?.versions.parserVersion ||
     result?.rendererVersion !== query.data?.versions.rendererVersion;
@@ -116,7 +130,7 @@ const ResumeCheck = ({
     setNotice("");
     try {
       if (mode === "confirm") {
-        if (!consent || dirty || consent.key !== documentKey) return;
+        if (!consent || consentChanged) return;
         await start(consent.value.expectedRevision, true);
       } else {
         const revision = await beforeRun();
@@ -202,7 +216,10 @@ const ResumeCheck = ({
         </p>
       )}
       {(error || query.isError) && (
-        <InlineAlert>
+        <div
+          role="alert"
+          className="rounded-lg border border-danger/25 bg-danger-soft p-3 text-sm text-danger"
+        >
           <div className="flex flex-wrap items-center gap-3">
             <span>
               {error || "Report refresh failed. Cached results remain visible."}
@@ -215,7 +232,7 @@ const ResumeCheck = ({
               Refresh status
             </button>
           </div>
-        </InlineAlert>
+        </div>
       )}
       {query.isPending && (
         <p role="status" className="text-sm text-muted">
@@ -223,12 +240,16 @@ const ResumeCheck = ({
         </p>
       )}
       {active && (running || active.status === "complete") && (
-        <ResumeCheckProgress key={`progress:${active.id}`} report={active} />
+        <ResumeCheckProgress
+          key={`progress:${active.id}`}
+          report={active}
+          hasPreviousReport={Boolean(result)}
+        />
       )}
       {active && ["failed", "incomplete"].includes(active.status) && (
         <InlineAlert>{active.message}</InlineAlert>
       )}
-      {!result && !query.isPending && !running && (
+      {!result && query.isSuccess && !running && (
         <div className="flex flex-col gap-2 rounded-2xl border border-dashed border-line bg-canvas p-6">
           <h3 className="font-semibold">
             See the evidence behind your next edit
@@ -269,8 +290,8 @@ const ResumeCheck = ({
       )}
       <ResumeAnalysisConsent
         consent={consent?.value ?? null}
-        changed={dirty || Boolean(consent && consent.key !== documentKey)}
-        busy={starting}
+        changed={consentChanged}
+        busy={busy}
         onClose={() => setConsent(null)}
         onConfirm={() => void perform("confirm")}
       />

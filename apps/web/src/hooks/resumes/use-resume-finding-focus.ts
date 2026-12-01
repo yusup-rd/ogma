@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect } from "react";
 import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
 
@@ -16,9 +17,7 @@ export function useResumeFindingFocus(
       ).find((node) => node.dataset.editorSection === anchor.section);
       const scope =
         anchor.section === "design"
-          ? document.querySelector<HTMLElement>(
-              '[aria-label="Resume controls"]',
-            )
+          ? document.querySelector<HTMLElement>("[data-design-controls]")
           : section;
       if (!scope || scope.closest("[hidden]")) return;
       const sectionToggle = scope.querySelector<HTMLButtonElement>(
@@ -33,7 +32,12 @@ export function useResumeFindingFocus(
         const entry = Array.from(
           scope.querySelectorAll<HTMLElement>("[data-editor-entry]"),
         ).find((node) => node.dataset.editorEntry === anchor.entryId);
-        if (!entry) return;
+        if (!entry) {
+          finished = true;
+          toast.info("This entry is no longer in your resume.");
+          onFocused();
+          return;
+        }
         const toggle = entry.querySelector<HTMLButtonElement>(
           "button[aria-expanded]",
         );
@@ -52,12 +56,14 @@ export function useResumeFindingFocus(
         }
       }
       const control = target.querySelector<HTMLElement>(
-        anchor.section === "summary"
-          ? 'textarea[aria-label="Professional Summary"]'
-          : anchor.field === "description" ||
-              anchor.field.startsWith("project:")
-            ? '[contenteditable="true"][role="textbox"]'
-            : 'textarea, [contenteditable="true"][role="textbox"], input:not([type="checkbox"])',
+        anchor.field === "dates"
+          ? 'input[type="month"], input[type="date"], [data-date-input]'
+          : anchor.section === "summary"
+            ? 'textarea[aria-label="Professional Summary"]'
+            : anchor.field === "description" ||
+                anchor.field.startsWith("project:")
+              ? '[contenteditable="true"][role="textbox"]'
+              : 'textarea, [contenteditable="true"][role="textbox"], input:not([type="checkbox"])',
       );
       if (!control || control.closest("[hidden]")) return;
       finished = true;
@@ -82,7 +88,16 @@ export function useResumeFindingFocus(
       attributeFilter: ["hidden", "aria-expanded", "contenteditable"],
     });
     locate();
-    const timeout = window.setTimeout(() => observer.disconnect(), 8000);
+    const timeout = window.setTimeout(() => {
+      observer.disconnect();
+      if (!finished) {
+        finished = true;
+        toast.info(
+          "This field could not be opened. Find it in Content or Design.",
+        );
+        onFocused();
+      }
+    }, 8000);
     return () => {
       finished = true;
       observer.disconnect();
