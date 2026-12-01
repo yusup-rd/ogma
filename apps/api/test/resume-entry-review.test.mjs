@@ -125,6 +125,41 @@ test("project metadata starts after a blank line following the last bullet", () 
   );
 });
 
+test("multiword tools retain labeled scope until an accomplishment or blank line", () => {
+  for (const type of ["bulletList", "orderedList"]) {
+    const cv = content(1);
+    cv.experience[0].description.content = [
+      p("Tools:"),
+      {
+        type,
+        content: [
+          "SQL",
+          "Visual Studio Code",
+          "GitHub Actions",
+          "TypeScript",
+          "Automated report delivery",
+          "Built reports for operations staff",
+          "Docker",
+        ].flatMap((text, index) => bullet(text, index).content),
+      },
+      p("Tools:"),
+      { type, content: bullet("Visual Studio Code", 6).content },
+      p(""),
+      { type, content: bullet("Independent project", 7).content },
+    ];
+    const marker = (number) => (type === "orderedList" ? `${number}.` : "•");
+    assert.deepEqual(
+      reportExcerpts(cv).map((unit) => unit.excerpt),
+      [
+        `${marker(5)} Automated report delivery`,
+        `${marker(6)} Built reports for operations staff`,
+        `${marker(7)} Docker`,
+        `${marker(1)} Independent project`,
+      ],
+    );
+  }
+});
+
 test("each complete bullet has its own target while consent retains the entry context once", () => {
   const cv = content();
   const long =

@@ -6,7 +6,7 @@ import type {
 const contextLabel =
   /^(?:tech|technology|technologies|tech\s*stack|stack|links?|tools|skills)\s*:(?:\s|$)/iu;
 const accomplishmentStart =
-  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized)\b/iu;
+  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|applied|used|supported|handled|wrote|authored|organized|automated)\b/iu;
 
 const contextContinuation = (context: string, line: string) =>
   Boolean(line) &&
@@ -125,7 +125,7 @@ export function reviewUnits(text: string) {
     const contextBullet: boolean =
       contextScope &&
       bullet.test(line) &&
-      /^[\p{L}\p{N}+#./-]+[,]?$/u.test(value) &&
+      /^[\p{L}\p{N}+#./-]+(?:\s+[\p{L}\p{N}+#./-]+)*[,]?$/u.test(value) &&
       !accomplishmentStart.test(value);
     const continuesContext = Boolean(
       !separated && last?.contextOnly && contextContinuation(last.text, line),
