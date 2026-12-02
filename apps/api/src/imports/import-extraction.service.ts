@@ -6,6 +6,7 @@ import {
 import { join } from "node:path";
 import { fork, type ChildProcess } from "node:child_process";
 import { z } from "zod";
+import { pdfReadingSchema } from "./pdf-reading-data";
 
 const uploadSchema = z.object({
   format: z.enum(["pdf", "docx"]),
@@ -23,13 +24,14 @@ const extractionSchema = z.object({
     }),
   ),
   requiresManualEntry: z.boolean(),
+  readingPages: pdfReadingSchema.optional(),
 });
 
 @Injectable()
 export class ImportExtractionService {
   private extracting = false;
 
-  async extract(body: unknown) {
+  async extract(body: unknown, inspectReadingOrder = false) {
     const input = uploadSchema.safeParse(body);
     if (
       !input.success ||
@@ -90,7 +92,7 @@ export class ImportExtractionService {
               ),
             );
           });
-          parser.send(input.data);
+          parser.send({ ...input.data, inspectReadingOrder });
         },
       );
     } finally {

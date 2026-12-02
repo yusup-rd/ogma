@@ -1,6 +1,7 @@
 import mammoth from "mammoth";
 import { inflateRawSync } from "node:zlib";
 import { z } from "zod";
+import type { PdfReadingPage } from "./pdf-reading-data";
 
 const maxTextLength = 200_000;
 
@@ -84,7 +85,11 @@ function validateWordArchive(buffer: Buffer) {
   if (!hasDocument) throw new Error("Missing Word document");
 }
 
-async function extract(input: { format: "pdf" | "docx"; base64: string }) {
+async function extract(input: {
+  format: "pdf" | "docx";
+  base64: string;
+  inspectReadingOrder?: boolean;
+}) {
   const bytes = Buffer.from(input.base64, "base64");
   if (input.format === "docx") {
     validateWordArchive(bytes);
@@ -134,11 +139,64 @@ async function extract(input: { format: "pdf" | "docx"; base64: string }) {
     const document = await task.promise;
     if (document.numPages > 30) throw new Error("Too many pages");
     const pages: string[] = [];
+    const readingPages: PdfReadingPage[] = [];
     const links: { url: string; label: string; page: number }[] = [];
     let length = 0;
     for (let number = 1; number <= document.numPages; number++) {
       const page = await document.getPage(number);
-      const content = await page.getTextContent();
+      const content = await page.getTextContent({
+        includeMarkedContent: input.inspectReadingOrder ?? false,
+      });
+      if (input.inspectReadingOrder) {
+        const viewport = page.getViewport({ scale: 1 });
+        const runs: PdfReadingPage["runs"] = [];
+        const stack: (string | null)[] = [];
+        for (const item of content.items) {
+          if (!("str" in item)) {
+            if (item.type === "endMarkedContent") stack.pop();
+            else stack.push(item.id ?? null);
+            continue;
+          }
+          const [x, baseline] = viewport.convertToViewportPoint(
+            item.transform[4],
+            item.transform[5],
+          );
+          runs.push({
+            text: item.str,
+            x,
+            y: baseline - item.height,
+            width: item.width,
+            height: item.height,
+            direction: item.dir,
+            transform: item.transform,
+            markedId: stack.findLast((id) => id !== null) ?? null,
+          });
+        }
+        const tree = await page.getStructTree();
+        const tags: NonNullable<PdfReadingPage["tags"]> = [];
+        const walk = (
+          node: NonNullable<typeof tree>,
+          roles: string[],
+          depth: number,
+        ) => {
+          if (depth > 90) throw new Error("Structure too deep");
+          for (const child of node.children) {
+            if ("type" in child) {
+              if (child.type === "content") tags.push({ id: child.id, roles });
+            } else {
+              walk(child, [...roles, child.role], depth + 1);
+            }
+          }
+        };
+        if (tree) walk(tree, [tree.role], 0);
+        readingPages.push({
+          page: number,
+          width: viewport.width,
+          height: viewport.height,
+          runs,
+          tags: tree ? tags : null,
+        });
+      }
       const annotations: unknown[] = await page.getAnnotations();
       for (const annotation of annotations) {
         const link = z
@@ -186,6 +244,7 @@ async function extract(input: { format: "pdf" | "docx"; base64: string }) {
     return {
       links,
       text: pages.join("\n\n"),
+      ...(input.inspectReadingOrder ? { readingPages } : {}),
       pageCount: document.numPages,
       warnings: pages.some((page) => !page.trim())
         ? [
@@ -200,7 +259,11 @@ async function extract(input: { format: "pdf" | "docx"; base64: string }) {
 
 process.once("message", (message: unknown) => {
   const input = z
-    .object({ format: z.enum(["pdf", "docx"]), base64: z.string() })
+    .object({
+      format: z.enum(["pdf", "docx"]),
+      base64: z.string(),
+      inspectReadingOrder: z.boolean().optional(),
+    })
     .parse(message);
   void extract(input)
     .then((result) => {

@@ -323,7 +323,7 @@ test("AI text unwraps soft lines and hard breaks while keeping bullets, labels a
   );
   assert(
     excerpts[1].context.includes(
-      "\n\n• Built access controls for five user roles.\nLink:",
+      "\n\n• Built access controls for five user roles.\n\nLink:",
     ),
   );
   assert(
@@ -1065,7 +1065,7 @@ test("hard breaks retain bullet and label starts but ordinary hard wraps rejoin"
     ],
   };
   assert.deepEqual(reviewParagraphs(rich), [
-    "Built useful reports.\n• Fixed defects.\nTech: SQL\nMaintained tools.",
+    "Built useful reports.\n• Fixed defects.\n\nTech: SQL\nMaintained tools.",
   ]);
 });
 

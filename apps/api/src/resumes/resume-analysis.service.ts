@@ -351,10 +351,13 @@ export class ResumeAnalysisService implements OnModuleInit {
           : await renderResumeWord(snapshot.draft, snapshot.layout);
       report.artifactFingerprint = hash(bytes);
       await stage("parsing");
-      const extracted = await this.extraction.extract({
-        format: report.format,
-        base64: bytes.toString("base64"),
-      });
+      const extracted = await this.extraction.extract(
+        {
+          format: report.format,
+          base64: bytes.toString("base64"),
+        },
+        report.format === "pdf",
+      );
 
       report.checks = exportDiagnostics(
         snapshot.draft.content,

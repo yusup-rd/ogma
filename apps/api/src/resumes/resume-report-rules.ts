@@ -7,6 +7,8 @@ import {
 } from "@ogma/contracts/resume-report";
 import type { DraftContent } from "../../../../packages/contracts/resume-content";
 import { contactHref } from "../resume-layouts/resume-links";
+import type { PdfReadingPage, ReadingUnit } from "../imports/pdf-reading-data";
+import { inspectReadingOrder } from "./resume-reading-order";
 import {
   reportTextAnchors,
   truncateReportExcerpt,
@@ -287,6 +289,7 @@ export function repeatedOpeningTips(
 }
 
 export interface ExportInspection {
+  readingUnits?: ReadingUnit[];
   text: string;
   headings: string[];
   overflow: boolean;
@@ -296,6 +299,7 @@ export interface ExportInspection {
   links: { url: string; label: string }[];
 }
 export interface ExtractedArtifact {
+  readingPages?: PdfReadingPage[];
   text: string;
   pageCount: number | null;
   links: { url: string; label: string; page: number }[];
@@ -306,6 +310,10 @@ export function exportDiagnostics(
   extracted: ExtractedArtifact,
   format: "pdf" | "docx",
 ): ReportDiagnostic[] {
+  const reading = inspectReadingOrder(
+    format === "pdf" ? inspection.readingUnits : [],
+    format === "pdf" ? extracted.readingPages : [],
+  );
   // Count token occurrences: one occurrence cannot stand in for arbitrarily many missing words.
   const tokens = (text: string) =>
     text
@@ -460,9 +468,10 @@ export function exportDiagnostics(
     ),
     diagnostic(
       "entry-reading-order",
-      null,
-      "Ogma does not yet automatically verify the reading order within entries or across columns. This is a limitation of this check, not a problem found in your resume.",
-      "Check that entries and columns read in the right order in your downloaded resume. This check does not affect your score.",
+      reading.rating,
+      reading.reason,
+      "Check the affected entry and page in the downloaded resume. If its extracted text changes order, try another layout. Unsupported measurements do not affect your score.",
+      reading.evidence,
     ),
     diagnostic(
       "links",
