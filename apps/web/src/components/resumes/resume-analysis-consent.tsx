@@ -5,6 +5,7 @@ import { DialogFrame } from "@/components/ui/dialog-frame";
 
 interface ResumeAnalysisConsentProps {
   consent: AnalysisConsent | null;
+  uploaded?: boolean;
   changed: boolean;
   busy: boolean;
   onClose: () => void;
@@ -12,6 +13,7 @@ interface ResumeAnalysisConsentProps {
 }
 export const ResumeAnalysisConsent = ({
   consent,
+  uploaded = false,
   changed,
   busy,
   onClose,
@@ -48,8 +50,9 @@ export const ResumeAnalysisConsent = ({
           Run Resume Check with AI?
         </Dialog.Title>
         <Dialog.Description className="text-sm leading-relaxed text-muted">
-          AI will review your resume’s writing. Contact fields and photos are
-          excluded. Your CV won’t be changed.
+          {uploaded
+            ? "AI will review the extracted passages below. Unclassified text may include contact details; review the text before sending. Your file won't be changed."
+            : "AI will review your resume's writing. Contact fields and photos are excluded. Your CV won't be changed."}
         </Dialog.Description>
         <Disclosure title="View text being sent" className="bg-canvas">
           <p className="pb-3 text-xs text-muted">

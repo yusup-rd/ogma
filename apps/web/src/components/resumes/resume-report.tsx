@@ -29,6 +29,7 @@ import type { SavedResume } from "@ogma/contracts/resume-workspace";
 
 interface ResumeReportViewProps {
   report: ResumeReport;
+  uploaded?: boolean;
   stale: boolean;
   savedRevision: number;
   onLocate: (anchor: EvidenceAnchor) => void;
@@ -40,6 +41,7 @@ interface ResumeReportViewProps {
 }
 export const ResumeReportView = ({
   report,
+  uploaded = false,
   stale,
   savedRevision,
   onLocate,
@@ -261,7 +263,9 @@ export const ResumeReportView = ({
               report.draftRevision +
               ". You can still improve passages that match the report."
             : "This report uses an earlier checker version. Suggestions are still available for this saved resume."
-          : "Checked this saved draft."}{" "}
+          : uploaded
+            ? "Checked the original uploaded file. Only supported measurements contribute to the score."
+            : "Checked this saved draft."}{" "}
       </p>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)] lg:items-start">
         <nav
@@ -381,7 +385,7 @@ export const ResumeReportView = ({
                       <blockquote className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
                         {anchor.excerpt || "This field is empty."}
                       </blockquote>
-                      {anchor.section !== "export" && (
+                      {!uploaded && anchor.section !== "export" && (
                         <button
                           type="button"
                           onClick={() => onLocate(anchor)}
@@ -412,7 +416,8 @@ export const ResumeReportView = ({
                     : detail.action}
                 </p>
               </div>
-              {detail.source === "advisory" &&
+              {!uploaded &&
+                detail.source === "advisory" &&
                 detail.id.startsWith("opening-verb:") && (
                   <OpeningVerbFix
                     key={report.id + detail.id}
@@ -425,20 +430,22 @@ export const ResumeReportView = ({
                     onApplied={onApplied}
                   />
                 )}
-              {detail.source === "ai" && detail.state === "needs-attention" && (
-                <ResumeSuggestion
-                  key={`${report.id}:${detail.id}:${savedRevision}`}
-                  resumeId={resumeId}
-                  reportId={report.id}
-                  checkId={detail.id}
-                  disabled={dirty}
-                  locked={locked}
-                  savedRevision={savedRevision}
-                  olderReport={savedRevision !== report.draftRevision}
-                  beforeRun={beforeRun}
-                  onApplied={onApplied}
-                />
-              )}
+              {!uploaded &&
+                detail.source === "ai" &&
+                detail.state === "needs-attention" && (
+                  <ResumeSuggestion
+                    key={`${report.id}:${detail.id}:${savedRevision}`}
+                    resumeId={resumeId}
+                    reportId={report.id}
+                    checkId={detail.id}
+                    disabled={dirty}
+                    locked={locked}
+                    savedRevision={savedRevision}
+                    olderReport={savedRevision !== report.draftRevision}
+                    beforeRun={beforeRun}
+                    onApplied={onApplied}
+                  />
+                )}
             </article>
           )}
         </div>
@@ -472,8 +479,9 @@ export const ResumeReportView = ({
             {report.skills.length
               ? report.skills.join(", ")
               : "No skills included."}{" "}
-            These are extracted from the saved CV, not inferred or matched to a
-            job.
+            {uploaded
+              ? "These are detected in the uploaded text, not inferred or matched to a job."
+              : "These are extracted from the saved CV, not inferred or matched to a job."}
           </p>
         </div>
       </Disclosure>
