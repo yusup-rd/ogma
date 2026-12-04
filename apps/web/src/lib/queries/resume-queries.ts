@@ -92,7 +92,7 @@ export async function cacheResumeSummary(
   ]);
   void client.invalidateQueries({
     queryKey: queryKeys.savedResume(summary.id),
-    refetchType: "none",
+    refetchType: "active",
   });
   for (const archived of [false, true]) {
     client.setQueryData<ResumeSummary[]>(
