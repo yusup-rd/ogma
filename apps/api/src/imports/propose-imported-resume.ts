@@ -104,6 +104,18 @@ const toDate = (value: string) =>
       ? value
       : "";
 
+const workHeaderLine = (line: string) =>
+  Boolean(line) && line.length <= 240 && !/^[•●▪*-]\s|[.!?]$/u.test(line);
+const workRoleLine = (line: string) =>
+  workHeaderLine(line) &&
+  /\b(?:engineer|developer|manager|designer|analyst|consultant|specialist|coordinator|director|assistant|officer|intern|full[- ]time|part[- ]time|contract|freelance)\b/iu.test(
+    line,
+  );
+const workDescriptionStart = (line: string) =>
+  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|supported|automated)\b/iu.test(
+    line,
+  );
+
 function richText(lines: string[]): RichText {
   return {
     type: "doc",
@@ -381,26 +393,54 @@ export function proposeImportedResume(
   const work = sections.get("experience") ?? [];
   const starts = [
     ...new Set(
-      work.flatMap((line, index) =>
-        dateRange.test(line)
-          ? [
-              index > 0 && !line.replace(dateRange, "").trim()
-                ? index - 1
-                : index,
-            ]
-          : [],
-      ),
+      work.flatMap((line, index) => {
+        const dates = line.match(dateRange);
+        if (!dates) return [];
+        // Some layouts use role / employer / date-and-location rows. Others
+        // put the role above an employer/date row or below a standalone date.
+        if (
+          dates.index === 0 &&
+          index > 1 &&
+          workRoleLine(work[index - 2]) &&
+          workHeaderLine(work[index - 1])
+        )
+          return [index - 2];
+        if (
+          index > 0 &&
+          (!line.replace(dateRange, "").trim() || workRoleLine(work[index - 1]))
+        )
+          return [index - 1];
+        return [index];
+      }),
     ),
   ];
   if (!starts.length && work.length)
     unmapped.push("EXPERIENCE\n" + work.join("\n"));
+  if (starts[0] > 0)
+    unmapped.push("EXPERIENCE\n" + work.slice(0, starts[0]).join("\n"));
   for (let index = 0; index < starts.length; index++) {
     const chunk = work.slice(starts[index], starts[index + 1]);
     const dateIndex = chunk.findIndex((line) => dateRange.test(line));
     const match = chunk[dateIndex]?.match(dateRange);
-    const employer = chunk[0]?.replace(dateRange, "").trim() ?? "";
-    const role = chunk[dateIndex + 1] ?? "";
-    if (!match || !employer || !role) {
+    const datedEmployer = chunk[dateIndex]?.replace(dateRange, "").trim() ?? "";
+    const separateRoleAndEmployer = dateIndex > 1 && workRoleLine(chunk[0]);
+    const roleBeforeDate =
+      separateRoleAndEmployer || (dateIndex > 0 && Boolean(datedEmployer));
+    const employer = separateRoleAndEmployer
+      ? chunk[1]
+      : roleBeforeDate
+        ? datedEmployer
+        : (chunk[0]?.replace(dateRange, "").trim() ?? "");
+    const role = chunk[roleBeforeDate ? 0 : dateIndex + 1] ?? "";
+    // Exported layouts can put the role above the employer/date row. Never
+    // consume an accomplishment as a guessed role when that row is ambiguous.
+    if (
+      !match ||
+      !employer ||
+      !role ||
+      workDescriptionStart(role) ||
+      /^[•●▪*-]\s|[.!?]$/u.test(role)
+    ) {
       if (chunk.length) unmapped.push("EXPERIENCE\n" + chunk.join("\n"));
       continue;
     }
@@ -409,10 +449,13 @@ export function proposeImportedResume(
       /^(Full[- ]time|Part[- ]time|Internship|Contract|Freelance|Temporary|Self[- ]employed)(?:\s+(.+))?$/i,
     );
     const employmentType = employmentMatch?.[1] ?? employment;
-    const location = chunk[dateIndex + 2] ?? "";
+    const descriptionIndex = dateIndex + (roleBeforeDate ? 1 : 2);
+    const location = chunk[descriptionIndex] ?? "";
     const hasLocation =
+      workHeaderLine(location) &&
       location.length < 100 &&
-      !/^[•*-]|tech stack/i.test(location) &&
+      !workDescriptionStart(location) &&
+      !/^tech stack\b/i.test(location) &&
       location.includes(",");
     content.experience.push({
       id: randomUUID(),
@@ -423,7 +466,9 @@ export function proposeImportedResume(
       startDate: toDate(match[1]),
       endDate: toDate(match[2]),
       current: /present|current/i.test(match[2]),
-      description: richText(chunk.slice(dateIndex + (hasLocation ? 3 : 2))),
+      description: richText(
+        chunk.slice(descriptionIndex + (hasLocation ? 1 : 0)),
+      ),
     });
   }
   const languageLines: string[] = [];

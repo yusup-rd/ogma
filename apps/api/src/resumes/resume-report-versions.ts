@@ -30,6 +30,7 @@ export const reportVersions = {
   engineVersion: `${engineVersion}-${fingerprint([
     ...[
       "resume-analysis.service.js",
+      "uploaded-resume-check.service.js",
       "ai/resume-analysis-ai.service.js",
       "resume-report-content.js",
       "ai/resume-review-text.js",
@@ -46,6 +47,7 @@ export const reportVersions = {
       "resume-word-report-inputs.js",
     ].map((file) => join(__dirname, file)),
     readModule.resolve("@ogma/contracts/resume-report"),
+    join(__dirname, "../imports/propose-imported-resume.js"),
     readModule.resolve("@ogma/contracts/resolve-resume"),
     join(
       dirname(readModule.resolve("@ogma/contracts/resolve-resume")),
