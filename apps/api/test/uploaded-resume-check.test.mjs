@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { Document, Packer, Paragraph } from "docx";
 import { ImportExtractionService } from "../dist/imports/import-extraction.service.js";
+import { proposeImportedResume } from "../dist/imports/propose-imported-resume.js";
 import { UploadedResumeCheckService } from "../dist/resumes/uploaded-resume-check.service.js";
 import { ResumeAnalysisService } from "../dist/resumes/resume-analysis.service.js";
 import { diagnostic } from "../dist/resumes/resume-report-rules.js";
@@ -311,6 +312,111 @@ test("an unmarked accomplishment is never consumed as a role or comma-separated 
   }
 });
 
+test("commas in unmarked accomplishments do not turn them into locations", async () => {
+  for (const passage of [
+    "Coordinated releases, improving reliability",
+    "Resolved incidents, restoring service",
+    "Oversaw delivery, saving review time",
+  ]) {
+    const { uploads, upload } = setup(
+      fixture(
+        `Jordan Example\nEXPERIENCE\nSoftware Engineer\nExample Company 01/2022 - Present\n${passage}`,
+      ),
+    );
+    try {
+      const review = await upload();
+      const consent = uploads.consent("owner", review.id);
+      assert.ok(
+        consent.excerpts.some(
+          (excerpt) =>
+            excerpt.section === "experience" &&
+            excerpt.excerpt.includes(passage),
+        ),
+      );
+    } finally {
+      uploads.onModuleDestroy();
+    }
+  }
+  for (const [source, expected] of [
+    ["London, UK", "London, UK"],
+    ["Location: Halifax, Nova Scotia", "Halifax, Nova Scotia"],
+    ["Remote", "Remote"],
+  ]) {
+    const proposal = proposeImportedResume(
+      `Jordan Example\nEXPERIENCE\nSoftware Engineer\nExample Company 01/2022 - Present\n${source}\nBuilt a useful tool.`,
+      [],
+    );
+    assert.equal(proposal.document.content.experience[0].location, expected);
+  }
+});
+
+test("standalone date-row metadata is parsed or remains available for review", () => {
+  const parsed = proposeImportedResume(
+    "Jordan Example\nEXPERIENCE\nSoftware Engineer\nExample Company\n01/2022 - Present London, UK • Full-time\nBuilt a useful tool.",
+    [],
+  );
+  assert.equal(parsed.document.content.experience[0].location, "London, UK");
+  assert.equal(
+    parsed.document.content.experience[0].employmentType,
+    "Full-time",
+  );
+  assert.ok(
+    JSON.stringify(parsed.document.content.experience[0].description).includes(
+      "Built a useful tool.",
+    ),
+  );
+  const uncertain = proposeImportedResume(
+    "Jordan Example\nEXPERIENCE\nSoftware Engineer\nExample Company\n01/2022 - Present Regional operations • Contract\nBuilt a useful tool.",
+    [],
+  );
+  assert.equal(
+    uncertain.document.content.experience[0].employmentType,
+    "Contract",
+  );
+  assert.ok(uncertain.unmapped.includes("Regional operations"));
+  assert.ok(
+    JSON.stringify(
+      uncertain.document.content.experience[0].description,
+    ).includes("Built a useful tool."),
+  );
+});
+
+test("uncertain role rows remain unclassified writing instead of becoming positions", async () => {
+  for (const passage of [
+    "Coordinated releases, improving reliability",
+    "Responsible for product launches",
+    "Resolved incidents, restoring service",
+  ]) {
+    const source = `Jordan Example\nEXPERIENCE\nExample Company 01/2022 - Present\n${passage}\nBuilt a useful tool.`;
+    const proposal = proposeImportedResume(source, []);
+    assert.equal(proposal.document.content.experience.length, 0);
+    const { uploads, upload } = setup(fixture(source));
+    try {
+      const review = await upload();
+      assert.ok(
+        uploads
+          .consent("owner", review.id)
+          .excerpts.some(
+            (excerpt) =>
+              excerpt.section === "summary" &&
+              excerpt.entryLabel === "Unclassified extracted text" &&
+              excerpt.excerpt.includes(passage),
+          ),
+      );
+    } finally {
+      uploads.onModuleDestroy();
+    }
+  }
+  const known = proposeImportedResume(
+    "Jordan Example\nEXPERIENCE\nExample Company 01/2022 - Present\nSenior Software Engineer\nBuilt a useful tool.",
+    [],
+  );
+  assert.equal(
+    known.document.content.experience[0].position,
+    "Senior Software Engineer",
+  );
+});
+
 test("actual exported work entries retain every bullet in uploaded AI consent", async (context) => {
   const renderer = new DocumentPrototypeService(
     new ConfigService({ CHROMIUM_CHANNEL: process.env.CHROMIUM_CHANNEL }),
@@ -390,7 +496,9 @@ test("actual exported work entries retain every bullet in uploaded AI consent", 
             );
           }
           assert.equal(
-            consent.excerpts.length,
+            consent.excerpts.filter(
+              (excerpt) => excerpt.section === "experience",
+            ).length,
             expected.length,
             "job titles and dates are context, not writing targets",
           );

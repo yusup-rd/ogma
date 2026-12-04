@@ -116,6 +116,55 @@ const workDescriptionStart = (line: string) =>
     line,
   );
 
+const regionNames = new Set<string>();
+const regionDisplayNames = new Intl.DisplayNames(["en"], {
+  type: "region",
+  fallback: "none",
+});
+for (let first = 65; first <= 90; first++) {
+  for (let second = 65; second <= 90; second++) {
+    const code = String.fromCharCode(first, second);
+    const name = regionDisplayNames.of(code);
+    if (name) {
+      regionNames.add(code.toLowerCase());
+      regionNames.add(name.toLowerCase());
+    }
+  }
+}
+const workLocation = (line: string): string | undefined => {
+  if (!workHeaderLine(line) || workDescriptionStart(line)) return undefined;
+  const labeled = line.match(/^(?:location|based in)\s*:\s*(.+)$/iu)?.[1];
+  if (labeled) return labeled;
+  if (/^(?:remote|hybrid|on[ -]?site)$/iu.test(line)) return line;
+  const parts = line.split(",").map((part) => part.trim());
+  return parts.length >= 2 &&
+    parts.every(Boolean) &&
+    regionNames.has(parts.at(-1)?.toLowerCase() ?? "")
+    ? line
+    : undefined;
+};
+const workEmployment =
+  /^(Full[- ]time|Part[- ]time|Internship|Contract|Freelance|Temporary|Self[- ]employed)(?:\s+(.+))?$/i;
+const workMetadata = (text: string) => {
+  let employmentType = "";
+  let location = "";
+  const unmapped: string[] = [];
+  for (const part of text.split(/\s*[•|]\s*/u).filter(Boolean)) {
+    const employment = part.match(workEmployment);
+    const candidate = employment ? (employment[2] ?? "") : part;
+    if (employment && !employmentType) employmentType = employment[1];
+    else if (employment) {
+      unmapped.push(part);
+      continue;
+    }
+    if (!candidate) continue;
+    const place = workLocation(candidate);
+    if (place && !location) location = place;
+    else unmapped.push(candidate);
+  }
+  return { employmentType, location, unmapped };
+};
+
 function richText(lines: string[]): RichText {
   return {
     type: "doc",
@@ -438,36 +487,36 @@ export function proposeImportedResume(
       !match ||
       !employer ||
       !role ||
+      !workRoleLine(role) ||
       workDescriptionStart(role) ||
       /^[•●▪*-]\s|[.!?]$/u.test(role)
     ) {
       if (chunk.length) unmapped.push("EXPERIENCE\n" + chunk.join("\n"));
       continue;
     }
-    const [position, employment = ""] = role.split(/\s*[•|]\s*/);
-    const employmentMatch = employment.match(
-      /^(Full[- ]time|Part[- ]time|Internship|Contract|Freelance|Temporary|Self[- ]employed)(?:\s+(.+))?$/i,
+    const [position, ...roleMetadata] = role.split(/\s*[•|]\s*/);
+    const metadata = workMetadata(
+      [
+        ...roleMetadata,
+        ...(separateRoleAndEmployer ? [datedEmployer] : []),
+      ].join(" • "),
     );
-    const employmentType = employmentMatch?.[1] ?? employment;
+    if (metadata.unmapped.length)
+      unmapped.push("EXPERIENCE\n" + metadata.unmapped.join("\n"));
     const descriptionIndex = dateIndex + (roleBeforeDate ? 1 : 2);
     const location = chunk[descriptionIndex] ?? "";
-    const hasLocation =
-      workHeaderLine(location) &&
-      location.length < 100 &&
-      !workDescriptionStart(location) &&
-      !/^tech stack\b/i.test(location) &&
-      location.includes(",");
+    const detectedLocation = workLocation(location);
     content.experience.push({
       id: randomUUID(),
       employer,
       position,
-      employmentType,
-      location: hasLocation ? location : (employmentMatch?.[2] ?? ""),
+      employmentType: metadata.employmentType,
+      location: detectedLocation ?? metadata.location,
       startDate: toDate(match[1]),
       endDate: toDate(match[2]),
       current: /present|current/i.test(match[2]),
       description: richText(
-        chunk.slice(descriptionIndex + (hasLocation ? 1 : 0)),
+        chunk.slice(descriptionIndex + (detectedLocation ? 1 : 0)),
       ),
     });
   }
