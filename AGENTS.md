@@ -33,6 +33,8 @@ These instructions apply throughout the repository. Do ongoing development on `d
 
 ## Tailwind and UI
 
+- Keep product copy focused on user actions, outcomes, limits, and recovery. Use concise, professional wording. Keep server restarts, API processes, databases, caches, renderer internals, and deployment details in developer documentation unless a technical detail helps the user make a meaningful decision. For temporary uploads, say how long they are kept and whether they are added to Resumes or Library; explain availability problems with an actionable message such as “This upload has expired. Choose the file again.”
+
 - Use Tailwind CSS 4 and configure theme tokens in the Next.js global stylesheet. Use shadcn-style components with Radix primitives and Tailwind, and Sonner for notifications. Add primitives only as needed.
 - Prefer parent `gap-*` for sibling spacing and `size-*` for equal width and height. Prefer built-in utilities, dynamic numeric spacing, the standard typography scale, and preset Tailwind breakpoints. Use arbitrary values for dimensions that require them, such as a print measurement.
 - Use `dvh` and `dvw` for viewport-based dimensions. Keep class names statically discoverable with complete conditional classes or data and ARIA variants. Use the Prettier Tailwind plugin for class ordering.
