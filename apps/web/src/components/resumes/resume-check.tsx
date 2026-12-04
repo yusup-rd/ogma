@@ -283,7 +283,7 @@ const ResumeCheck = ({
           {uploadId ? "Reports for this upload" : "Saved reports"}
           <DropdownSelect
             ariaLabel={uploadId ? "Reports for this upload" : "Saved reports"}
-            value={selectedHistory || query.data?.result?.id || ""}
+            value={result?.id ?? ""}
             onValueChange={setSelectedHistory}
             options={(query.data?.history ?? []).map((report) => ({
               value: report.id,
