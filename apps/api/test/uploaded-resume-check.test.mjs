@@ -447,6 +447,7 @@ test("occupational titles outside the keyword set retain structured experience",
     "Coordinated releases, improving reliability",
     "Responsible for product launches",
     "Built Tools",
+    "Won Awards",
     "Resolved incidents, restoring service",
     "Coordinated Releases",
     "Delivered Training Sessions",
@@ -458,6 +459,28 @@ test("occupational titles outside the keyword set retain structured experience",
     );
     assert.equal(proposal.document.content.experience.length, 0);
     assert.ok(proposal.unmapped.includes(passage));
+  }
+});
+
+test("accomplishments before dated employers stay in the preceding description", () => {
+  for (const accomplishment of ["Built Tools", "Won Awards"]) {
+    for (const employer of [
+      "Example School 01/2022 - Present",
+      "Example School\n01/2022 - Present",
+    ]) {
+      const proposal = proposeImportedResume(
+        `Jordan Example\nEXPERIENCE\nExample Company 01/2020 - 12/2021\nEngineer\n${accomplishment}\n${employer}\nTeacher\nTaught reading skills.`,
+        [],
+      );
+      const entries = proposal.document.content.experience;
+      assert.equal(entries.length, 2);
+      assert.equal(entries[0].position, "Engineer");
+      assert.ok(
+        JSON.stringify(entries[0].description).includes(accomplishment),
+      );
+      assert.equal(entries[1].position, "Teacher");
+      assert.equal(entries[1].employer, "Example School");
+    }
   }
 });
 

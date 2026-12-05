@@ -106,8 +106,12 @@ const toDate = (value: string) =>
 
 const workHeaderLine = (line: string) =>
   Boolean(line) && line.length <= 240 && !/^[•●▪*-]\s|[.!?]$/u.test(line);
+const workDescriptionStart = (line: string) =>
+  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|supported|automated|won)\b/iu.test(
+    line,
+  );
 const workRoleLine = (line: string) => {
-  if (!workHeaderLine(line)) return false;
+  if (!workHeaderLine(line) || workDescriptionStart(line)) return false;
   if (
     /\b(?:engineer|developer|manager|designer|analyst|consultant|specialist|coordinator|director|assistant|officer|intern|full[- ]time|part[- ]time|contract|freelance)\b/iu.test(
       line,
@@ -126,10 +130,6 @@ const workRoleLine = (line: string) => {
     !/^responsible\s+for\b/iu.test(title)
   );
 };
-const workDescriptionStart = (line: string) =>
-  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|supported|automated)\b/iu.test(
-    line,
-  );
 
 const regionNames = new Set<string>();
 const regionDisplayNames = new Intl.DisplayNames(["en"], {
