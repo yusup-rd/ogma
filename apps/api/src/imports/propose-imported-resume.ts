@@ -106,11 +106,26 @@ const toDate = (value: string) =>
 
 const workHeaderLine = (line: string) =>
   Boolean(line) && line.length <= 240 && !/^[•●▪*-]\s|[.!?]$/u.test(line);
-const workRoleLine = (line: string) =>
-  workHeaderLine(line) &&
-  /\b(?:engineer|developer|manager|designer|analyst|consultant|specialist|coordinator|director|assistant|officer|intern|full[- ]time|part[- ]time|contract|freelance)\b/iu.test(
-    line,
+const workRoleLine = (line: string) => {
+  if (!workHeaderLine(line)) return false;
+  if (
+    /\b(?:engineer|developer|manager|designer|analyst|consultant|specialist|coordinator|director|assistant|officer|intern|full[- ]time|part[- ]time|contract|freelance)\b/iu.test(
+      line,
+    )
+  )
+    return true;
+  const title = line.split(/[•|]/u, 1)[0].trim();
+  // Title-style labels cover other occupations without consuming sentence-style
+  // accomplishments. Credential modifiers remain valid in titles such as Nurse.
+  return (
+    /^[\p{Lu}\p{Lt}][\p{L}\p{M}'’-]*(?:\s+(?:[\p{Lu}\p{Lt}][\p{L}\p{M}'’-]*|of|and|the)){0,7}$/u.test(
+      title,
+    ) &&
+    (!/^\p{L}+ed\b/iu.test(title) ||
+      /^(?:registered|certified|licensed|chartered)\b/iu.test(title)) &&
+    !/^responsible\s+for\b/iu.test(title)
   );
+};
 const workDescriptionStart = (line: string) =>
   /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|supported|automated)\b/iu.test(
     line,
@@ -506,6 +521,12 @@ export function proposeImportedResume(
     const descriptionIndex = dateIndex + (roleBeforeDate ? 1 : 2);
     const location = chunk[descriptionIndex] ?? "";
     const detectedLocation = workLocation(location);
+    if (
+      detectedLocation &&
+      metadata.location &&
+      detectedLocation !== metadata.location
+    )
+      unmapped.push("EXPERIENCE\n" + metadata.location);
     content.experience.push({
       id: randomUUID(),
       employer,

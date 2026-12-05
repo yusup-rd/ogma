@@ -417,6 +417,68 @@ test("uncertain role rows remain unclassified writing instead of becoming positi
   );
 });
 
+test("occupational titles outside the keyword set retain structured experience", () => {
+  const accomplishment = "Taught reading skills to primary school students.";
+  for (const title of [
+    "Teacher",
+    "Primary School Teacher",
+    "Registered Nurse",
+    "Teacher of English",
+  ]) {
+    for (const work of [
+      `Example School 01/2022 - Present\n${title}\n${accomplishment}`,
+      `${title}\nExample School 01/2022 - Present\n${accomplishment}`,
+      `${title}\nExample School\n01/2022 - Present\n${accomplishment}`,
+    ]) {
+      const { document } = proposeImportedResume(
+        `Jordan Example\nEXPERIENCE\n${work}`,
+        [],
+      );
+      assert.equal(document.content.experience.length, 1);
+      assert.equal(document.content.experience[0].position, title);
+      assert.ok(
+        JSON.stringify(document.content.experience[0].description).includes(
+          accomplishment,
+        ),
+      );
+    }
+  }
+  for (const passage of [
+    "Coordinated releases, improving reliability",
+    "Responsible for product launches",
+    "Built Tools",
+    "Resolved incidents, restoring service",
+    "Coordinated Releases",
+    "Delivered Training Sessions",
+    "Responsible For Product Launches",
+  ]) {
+    const proposal = proposeImportedResume(
+      `Jordan Example\nEXPERIENCE\nExample School 01/2022 - Present\n${passage}`,
+      [],
+    );
+    assert.equal(proposal.document.content.experience.length, 0);
+    assert.ok(proposal.unmapped.includes(passage));
+  }
+});
+
+test("a selected location preserves different metadata locations without changing writing", () => {
+  const accomplishment = "Taught reading skills to primary school students.";
+  for (const selected of ["Manchester, UK", "London, UK"]) {
+    const proposal = proposeImportedResume(
+      `Jordan Example\nEXPERIENCE\nTeacher\nExample School\n01/2022 - Present London, UK • Full-time\n${selected}\n${accomplishment}`,
+      [],
+    );
+    const entry = proposal.document.content.experience[0];
+    assert.equal(entry.location, selected);
+    assert.equal(entry.employmentType, "Full-time");
+    assert.ok(JSON.stringify(entry.description).includes(accomplishment));
+    assert.equal(
+      proposal.unmapped.includes("London, UK"),
+      selected !== "London, UK",
+    );
+  }
+});
+
 test("actual exported work entries retain every bullet in uploaded AI consent", async (context) => {
   const renderer = new DocumentPrototypeService(
     new ConfigService({ CHROMIUM_CHANNEL: process.env.CHROMIUM_CHANNEL }),
