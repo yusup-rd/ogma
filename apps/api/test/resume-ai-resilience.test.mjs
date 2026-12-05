@@ -1,6 +1,7 @@
 import { cleanRewriteExample } from "../dist/resumes/ai/resume-rewrite-guidance.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 import { providerFindings } from "./helpers/resume-ai-output.mjs";
 import {
   ResumeAnalysisAiService,
@@ -991,6 +992,7 @@ test("a default draft covering only the selected issue falls back to the combine
 
 for (const recovery of [false, true]) {
   test(`shared token resets are rechecked after sleeping during ${recovery ? "recovery" : "normal batches"}`, async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout", "Date"] });
     const ai = service();
     let calls = 0;
     let extendedReset = 0;
@@ -1000,9 +1002,9 @@ for (const recovery of [false, true]) {
       calls++;
       if (calls === 1) {
         ai.remainingTokens = 0;
-        ai.tokensResetAt = Date.now() + 10;
+        ai.tokensResetAt = Date.now() + 1000;
         extension = globalThis.setTimeout(() => {
-          extendedReset = Date.now() + 400;
+          extendedReset = Date.now() + 2000;
           ai.tokensResetAt = extendedReset;
         }, 20);
       } else {
@@ -1021,7 +1023,15 @@ for (const recovery of [false, true]) {
           }))
         : valid;
     };
-    const checks = await ai.analyze(excerpts(recovery ? 1 : 4));
+    const pending = ai.analyze(excerpts(recovery ? 1 : 4));
+    await setImmediate();
+    assert.equal(calls, 1);
+    context.mock.timers.tick(20);
+    context.mock.timers.tick(1230);
+    await setImmediate();
+    assert.equal(calls, 1, "the extended reset must postpone the next request");
+    context.mock.timers.tick(1020);
+    const checks = await pending;
     assert.equal(calls, 2);
     assert(checks.every((check) => check.rating === 5));
   });

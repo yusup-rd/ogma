@@ -10,7 +10,8 @@
     "./resume-workspace": "./resume-workspace.cjs",
     "./content-library": "./content-library.cjs",
     "./resolve-resume": "./resolve-resume.cjs",
-    "./resume-suggestions": "./resume-suggestions.cjs"
+    "./resume-suggestions": "./resume-suggestions.cjs",
+    "./resume-upload-check": "./resume-upload-check.cjs"
   },
   "dependencies": {
     "zod": "^4.0.0"

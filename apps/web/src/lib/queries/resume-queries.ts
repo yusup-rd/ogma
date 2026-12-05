@@ -1,6 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import {
   checkpointSchema,
+  savedResumeSchema,
   type ResumeSummary,
 } from "@ogma/contracts/resume-workspace";
 import { z } from "zod";
@@ -85,7 +86,14 @@ export async function cacheResumeSummary(
   client: QueryClient,
   summary: ResumeSummary,
 ) {
-  await client.cancelQueries({ queryKey: queryKeys.resumeLists });
+  await Promise.all([
+    client.cancelQueries({ queryKey: queryKeys.resumeLists }),
+    client.cancelQueries({ queryKey: queryKeys.savedResume(summary.id) }),
+  ]);
+  void client.invalidateQueries({
+    queryKey: queryKeys.savedResume(summary.id),
+    refetchType: "active",
+  });
   for (const archived of [false, true]) {
     client.setQueryData<ResumeSummary[]>(
       queryKeys.resumeList(archived),
@@ -151,3 +159,14 @@ export async function cacheAppliedSuggestion(
     // The write is committed. A cache refresh failure must not hide its result.
   }
 }
+
+// Private raw document, shared only while this saved resume is selected.
+export const savedResumeQuery = (id: string) =>
+  queryOptions({
+    queryKey: queryKeys.savedResume(id),
+    queryFn: ({ signal }) =>
+      requestResume(`/${id}`, savedResumeSchema, undefined, signal),
+    staleTime: queryFreshness.lists,
+    gcTime: queryFreshness.documents,
+    enabled: Boolean(id),
+  });

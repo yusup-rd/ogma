@@ -1,3 +1,5 @@
+import { UploadedResumeCheckController } from "./uploaded-resume-check.controller";
+import { UploadedResumeCheckService } from "./uploaded-resume-check.service";
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module";
 import { DocumentPrototypeModule } from "../document-prototype/document-prototype.module";
@@ -12,8 +14,9 @@ import { ResumeImportService } from "./resume-import.service";
 
 @Module({
   imports: [DatabaseModule, DocumentPrototypeModule, ImportsModule],
-  controllers: [ResumesController],
+  controllers: [ResumesController, UploadedResumeCheckController],
   providers: [
+    UploadedResumeCheckService,
     ResumesService,
     ResumeCheckpointsService,
     ResumeAnalysisService,

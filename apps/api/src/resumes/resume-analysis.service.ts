@@ -1,3 +1,5 @@
+import type { DraftContent } from "../../../../packages/contracts/resume-content";
+import type { ExtractedArtifact } from "./resume-report-rules";
 import { reportExcerpts } from "./ai/resume-ai-excerpts";
 import { aiFailure } from "./ai/resume-ai-errors";
 import {
@@ -16,6 +18,7 @@ import {
   scoreReport,
   aiIssueMessage,
   type ReportStage,
+  type AnalysisExcerpt,
   type ResumeReport,
   type ReportEnvelope,
 } from "@ogma/contracts/resume-report";
@@ -365,83 +368,13 @@ export class ResumeAnalysisService implements OnModuleInit {
         extracted,
         report.format,
       );
-      await stage("content");
-      const reportContent = reportContentForDraft(
-        snapshot.draft,
-        snapshot.layout,
+      await this.reviewContent(
+        report,
+        reportContentForDraft(snapshot.draft, snapshot.layout),
+        extracted,
+        signal,
+        (value) => this.persist(value),
       );
-      report.checks.push(...structureDiagnostics(reportContent));
-      const excerpts = reportExcerpts(reportContent);
-      report.checks.push(...repeatedOpeningTips(excerpts));
-      if (report.ai.requested && excerpts.length) {
-        try {
-          const findings = await this.ai.analyze(
-            excerpts,
-            async (message) => {
-              report.message = message;
-              await this.persist(report);
-            },
-            signal,
-            async (state) => {
-              report.ai.issues = state.issues;
-              report.ai.requests = state.requests;
-              report.ai.plannedRequests = state.plannedRequests;
-              report.ai.batches = state.batches;
-              report.ai.progress = state.progress;
-              await this.persist(report);
-            },
-          );
-          report.checks.push(...findings);
-          const assessed = findings.filter(
-            (check) => check.rating !== null,
-          ).length;
-          report.ai.status =
-            assessed === findings.length
-              ? "complete"
-              : assessed
-                ? "partial"
-                : "unavailable";
-          report.ai.message = `AI reviewed ${assessed} of ${findings.length} writing checks. Your CV was not changed.`;
-        } catch (error) {
-          signal.throwIfAborted();
-          report.ai.status = "unavailable";
-          report.ai.issues = [aiFailure(error)];
-          report.ai.message =
-            "AI writing review could not finish. Your other results are ready, and skipped checks do not affect your score. Try again later.";
-          report.checks.push(
-            ...unavailableSemanticChecks(
-              aiIssueMessage(report.ai.issues[0]),
-              excerpts,
-            ),
-          );
-        }
-      } else {
-        report.ai.status = report.ai.requested
-          ? "unavailable"
-          : "not-requested";
-        if (report.ai.requested)
-          report.ai.issues = [{ code: "insufficient-evidence" }];
-        report.ai.message = report.ai.requested
-          ? "There was no writing available for AI to review."
-          : "AI writing review was skipped. Your score is based on the other completed resume checks.";
-        report.checks.push(...unavailableSemanticChecks(report.ai.message));
-      }
-      await stage("skills");
-      report.skills = [
-        ...new Set(
-          snapshot.draft.content.skills
-            .flatMap((group) => group.skills.map((skill) => skill.name.trim()))
-            .filter(Boolean),
-        ),
-      ].slice(0, 400);
-      await stage("recommendations");
-      Object.assign(report, scoreReport(report.checks));
-      report.status = extracted.text.trim() ? "complete" : "incomplete";
-      report.completedAt = new Date().toISOString();
-      report.message = !extracted.text.trim()
-        ? "The exported document contained no selectable text. Review the text preservation findings and try another template."
-        : "Completed for this saved revision and export. Category weights are provisional; job-specific fit is assessed separately.";
-      await this.persist(report);
     } catch {
       report.status = report.artifactFingerprint ? "incomplete" : "failed";
       report.score = null;
@@ -450,5 +383,149 @@ export class ResumeAnalysisService implements OnModuleInit {
         "Export inspection could not finish. Retry when rendering and parsing are available. Files over 1 MB or 30 PDF pages need manual review. The previous complete report is preserved.";
       await this.persist(report).catch(() => undefined);
     }
+  }
+
+  async reviewContent(
+    report: ResumeReport,
+    reportContent: DraftContent,
+    extracted: ExtractedArtifact,
+    signal: AbortSignal,
+    persist: (report: ResumeReport) => Promise<{ count: number }>,
+    external = false,
+    uploadedExcerpts?: AnalysisExcerpt[],
+  ) {
+    const stage = async (next: ReportStage) => {
+      signal.throwIfAborted();
+      report.stage = next;
+      if (!(await persist(report)).count)
+        throw new Error("Check no longer active");
+      signal.throwIfAborted();
+    };
+    await stage("content");
+    if (!external) report.checks.push(...structureDiagnostics(reportContent));
+    const excerpts = uploadedExcerpts ?? reportExcerpts(reportContent);
+    report.checks.push(...repeatedOpeningTips(excerpts));
+    if (report.ai.requested && excerpts.length) {
+      try {
+        const findings = await this.ai.analyze(
+          excerpts,
+          async (message) => {
+            report.message = message;
+            await persist(report);
+          },
+          signal,
+          async (state) => {
+            report.ai.issues = state.issues;
+            report.ai.requests = state.requests;
+            report.ai.plannedRequests = state.plannedRequests;
+            report.ai.batches = state.batches;
+            report.ai.progress = state.progress;
+            await persist(report);
+          },
+        );
+        report.checks.push(...findings);
+        const assessed = findings.filter(
+          (check) => check.rating !== null,
+        ).length;
+        report.ai.status =
+          assessed === findings.length
+            ? "complete"
+            : assessed
+              ? "partial"
+              : "unavailable";
+        report.ai.message = `AI reviewed ${assessed} of ${findings.length} writing checks. Your CV was not changed.`;
+      } catch (error) {
+        signal.throwIfAborted();
+        report.ai.status = "unavailable";
+        report.ai.issues = [aiFailure(error)];
+        report.ai.message =
+          "AI writing review could not finish. Your other results are ready, and skipped checks do not affect your score. Try again later.";
+        report.checks.push(
+          ...unavailableSemanticChecks(
+            aiIssueMessage(report.ai.issues[0]),
+            excerpts,
+          ),
+        );
+      }
+    } else {
+      report.ai.status = report.ai.requested ? "unavailable" : "not-requested";
+      if (report.ai.requested)
+        report.ai.issues = [{ code: "insufficient-evidence" }];
+      report.ai.message = report.ai.requested
+        ? "There was no writing available for AI to review."
+        : "AI writing review was skipped. Your score is based on the other completed resume checks.";
+      report.checks.push(...unavailableSemanticChecks(report.ai.message));
+    }
+    await stage("skills");
+    report.skills = [
+      ...new Set(
+        reportContent.skills
+          .flatMap((group) => group.skills.map((skill) => skill.name.trim()))
+          .filter(Boolean),
+      ),
+    ].slice(0, 400);
+    await stage("recommendations");
+    Object.assign(report, scoreReport(report.checks));
+    report.status = extracted.text.trim() ? "complete" : "incomplete";
+    report.completedAt = new Date().toISOString();
+    report.message = external
+      ? extracted.text.trim()
+        ? "Completed for the original uploaded file. Only supported checks contribute to this score."
+        : "No selectable text was extracted. Scanned documents need a text-based PDF or DOCX; OCR is not supported."
+      : !extracted.text.trim()
+        ? "The exported document contained no selectable text. Review the text preservation findings and try another template."
+        : "Completed for this saved revision and export. Category weights are provisional; job-specific fit is assessed separately.";
+    await persist(report);
+  }
+
+  // Uploads and saved resumes share the same owner-wide run limit.
+  startUploaded(
+    ownerId: string,
+    report: ResumeReport,
+    content: DraftContent,
+    extracted: ExtractedArtifact,
+    persist: (report: ResumeReport) => Promise<{ count: number }>,
+    excerpts: AnalysisExcerpt[],
+  ) {
+    if (this.ownersRunning.has(ownerId))
+      throw new ServiceUnavailableException(
+        "A Resume Check is already running. Wait for it to finish.",
+      );
+    const active = { id: report.id, controller: new AbortController() };
+    this.ownersRunning.set(ownerId, active);
+    const timeout = setTimeout(() => {
+      active.controller.abort();
+      if (this.ownersRunning.get(ownerId) === active)
+        this.ownersRunning.delete(ownerId);
+      report.status = "incomplete";
+      report.score = null;
+      report.completedAt = new Date().toISOString();
+      report.message =
+        "This check timed out. Run it again; your previous report is preserved.";
+      void persist(report).catch(() => undefined);
+    }, 8 * 60_000);
+    void this.reviewContent(
+      report,
+      content,
+      extracted,
+      active.controller.signal,
+      persist,
+      true,
+      excerpts,
+    )
+      .catch(async () => {
+        report.status = "incomplete";
+        report.score = null;
+        report.completedAt = new Date().toISOString();
+        report.message =
+          "This check could not finish. Your previous report is preserved. Try again.";
+        await persist(report);
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (this.ownersRunning.get(ownerId) === active)
+          this.ownersRunning.delete(ownerId);
+      });
+    return reportSchema.parse(report);
   }
 }

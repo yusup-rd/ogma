@@ -104,6 +104,82 @@ const toDate = (value: string) =>
       ? value
       : "";
 
+const workHeaderLine = (line: string) =>
+  Boolean(line) && line.length <= 240 && !/^[•●▪*-]\s|[.!?]$/u.test(line);
+const workDescriptionStart = (line: string) =>
+  /^(?:built|developed|created|designed|implemented|maintained|improved|reduced|increased|led|managed|worked|supported|automated|won)\b/iu.test(
+    line,
+  );
+const workRoleLine = (line: string) => {
+  if (!workHeaderLine(line) || workDescriptionStart(line)) return false;
+  if (
+    /\b(?:engineer|developer|manager|designer|analyst|consultant|specialist|coordinator|director|assistant|officer|intern|full[- ]time|part[- ]time|contract|freelance)\b/iu.test(
+      line,
+    )
+  )
+    return true;
+  const title = line.split(/[•|]/u, 1)[0].trim();
+  // Title-style labels cover other occupations without consuming sentence-style
+  // accomplishments. Credential modifiers remain valid in titles such as Nurse.
+  return (
+    /^[\p{Lu}\p{Lt}][\p{L}\p{M}'’-]*(?:\s+(?:[\p{Lu}\p{Lt}][\p{L}\p{M}'’-]*|of|and|the)){0,7}$/u.test(
+      title,
+    ) &&
+    (!/^\p{L}+ed\b/iu.test(title) ||
+      /^(?:registered|certified|licensed|chartered)\b/iu.test(title)) &&
+    !/^responsible\s+for\b/iu.test(title)
+  );
+};
+
+const regionNames = new Set<string>();
+const regionDisplayNames = new Intl.DisplayNames(["en"], {
+  type: "region",
+  fallback: "none",
+});
+for (let first = 65; first <= 90; first++) {
+  for (let second = 65; second <= 90; second++) {
+    const code = String.fromCharCode(first, second);
+    const name = regionDisplayNames.of(code);
+    if (name) {
+      regionNames.add(code.toLowerCase());
+      regionNames.add(name.toLowerCase());
+    }
+  }
+}
+const workLocation = (line: string): string | undefined => {
+  if (!workHeaderLine(line) || workDescriptionStart(line)) return undefined;
+  const labeled = line.match(/^(?:location|based in)\s*:\s*(.+)$/iu)?.[1];
+  if (labeled) return labeled;
+  if (/^(?:remote|hybrid|on[ -]?site)$/iu.test(line)) return line;
+  const parts = line.split(",").map((part) => part.trim());
+  return parts.length >= 2 &&
+    parts.every(Boolean) &&
+    regionNames.has(parts.at(-1)?.toLowerCase() ?? "")
+    ? line
+    : undefined;
+};
+const workEmployment =
+  /^(Full[- ]time|Part[- ]time|Internship|Contract|Freelance|Temporary|Self[- ]employed)(?:\s+(.+))?$/i;
+const workMetadata = (text: string) => {
+  let employmentType = "";
+  let location = "";
+  const unmapped: string[] = [];
+  for (const part of text.split(/\s*[•|]\s*/u).filter(Boolean)) {
+    const employment = part.match(workEmployment);
+    const candidate = employment ? (employment[2] ?? "") : part;
+    if (employment && !employmentType) employmentType = employment[1];
+    else if (employment) {
+      unmapped.push(part);
+      continue;
+    }
+    if (!candidate) continue;
+    const place = workLocation(candidate);
+    if (place && !location) location = place;
+    else unmapped.push(candidate);
+  }
+  return { employmentType, location, unmapped };
+};
+
 function richText(lines: string[]): RichText {
   return {
     type: "doc",
@@ -381,49 +457,88 @@ export function proposeImportedResume(
   const work = sections.get("experience") ?? [];
   const starts = [
     ...new Set(
-      work.flatMap((line, index) =>
-        dateRange.test(line)
-          ? [
-              index > 0 && !line.replace(dateRange, "").trim()
-                ? index - 1
-                : index,
-            ]
-          : [],
-      ),
+      work.flatMap((line, index) => {
+        const dates = line.match(dateRange);
+        if (!dates) return [];
+        // Some layouts use role / employer / date-and-location rows. Others
+        // put the role above an employer/date row or below a standalone date.
+        if (
+          dates.index === 0 &&
+          index > 1 &&
+          workRoleLine(work[index - 2]) &&
+          workHeaderLine(work[index - 1])
+        )
+          return [index - 2];
+        if (
+          index > 0 &&
+          (!line.replace(dateRange, "").trim() || workRoleLine(work[index - 1]))
+        )
+          return [index - 1];
+        return [index];
+      }),
     ),
   ];
   if (!starts.length && work.length)
     unmapped.push("EXPERIENCE\n" + work.join("\n"));
+  if (starts[0] > 0)
+    unmapped.push("EXPERIENCE\n" + work.slice(0, starts[0]).join("\n"));
   for (let index = 0; index < starts.length; index++) {
     const chunk = work.slice(starts[index], starts[index + 1]);
     const dateIndex = chunk.findIndex((line) => dateRange.test(line));
     const match = chunk[dateIndex]?.match(dateRange);
-    const employer = chunk[0]?.replace(dateRange, "").trim() ?? "";
-    const role = chunk[dateIndex + 1] ?? "";
-    if (!match || !employer || !role) {
+    const datedEmployer = chunk[dateIndex]?.replace(dateRange, "").trim() ?? "";
+    const separateRoleAndEmployer = dateIndex > 1 && workRoleLine(chunk[0]);
+    const roleBeforeDate =
+      separateRoleAndEmployer || (dateIndex > 0 && Boolean(datedEmployer));
+    const employer = separateRoleAndEmployer
+      ? chunk[1]
+      : roleBeforeDate
+        ? datedEmployer
+        : (chunk[0]?.replace(dateRange, "").trim() ?? "");
+    const role = chunk[roleBeforeDate ? 0 : dateIndex + 1] ?? "";
+    // Exported layouts can put the role above the employer/date row. Never
+    // consume an accomplishment as a guessed role when that row is ambiguous.
+    if (
+      !match ||
+      !employer ||
+      !role ||
+      !workRoleLine(role) ||
+      workDescriptionStart(role) ||
+      /^[•●▪*-]\s|[.!?]$/u.test(role)
+    ) {
       if (chunk.length) unmapped.push("EXPERIENCE\n" + chunk.join("\n"));
       continue;
     }
-    const [position, employment = ""] = role.split(/\s*[•|]\s*/);
-    const employmentMatch = employment.match(
-      /^(Full[- ]time|Part[- ]time|Internship|Contract|Freelance|Temporary|Self[- ]employed)(?:\s+(.+))?$/i,
+    const [position, ...roleMetadata] = role.split(/\s*[•|]\s*/);
+    const metadata = workMetadata(
+      [
+        ...roleMetadata,
+        ...(separateRoleAndEmployer ? [datedEmployer] : []),
+      ].join(" • "),
     );
-    const employmentType = employmentMatch?.[1] ?? employment;
-    const location = chunk[dateIndex + 2] ?? "";
-    const hasLocation =
-      location.length < 100 &&
-      !/^[•*-]|tech stack/i.test(location) &&
-      location.includes(",");
+    if (metadata.unmapped.length)
+      unmapped.push("EXPERIENCE\n" + metadata.unmapped.join("\n"));
+    const descriptionIndex = dateIndex + (roleBeforeDate ? 1 : 2);
+    const location = chunk[descriptionIndex] ?? "";
+    const detectedLocation = workLocation(location);
+    if (
+      detectedLocation &&
+      metadata.location &&
+      detectedLocation !== metadata.location
+    )
+      unmapped.push("EXPERIENCE\n" + metadata.location);
     content.experience.push({
       id: randomUUID(),
       employer,
       position,
-      employmentType,
-      location: hasLocation ? location : (employmentMatch?.[2] ?? ""),
+      employmentType: metadata.employmentType,
+      location: detectedLocation ?? metadata.location,
       startDate: toDate(match[1]),
       endDate: toDate(match[2]),
       current: /present|current/i.test(match[2]),
-      description: richText(chunk.slice(dateIndex + (hasLocation ? 3 : 2))),
+      description: richText(
+        chunk.slice(descriptionIndex + (detectedLocation ? 1 : 0)),
+      ),
     });
   }
   const languageLines: string[] = [];
