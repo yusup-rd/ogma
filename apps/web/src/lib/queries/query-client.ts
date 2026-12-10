@@ -1,4 +1,5 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
+import { queryKeys, queryFreshness } from "./query-keys";
 
 export function requestStatus(error: unknown) {
   return error instanceof Error &&
@@ -44,6 +45,11 @@ export function createQueryClient() {
       },
       mutations: { retry: false },
     },
+  });
+  // Register before hydration creates queries: later options cannot shorten
+  // an existing query's longest garbage-collection lifetime.
+  client.setQueryDefaults(queryKeys.jobs, {
+    gcTime: typeof window === "undefined" ? Infinity : queryFreshness.documents,
   });
   return client;
 }

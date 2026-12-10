@@ -14,7 +14,7 @@ import { DatabaseService } from "../database/database.service";
 import {
   Prisma,
   type LibraryEntry as StoredEntry,
-} from "../generated/ogma-runtime/client";
+} from "../generated/database-client/client";
 
 const latestRevision = {
   revisions: { orderBy: { revision: "desc" }, take: 1 },
@@ -164,6 +164,7 @@ export class ContentLibraryService {
     id: string,
     expectedRevision: number,
     archived: boolean,
+    expectedArchiveToken: string | null,
   ) {
     return this.database
       .$transaction(async (transaction) => {
@@ -173,7 +174,10 @@ export class ContentLibraryService {
           include: latestRevision,
         });
         if (!entry) throw new NotFoundException("Library entry not found.");
-        if (entry.currentRevision !== expectedRevision)
+        if (
+          entry.currentRevision !== expectedRevision ||
+          entry.archiveToken !== expectedArchiveToken
+        )
           throw new ConflictException("This Library entry changed.");
         if (Boolean(entry.archivedAt) === archived) return present(entry);
         const updated = await transaction.libraryEntry.updateMany({
@@ -185,7 +189,7 @@ export class ContentLibraryService {
           },
           data: {
             archivedAt: archived ? new Date() : null,
-            archiveToken: archived ? randomUUID() : null,
+            archiveToken: randomUUID(),
           },
         });
         if (!updated.count) await this.rejectChange(transaction, ownerId, id);

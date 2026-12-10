@@ -65,7 +65,11 @@ export async function archiveLibraryEntry(entry: LibraryEntry) {
   return libraryEntrySchema.parse(
     await requestLibrary("/" + entry.id + "/archive", {
       method: "POST",
-      body: { archived: !entry.archived, expectedRevision: entry.revision },
+      body: {
+        archived: !entry.archived,
+        expectedRevision: entry.revision,
+        expectedArchiveToken: entry.archiveToken ?? null,
+      },
     }),
   );
 }

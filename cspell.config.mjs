@@ -24,6 +24,7 @@ export default {
     "PKCE",
     "pressable",
     "misordering",
+    "Sankey",
     "Sonner",
     "Streamable",
     "Timestamptz",

@@ -1,3 +1,5 @@
+"use client";
+
 import { notifyAfterNavigation } from "@/lib/notifications/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { LuLogOut } from "react-icons/lu";

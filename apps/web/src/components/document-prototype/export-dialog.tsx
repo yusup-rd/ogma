@@ -1,5 +1,5 @@
 "use client";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { LuDownload, LuX } from "react-icons/lu";
@@ -82,7 +82,7 @@ const ExportDialog = ({
       document.body.append(link);
       link.click();
       link.remove();
-      toast.success(
+      notify.success(
         format === "pdf" ? "PDF download started." : "Word download started.",
       );
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -2,10 +2,10 @@ import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { LuFileText, LuLibrary } from "react-icons/lu";
+import { LuBriefcase, LuFileText, LuLibrary, LuScanText } from "react-icons/lu";
 
 interface WorkspaceShellProps {
-  active: "resumes" | "library";
+  active: "resumes" | "library" | "resume-check" | "jobs";
   children: ReactNode;
   beforeSignOut?: () => Promise<number | null>;
 }
@@ -13,6 +13,13 @@ interface WorkspaceShellProps {
 const pages = [
   { id: "resumes", href: "/", label: "Resumes", Icon: LuFileText },
   { id: "library", href: "/library", label: "Library", Icon: LuLibrary },
+  {
+    id: "resume-check",
+    href: "/resume-check",
+    label: "Resume Check",
+    Icon: LuScanText,
+  },
+  { id: "jobs", href: "/jobs", label: "Jobs", Icon: LuBriefcase },
 ] as const;
 
 const WorkspaceShell = ({
@@ -32,7 +39,7 @@ const WorkspaceShell = ({
         </Link>
         <nav
           aria-label="Workspace"
-          className="col-span-2 row-start-2 flex gap-1 border-t border-line pt-2 md:mt-2 md:flex-col md:pt-5"
+          className="col-span-2 row-start-2 flex gap-0.5 border-t border-line pt-2 md:mt-2 md:flex-col md:gap-1 md:pt-5"
         >
           {pages.map(({ id, href, label, Icon }) => (
             <Link
@@ -40,13 +47,16 @@ const WorkspaceShell = ({
               href={href}
               aria-current={id === active ? "page" : undefined}
               className={
-                "flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold " +
+                "pressable-action flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold whitespace-nowrap md:flex-none md:justify-start md:gap-2 md:px-3 md:text-sm " +
                 (id === active
                   ? "bg-accent-soft text-accent"
                   : "text-muted hover:bg-canvas hover:text-ink")
               }
             >
-              <Icon aria-hidden="true" className="size-4" />
+              <Icon
+                aria-hidden="true"
+                className="hidden size-4 shrink-0 sm:block"
+              />
               {label}
             </Link>
           ))}

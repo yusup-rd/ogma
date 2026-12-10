@@ -1,6 +1,31 @@
 const minuteMs = 60_000;
 const dayMs = 86_400_000;
 
+export function formatNumber(value: number) {
+  return new Intl.NumberFormat("en").format(value);
+}
+
+export function formatDateOnly(iso: string) {
+  return new Intl.DateTimeFormat("en", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(`${iso}T12:00:00.000Z`));
+}
+
+export function dateInputValue(timestamp: number, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(timestamp);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${read("year").padStart(4, "0")}-${read("month")}-${read("day")}`;
+}
+
 function dateParts(timestamp: number, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone,

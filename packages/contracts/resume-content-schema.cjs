@@ -206,9 +206,32 @@ const draftContentSchema = z.object({
     .max(50),
 });
 
+// Resolving a linked project can prepend its organization/date paragraph and
+// combine up to 50 linked projects with 50 projects authored within a work entry.
+// These bounds apply only to resolved snapshots, never to editable documents.
+const resolvedDraftContentSchema = draftContentSchema.extend({
+  experience: z
+    .array(
+      draftContentSchema.shape.experience.element.extend({
+        projects: z
+          .array(
+            workProject.extend({
+              description: description.extend({
+                content: z.array(richBlock(8)).max(301).optional(),
+              }),
+            }),
+          )
+          .max(100)
+          .optional(),
+      }),
+    )
+    .max(50),
+});
+
 module.exports = {
   maxPicturePixels,
   draftContentSchema,
+  resolvedDraftContentSchema,
   field,
   picture,
   photoCrop,

@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -202,12 +202,9 @@ const SectionCard = <Value,>({
                 onClick={() => {
                   if (draft !== undefined) {
                     onSave(draft);
-                    toast.success(
-                      title + (locked ? " applied to preview." : " updated."),
-                      {
-                        id: "section-updated",
-                      },
-                    );
+                    notify.success("Section updated", {
+                      id: "section-updated",
+                    });
                   }
                   clearDraft();
                 }}

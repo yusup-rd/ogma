@@ -1,6 +1,6 @@
 generator client {
   provider     = "prisma-client"
-  output       = "../src/generated/ogma-runtime"
+  output       = "../src/generated/database-client"
   moduleFormat = "cjs"
 }
 
@@ -16,6 +16,7 @@ model Owner {
   resumes         Resume[]
   sessions        OwnerSession[]
   libraryEntries  LibraryEntry[]
+  jobs            Job[]
 
   @@unique([identityIssuer, identitySubject])
   @@map("owners")
@@ -44,19 +45,20 @@ model SignInAttempt {
 }
 
 model Resume {
-  id            String             @id @default(uuid()) @db.Uuid
-  ownerId       String             @map("owner_id") @db.Uuid
-  title         String
-  locked        Boolean            @default(false)
-  draftRevision Int                @default(1) @map("draft_revision")
-  pageCount     Int?               @map("page_count")
-  document      Json               @db.JsonB
-  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
-  archivedAt    DateTime?          @map("archived_at") @db.Timestamptz(3)
-  owner         Owner              @relation(fields: [ownerId], references: [id])
-  checkpoints   ResumeCheckpoint[]
-  analyses      AnalysisRun[]
+  id             String             @id @default(uuid()) @db.Uuid
+  ownerId        String             @map("owner_id") @db.Uuid
+  title          String
+  locked         Boolean            @default(false)
+  draftRevision  Int                @default(1) @map("draft_revision")
+  pageCount      Int?               @map("page_count")
+  document       Json               @db.JsonB
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime?          @map("archived_at") @db.Timestamptz(3)
+  owner          Owner              @relation(fields: [ownerId], references: [id])
+  checkpoints    ResumeCheckpoint[]
+  analyses       AnalysisRun[]
+  jobSubmissions JobSubmission[]
 
   @@index([ownerId, archivedAt, updatedAt])
   @@map("resumes")
@@ -89,6 +91,7 @@ model ResumeCheckpoint {
   createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
   resume        Resume                    @relation(fields: [resumeId], references: [id], onDelete: Cascade)
   restores      ResumeCheckpointRestore[]
+  submissions   JobSubmission[]
 
   @@index([resumeId, createdAt])
   @@map("resume_checkpoints")
@@ -129,4 +132,56 @@ model LibraryEntryRevision {
 
   @@id([entryId, revision])
   @@map("library_entry_revisions")
+}
+
+model Job {
+  id                  String          @id @db.Uuid
+  ownerId             String          @map("owner_id") @db.Uuid
+  company             String
+  role                String
+  description         String
+  postingUrl          String          @map("posting_url")
+  status              String
+  appliedOn           DateTime?       @map("applied_on") @db.Date
+  interviewRound      Int             @default(0) @map("interview_round")
+  statusHistory       Json            @default("[]") @map("status_history") @db.JsonB
+  creationFingerprint String?         @map("creation_fingerprint") @db.Char(64)
+  revision            Int             @default(1)
+  archived            Boolean         @default(false)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  owner               Owner           @relation(fields: [ownerId], references: [id])
+  submissions         JobSubmission[]
+
+  @@index([ownerId, archived, updatedAt])
+  @@map("jobs")
+}
+
+model JobSubmission {
+  id                 String            @id @db.Uuid
+  jobId              String            @map("job_id") @db.Uuid
+  jobRevision        Int?              @map("job_revision")
+  checkpointId       String?           @map("checkpoint_id") @db.Uuid
+  checkpointOriginId String?           @map("checkpoint_origin_id") @db.Uuid
+  resumeId           String?           @map("resume_id") @db.Uuid
+  checkpointName     String            @map("checkpoint_name")
+  resumeTitle        String            @map("resume_title")
+  draftRevision      Int               @map("draft_revision")
+  document           Json              @db.JsonB
+  resolved           Json              @db.JsonB
+  layoutVersion      Int               @map("layout_version")
+  company            String
+  role               String
+  description        String
+  postingUrl         String            @map("posting_url")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  job                Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  checkpoint         ResumeCheckpoint? @relation(fields: [checkpointId], references: [id], onDelete: SetNull)
+  resume             Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, jobRevision])
+  @@index([jobId, createdAt])
+  @@index([checkpointId])
+  @@index([resumeId])
+  @@map("job_submissions")
 }

@@ -8,6 +8,7 @@ import { OwnerAuthModule } from "./owner-auth/owner-auth.module";
 import { ResumeLayoutsModule } from "./resume-layouts/resume-layouts.module";
 import { ResumesModule } from "./resumes/resumes.module";
 import { ImportsModule } from "./imports/imports.module";
+import { JobsModule } from "./jobs/jobs.module";
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { ImportsModule } from "./imports/imports.module";
     ResumesModule,
     ContentLibraryModule,
     ImportsModule,
+    JobsModule,
   ],
   controllers: [HealthController],
 })

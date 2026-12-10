@@ -99,7 +99,21 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     // guard position. Passing Next's internal state would bypass URL syncing.
     window.history.replaceState(null, "", url);
   };
-  const [findingFocus, setFindingFocus] = useState<EvidenceAnchor | null>(null);
+  const [findingFocus, setFindingFocus] = useState<EvidenceAnchor | null>(
+    () => {
+      const section = searchParams.get("section");
+      const field = searchParams.get("field");
+      if (!section || !field || section.length > 80 || field.length > 100)
+        return null;
+      const entryId = searchParams.get("entry");
+      return {
+        section,
+        field,
+        ...(entryId && entryId.length <= 100 ? { entryId } : {}),
+        excerpt: "",
+      };
+    },
+  );
   const clearFindingFocus = useCallback(() => setFindingFocus(null), []);
   useResumeFindingFocus(findingFocus, screen, clearFindingFocus);
   const [checkOpened, setCheckOpened] = useState(screen === "Resume Check");

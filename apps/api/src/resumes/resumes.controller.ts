@@ -47,7 +47,10 @@ const suggestionGenerateSchema = suggestionSourceSchema.extend({
   detail: z.string().trim().max(1000).default(""),
 });
 const duplicateSchema = z.object({ id: z.uuid() });
-const archiveSchema = z.object({ archived: z.boolean() });
+const archiveSchema = z.object({
+  archived: z.boolean(),
+  expectedRevision: z.int().positive().max(2_147_483_646),
+});
 const revisionSchema = z.int().positive().max(2_147_483_646);
 const exportSchema = z.object({ expectedRevision: revisionSchema });
 const newCheckpointSchema = exportSchema.extend({
@@ -352,8 +355,13 @@ export class ResumesController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const { archived } = readBody(archiveSchema, body);
-    return this.resumes.setArchived(ownerIdFor(request), id, archived);
+    const { archived, expectedRevision } = readBody(archiveSchema, body);
+    return this.resumes.setArchived(
+      ownerIdFor(request),
+      id,
+      archived,
+      expectedRevision,
+    );
   }
 
   @Delete(":id")

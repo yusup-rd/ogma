@@ -10,7 +10,11 @@ import {
   type ReportEnvelope,
 } from "@ogma/contracts/resume-report";
 import { requestResume, ResumeRequestError } from "@/lib/resumes/resume-api";
-import { resumeReportQuery } from "@/lib/queries/resume-report-queries";
+import { requestUploadCheck } from "@/lib/resumes/upload-check-api";
+import {
+  resumeReportQuery,
+  uploadedReportQuery,
+} from "@/lib/queries/resume-report-queries";
 import { formatReportDateTime } from "@/lib/formatUtil";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -22,6 +26,8 @@ import type { SavedResume } from "@ogma/contracts/resume-workspace";
 
 interface ResumeCheckProps {
   resumeId: string;
+  uploadId?: string;
+  standalone?: boolean;
   documentKey: string;
   dirty: boolean;
   locked: boolean;
@@ -35,6 +41,8 @@ interface ResumeCheckProps {
 
 const ResumeCheck = ({
   resumeId,
+  uploadId,
+  standalone = false,
   documentKey,
   dirty,
   locked,
@@ -55,14 +63,17 @@ const ResumeCheck = ({
     key: string;
   } | null>(null);
   const [selectedHistory, setSelectedHistory] = useState("");
-  const options = resumeReportQuery(resumeId, "pdf");
+  const options = uploadId
+    ? uploadedReportQuery(uploadId)
+    : resumeReportQuery(resumeId, "pdf");
   const query = useQuery(options);
   const active = query.data?.latestRun;
   const running = active?.status === "running";
   const busy = starting || running;
   const result =
     query.data?.history.find((report) => report.id === selectedHistory) ??
-    query.data?.result;
+    query.data?.result ??
+    query.data?.history[0];
   // Autosave can acknowledge a newer revision while this page stays mounted.
   // Eligibility must follow that saved state rather than the navigation snapshot.
   const sourceStale =
@@ -90,8 +101,8 @@ const ResumeCheck = ({
     result?.rendererVersion !== query.data?.versions.rendererVersion;
 
   const start = async (revision: number, ai: boolean) => {
-    const report = await requestResume(
-      `/${resumeId}/analysis/pdf`,
+    const report = await (uploadId ? requestUploadCheck : requestResume)(
+      uploadId ? `/${uploadId}/analysis` : `/${resumeId}/analysis/pdf`,
       reportSchema,
       {
         method: "POST",
@@ -137,8 +148,8 @@ const ResumeCheck = ({
         const revision = await beforeRun();
         if (revision === null) return;
         if (mode === "full") {
-          const value = await requestResume(
-            `/${resumeId}/analysis-consent`,
+          const value = await (uploadId ? requestUploadCheck : requestResume)(
+            uploadId ? `/${uploadId}/consent` : `/${resumeId}/analysis-consent`,
             analysisConsentSchema,
             { method: "POST", body: { expectedRevision: revision } },
           );
@@ -148,8 +159,8 @@ const ResumeCheck = ({
             await start(revision, false);
             setNotice(
               value.available
-                ? "No writing is included yet. This report checks your PDF’s text, layout, and structure."
-                : "AI review is unavailable right now. This report checks your PDF’s text, layout, and structure.",
+                ? "No eligible writing was found. This report includes the supported non-AI checks."
+                : "AI review is unavailable right now. This report includes the supported non-AI checks.",
             );
           }
         } else await start(revision, false);
@@ -169,17 +180,22 @@ const ResumeCheck = ({
   };
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        <h2 className="text-2xl font-semibold tracking-tight">Resume Check</h2>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted">
-          Check your resume for common ATS issues and get clear steps to improve
-          it.
-        </p>
-      </div>
+      {!standalone && (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-2xl font-semibold tracking-tight">
+            Resume Check
+          </h2>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted">
+            Check your resume for common ATS issues and get clear steps to
+            improve it.
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-3 rounded-xl border border-line p-4">
         <p className="text-sm text-muted">
-          Check your resume’s readability, structure, and writing. Your CV stays
-          unchanged.
+          {uploadId
+            ? "Check the extracted writing from your original file. Unsupported layout and source comparisons are excluded from the score."
+            : "Check your resume’s readability, structure, and writing. Your CV stays unchanged."}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -187,7 +203,7 @@ const ResumeCheck = ({
             data-resume-check-start
             disabled={Boolean(busy || consent)}
             onClick={() => void perform()}
-            className="min-h-11 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover active:bg-accent-hover disabled:opacity-50"
+            className="pressable-action min-h-11 rounded-lg bg-accent px-5 text-sm font-semibold text-white hover:bg-accent-hover active:bg-accent-hover disabled:opacity-50"
           >
             {starting
               ? "Preparing check…"
@@ -199,7 +215,7 @@ const ResumeCheck = ({
             type="button"
             disabled={Boolean(busy || consent)}
             onClick={() => void perform("without-ai")}
-            className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted hover:bg-canvas active:bg-accent-soft disabled:opacity-50"
+            className="pressable-action min-h-11 rounded-lg px-3 text-sm font-medium text-muted hover:bg-canvas active:bg-accent-soft disabled:opacity-50"
           >
             Check without AI
           </button>
@@ -223,7 +239,8 @@ const ResumeCheck = ({
         >
           <div className="flex flex-wrap items-center gap-3">
             <span>
-              {error || "Report refresh failed. Cached results remain visible."}
+              {error ||
+                "Couldn’t refresh this report. Your previous results are still available."}
             </span>
             <button
               type="button"
@@ -263,14 +280,14 @@ const ResumeCheck = ({
       )}
       {Boolean(query.data?.history.length) && (
         <label className="flex flex-col gap-2 text-xs font-semibold">
-          Saved reports
+          {uploadId ? "Reports for this upload" : "Saved reports"}
           <DropdownSelect
-            ariaLabel="Saved reports"
-            value={selectedHistory || query.data?.result?.id || ""}
+            ariaLabel={uploadId ? "Reports for this upload" : "Saved reports"}
+            value={result?.id ?? ""}
             onValueChange={setSelectedHistory}
             options={(query.data?.history ?? []).map((report) => ({
               value: report.id,
-              label: `Revision ${report.draftRevision} · ${formatReportDateTime(report.createdAt)}${report.status === "incomplete" ? " · incomplete" : ""}`,
+              label: `${uploadId ? "Checked" : `Revision ${report.draftRevision}`} · ${formatReportDateTime(report.createdAt)}${report.status === "incomplete" ? " · incomplete" : ""}`,
             }))}
           />
         </label>
@@ -279,6 +296,7 @@ const ResumeCheck = ({
         <ResumeReportView
           key={`report:${result.id}`}
           report={result}
+          uploaded={Boolean(uploadId)}
           resumeId={resumeId}
           dirty={dirty}
           locked={locked}
@@ -290,6 +308,7 @@ const ResumeCheck = ({
         />
       )}
       <ResumeAnalysisConsent
+        uploaded={Boolean(uploadId)}
         consent={consent?.value ?? null}
         changed={consentChanged}
         busy={busy}
