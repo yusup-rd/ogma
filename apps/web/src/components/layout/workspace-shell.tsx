@@ -2,10 +2,10 @@ import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { LuFileText, LuLibrary, LuScanText } from "react-icons/lu";
+import { LuBriefcase, LuFileText, LuLibrary, LuScanText } from "react-icons/lu";
 
 interface WorkspaceShellProps {
-  active: "resumes" | "library" | "resume-check";
+  active: "resumes" | "library" | "resume-check" | "jobs";
   children: ReactNode;
   beforeSignOut?: () => Promise<number | null>;
 }
@@ -19,6 +19,7 @@ const pages = [
     label: "Resume Check",
     Icon: LuScanText,
   },
+  { id: "jobs", href: "/jobs", label: "Jobs", Icon: LuBriefcase },
 ] as const;
 
 const WorkspaceShell = ({
@@ -52,7 +53,10 @@ const WorkspaceShell = ({
                   : "text-muted hover:bg-canvas hover:text-ink")
               }
             >
-              <Icon aria-hidden="true" className="size-3.5 md:size-4" />
+              <Icon
+                aria-hidden="true"
+                className="hidden size-4 shrink-0 sm:block"
+              />
               {label}
             </Link>
           ))}
