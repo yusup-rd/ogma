@@ -6,7 +6,7 @@ import {
 import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
 import type { LibraryEntryContent } from "@ogma/contracts/content-library";
 import { DatabaseService } from "../database/database.service";
-import { Prisma } from "../generated/ogma-runtime/client";
+import { Prisma } from "../generated/database-client/client";
 import { ResumesService } from "./resumes.service";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 

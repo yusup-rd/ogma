@@ -14,7 +14,7 @@ import { DatabaseService } from "../database/database.service";
 import {
   Prisma,
   type LibraryEntry as StoredEntry,
-} from "../generated/ogma-runtime/client";
+} from "../generated/database-client/client";
 
 const latestRevision = {
   revisions: { orderBy: { revision: "desc" }, take: 1 },
