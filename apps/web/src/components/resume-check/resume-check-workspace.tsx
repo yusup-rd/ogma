@@ -1,14 +1,14 @@
 "use client";
 
+import { Skeleton, SkeletonRegion } from "@/components/skeletons/skeleton";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  LuArrowUpRight,
-  LuFileText,
-  LuShieldCheck,
-  LuUpload,
-} from "react-icons/lu";
+  ResumeCheckHeader,
+  ResumeCheckPrivacy,
+  ResumeSourceCards,
+} from "./resume-check-source";
 import { uploadCheckReviewSchema } from "@ogma/contracts/resume-upload-check";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { ImportUploadPanel } from "@/components/imports/import-upload-panel";
@@ -22,21 +22,6 @@ import { requestUploadCheck } from "@/lib/resumes/upload-check-api";
 import { ResumeRequestError } from "@/lib/resumes/resume-api";
 import { SavedResumeCheck } from "./saved-resume-check";
 import { UploadedResumeCheck } from "./uploaded-resume-check";
-
-const sources = [
-  {
-    id: "saved",
-    title: "Saved resume",
-    description: "Choose a resume from your workspace.",
-    Icon: LuFileText,
-  },
-  {
-    id: "upload",
-    title: "Upload a file",
-    description: "Check an existing PDF or Word document.",
-    Icon: LuUpload,
-  },
-] as const;
 
 export const ResumeCheckWorkspace = () => {
   const router = useRouter();
@@ -116,46 +101,9 @@ export const ResumeCheckWorkspace = () => {
   };
   return (
     <WorkspaceShell active="resume-check">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          Resume Check
-        </h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted">
-          Find common ATS issues and get evidence behind your next edit. Choose
-          a saved resume or check a file you already have.
-        </p>
-      </header>
+      <ResumeCheckHeader />
       <div className="flex flex-col gap-5">
-        <div aria-label="Resume source" className="grid grid-cols-2 gap-3">
-          {sources.map(({ id, title, description, Icon }) => (
-            <button
-              type="button"
-              key={id}
-              aria-pressed={mode === id}
-              disabled={busy}
-              onClick={() => navigate(id)}
-              className={`pressable-action flex min-w-0 items-center gap-3 rounded-2xl border p-4 text-left disabled:opacity-60 sm:items-start sm:gap-4 sm:p-5 ${mode === id ? "border-accent bg-paper ring-1 ring-accent" : "border-line bg-paper hover:border-accent/50"}`}
-            >
-              <span
-                className={`grid size-9 shrink-0 place-items-center rounded-xl sm:size-11 ${mode === id ? "bg-accent-soft text-accent" : "bg-canvas text-muted"}`}
-              >
-                <Icon aria-hidden="true" className="size-5" />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-sm font-semibold sm:text-base">
-                  {title}
-                </span>
-                <span className="hidden text-sm leading-relaxed text-muted sm:block">
-                  {description}
-                </span>
-              </span>
-              <LuArrowUpRight
-                aria-hidden="true"
-                className={`hidden size-4 shrink-0 sm:block ${mode === id ? "text-accent" : "text-muted"}`}
-              />
-            </button>
-          ))}
-        </div>
+        <ResumeSourceCards mode={mode} disabled={busy} onSelect={navigate} />
         {mode === "saved" ? (
           <div className="flex flex-col gap-3 rounded-2xl border border-line bg-paper p-5">
             <h2 className="text-sm font-semibold">Choose a saved resume</h2>
@@ -167,9 +115,9 @@ export const ResumeCheckWorkspace = () => {
               />
             )}
             {list.isPending ? (
-              <p role="status" className="text-sm text-muted">
-                Loading resumes…
-              </p>
+              <SkeletonRegion label="Loading resumes…">
+                <Skeleton className="h-10 w-full rounded-lg" />
+              </SkeletonRegion>
             ) : list.data?.length ? (
               <DropdownSelect
                 ariaLabel="Resume to check"
@@ -221,11 +169,7 @@ export const ResumeCheckWorkspace = () => {
       {mode === "upload" && uploadId && (
         <UploadedResumeCheck key={uploadId} id={uploadId} />
       )}
-      <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-        <LuShieldCheck aria-hidden="true" className="size-4 shrink-0" /> You
-        control what is sent to AI. A score reflects the checks completed and
-        cannot guarantee how an employer’s ATS will read your resume.
-      </p>
+      <ResumeCheckPrivacy />
     </WorkspaceShell>
   );
 };

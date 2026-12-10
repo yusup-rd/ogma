@@ -51,21 +51,23 @@ const TemplateDesignForm = ({
           </button>
         ))}
       </div>
-      {tab === "Classic Settings" ? (
-        <ClassicDesignSettings
-          template={template}
-          style={style}
-          fonts={fonts}
-          gallery={gallery}
-          onChange={onChange}
-        />
-      ) : (
-        <AdvancedDesignSettings
-          template={template}
-          style={style}
-          onChange={onChange}
-        />
-      )}{" "}
+      <div key={tab} className="motion-content flex min-w-0 flex-col gap-5">
+        {tab === "Classic Settings" ? (
+          <ClassicDesignSettings
+            template={template}
+            style={style}
+            fonts={fonts}
+            gallery={gallery}
+            onChange={onChange}
+          />
+        ) : (
+          <AdvancedDesignSettings
+            template={template}
+            style={style}
+            onChange={onChange}
+          />
+        )}
+      </div>
       <SettingsGroup title="Section settings">
         {sectionOrder
           .filter((section) => section !== "personal")

@@ -41,7 +41,7 @@ export const SavedResumeThumbnail = ({
       ref={container}
       aria-hidden="true"
       data-thumbnail-state={thumbnail.isError ? "error" : phase}
-      className={`relative w-54 max-w-[78%] ${paper === "Letter" ? "aspect-[8.5/11]" : "aspect-[210/297]"}`}
+      className={`relative w-54 max-w-[78%] ${paper === "Letter" ? "aspect-8.5/11" : "aspect-210/297"}`}
     >
       {(phase === "error" || thumbnail.isError) && (
         <span className="absolute inset-x-0 top-8 text-center text-xs text-muted">

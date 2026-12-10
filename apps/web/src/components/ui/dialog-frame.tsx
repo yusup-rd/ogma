@@ -1,10 +1,28 @@
-import type { ComponentProps, ReactNode } from "react";
+"use client";
+
+import { useState, type ComponentProps, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { twMerge } from "tailwind-merge";
 
 type DialogSize = "sm" | "md" | "lg" | "xl";
 type DialogLayer = "standard" | "nested" | "top";
 type DialogGap = 3 | 4 | 5;
+
+interface DialogSurfaceProps extends ComponentProps<"div"> {
+  "data-state"?: "open" | "closed";
+}
+
+/** Preserve reviewed copy and layout when the owner clears its selection on close. */
+const DialogSurface = ({ children, ...props }: DialogSurfaceProps) => {
+  const [lastOpenChildren, setLastOpenChildren] = useState(children);
+  if (props["data-state"] !== "closed" && lastOpenChildren !== children)
+    setLastOpenChildren(children);
+  return (
+    <div {...props}>
+      {props["data-state"] === "closed" ? lastOpenChildren : children}
+    </div>
+  );
+};
 
 interface DialogFrameProps {
   children: ReactNode;
@@ -59,18 +77,19 @@ const DialogFrame = ({
     <Dialog.Portal>
       <Dialog.Overlay
         className={twMerge(
-          `fixed inset-0 ${layerClass.overlay} ${strongBackdrop ? "bg-ink/45" : "bg-ink/35"}`,
+          `motion-backdrop fixed inset-0 ${layerClass.overlay} ${strongBackdrop ? "bg-ink/45" : "bg-ink/35"}`,
           overlayClassName,
         )}
       />
       <Dialog.Content
+        asChild
         {...contentProps}
         className={twMerge(
-          `fixed top-1/2 left-1/2 ${layerClass.content} flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col ${gapClasses[gap]} ${scroll === "vertical" ? "overflow-y-auto" : "overflow-auto"} rounded-2xl border border-line bg-paper p-5 shadow-xl ${sizeClasses[size]} ${responsivePadding ? "sm:p-6" : ""}`,
+          `motion-dialog fixed top-1/2 left-1/2 ${layerClass.content} flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col ${gapClasses[gap]} ${scroll === "vertical" ? "overflow-y-auto" : "overflow-auto"} rounded-2xl border border-line bg-paper p-5 shadow-xl ${sizeClasses[size]} ${responsivePadding ? "sm:p-6" : ""}`,
           contentClassName,
         )}
       >
-        {children}
+        <DialogSurface>{children}</DialogSurface>
       </Dialog.Content>
     </Dialog.Portal>
   );

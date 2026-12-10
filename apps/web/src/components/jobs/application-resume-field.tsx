@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRegion } from "@/components/skeletons/skeleton";
 import { useState } from "react";
 import type { ResumeSummary } from "@ogma/contracts/resume-workspace";
 import { useQuery } from "@tanstack/react-query";
@@ -40,31 +41,37 @@ export const ApplicationResumeField = ({
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-medium">Resume (optional)</span>
-      <DropdownSelect
-        ariaLabel="Application resume"
-        value={value}
-        triggerClassName="min-h-11 text-base md:text-sm"
-        disabled={disabled || resumes.isPending}
-        options={[
-          ...(current
-            ? [{ value: "attached", label: `Keep ${current.resumeTitle}` }]
-            : [{ value: "", label: "Choose later" }]),
-          ...choices.map((resume) => ({
-            value: resume.id,
-            label: resume.title,
-          })),
-        ]}
-        onValueChange={(next) => {
-          const selected = resumes.data?.find((resume) => resume.id === next);
-          setPinned(selected ?? null);
-          onChange(
-            next,
-            selected
-              ? { id: selected.id, expectedRevision: selected.draftRevision }
-              : undefined,
-          );
-        }}
-      />
+      {resumes.isPending ? (
+        <SkeletonRegion label="Loading resumes…">
+          <Skeleton className="h-11 w-full rounded-lg" />
+        </SkeletonRegion>
+      ) : (
+        <DropdownSelect
+          ariaLabel="Application resume"
+          value={value}
+          triggerClassName="min-h-11 text-base md:text-sm"
+          disabled={disabled || resumes.isPending}
+          options={[
+            ...(current
+              ? [{ value: "attached", label: `Keep ${current.resumeTitle}` }]
+              : [{ value: "", label: "Choose later" }]),
+            ...choices.map((resume) => ({
+              value: resume.id,
+              label: resume.title,
+            })),
+          ]}
+          onValueChange={(next) => {
+            const selected = resumes.data?.find((resume) => resume.id === next);
+            setPinned(selected ?? null);
+            onChange(
+              next,
+              selected
+                ? { id: selected.id, expectedRevision: selected.draftRevision }
+                : undefined,
+            );
+          }}
+        />
+      )}
       <p className="text-xs leading-relaxed text-muted">
         A saved copy stays with this application as you edit your resume later.
       </p>

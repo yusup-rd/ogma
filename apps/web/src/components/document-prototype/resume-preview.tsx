@@ -1,3 +1,4 @@
+import { DocumentPaperSkeleton } from "@/components/skeletons/document-paper-skeleton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LuEye, LuMinus, LuPlus } from "react-icons/lu";
 import { formatPageCount, formatPercent } from "@/lib/formatUtil";
@@ -160,7 +161,7 @@ const ResumePreview = ({
   return (
     <section
       aria-label="Resume document preview"
-      className={`${mobileVisible ? "flex" : "hidden"} h-[calc(100dvh-8rem)] min-h-0 min-w-0 flex-col gap-3 bg-preview p-3 lg:flex lg:h-auto lg:px-8 lg:pt-5`}
+      className={`${mobileVisible ? "flex" : "hidden"} h-full min-h-0 min-w-0 flex-col gap-3 bg-preview p-3 lg:flex lg:h-auto lg:px-8 lg:pt-5`}
     >
       <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-line bg-canvas px-2 sm:px-3.5">
         <LuEye
@@ -222,6 +223,12 @@ const ResumePreview = ({
         <p role="status" className="shrink-0 px-1 text-xs text-accent">
           Previewing unsaved edits · Save each edited section to keep them.
         </p>
+      )}
+      {!hasPreview && (
+        <div role="status" className="mx-auto w-full max-w-160 overflow-hidden">
+          <span className="sr-only">Preparing resume preview…</span>
+          <DocumentPaperSkeleton paper={paper === "Letter" ? "Letter" : "A4"} />
+        </div>
       )}
       {hasPreview && (
         <iframe

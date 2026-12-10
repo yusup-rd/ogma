@@ -18,6 +18,9 @@ import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
 import { ResumeConflictDialog } from "@/components/resumes/resume-conflict-dialog";
 import { CheckpointHistory } from "@/components/resumes/checkpoint-history";
 import { ResumeLockDialog } from "@/components/resumes/resume-lock-dialog";
+import { TemplateGallerySkeleton } from "@/components/skeletons/template-gallery-skeleton";
+import { DesignSettingsSkeleton } from "@/components/skeletons/design-settings-skeleton";
+import { ResumeReportSkeleton } from "@/components/skeletons/resume-report-skeleton";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useResumeLayouts } from "@/hooks/document-prototype/use-resume-layouts";
 import { useResumeHistoryGuard } from "@/hooks/resumes/use-resume-history-guard";
@@ -27,8 +30,9 @@ import { ExportDialog } from "./export-dialog";
 import { ResumeContentForm } from "./resume-content-form";
 import { ResumePreview } from "./resume-preview";
 
-const TemplateGallery = dynamic(() =>
-  import("./template-gallery").then((module) => module.TemplateGallery),
+const TemplateGallery = dynamic(
+  () => import("./template-gallery").then((module) => module.TemplateGallery),
+  { loading: () => <TemplateGallerySkeleton /> },
 );
 const ResumeCheck = dynamic(
   () =>
@@ -36,15 +40,15 @@ const ResumeCheck = dynamic(
       (module) => module.ResumeCheck,
     ),
   {
-    loading: () => (
-      <p role="status" className="text-sm text-muted">
-        Loading Resume Check…
-      </p>
-    ),
+    loading: () => <ResumeReportSkeleton />,
   },
 );
-const TemplateDesignForm = dynamic(() =>
-  import("./template-design-form").then((module) => module.TemplateDesignForm),
+const TemplateDesignForm = dynamic(
+  () =>
+    import("./template-design-form").then(
+      (module) => module.TemplateDesignForm,
+    ),
+  { loading: () => <DesignSettingsSkeleton /> },
 );
 
 interface DocumentWorkspaceProps {
@@ -178,10 +182,12 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
   );
 
   return (
-    <main className="flex min-h-dvh flex-col bg-canvas text-ink lg:h-dvh">
+    <main
+      className={`flex flex-col bg-canvas text-ink lg:h-dvh ${mobileView === "Preview" ? "h-dvh" : "min-h-dvh"}`}
+    >
       <header
         inert={autosave.lockBusy}
-        className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-paper px-4 py-3 lg:min-h-19 lg:gap-5 lg:px-6"
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-3 sm:flex-nowrap lg:min-h-19 lg:gap-5 lg:px-6"
       >
         <Image
           src="/icon.svg"
@@ -252,68 +258,70 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             )}
           </div>
         </div>
-        <ResumeLockDialog
-          open={autosave.lockPromptOpen}
-          onOpenChange={(open) => {
-            autosave.setLockPromptOpen(open);
-            setLeaveAfterPreview(false);
-          }}
-          locked={autosave.locked}
-          changed={autosave.previewChanged || hasSectionDrafts}
-          hasSectionDrafts={hasSectionDrafts}
-          busy={autosave.lockBusy}
-          error={autosave.lockError}
-          leaving={leaveAfterPreview}
-          onConfirm={() => {
-            void autosave.changeLock(!autosave.locked).then((changed) => {
-              if (changed && leaveAfterPreview) leaveDestination.current();
-            });
-          }}
-          onDiscard={() => {
-            model.setDocument(() => autosave.savedSnapshot.document);
-            setTitle(autosave.savedSnapshot.title);
-            setPreviewReset((current) => current + 1);
-            autosave.setLockPromptOpen(false);
-            if (leaveAfterPreview) {
-              autosave.leaveWithoutChanges();
-              leaveDestination.current();
-            }
-            setLeaveAfterPreview(false);
-          }}
-        />
-        <CheckpointHistory
-          resumeId={resume.id}
-          locked={autosave.locked}
-          beforeAction={requireSavedSections}
-          onConflict={autosave.reportConflict}
-          onRestored={autosave.reloadFromServer}
-        />
-        <ExportDialog
-          resumeId={resume.id}
-          ready={Boolean(model.template)}
-          beforeExport={requireSavedSections}
-          onConflict={autosave.reportConflict}
-        />
-        <SignOutDialog
-          beforeSignOut={() => {
-            if (
-              autosave.locked &&
-              (autosave.previewChanged || sectionDraftsRef.current.size > 0)
-            ) {
-              throw new Error(
-                "This CV is locked. Cancel sign-out, then discard the preview or unlock and save your changes.",
-              );
-            }
-            if (sectionDraftsRef.current.size > 0) {
-              setScreen("Content");
-              setMobileView("Edit");
-              throw new Error(
-                "Choose Save or Cancel in each edited section before signing out.",
-              );
-            }
-            return requireSavedSections();
-          }}
-        />
+        <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto lg:gap-5">
+          <ResumeLockDialog
+            open={autosave.lockPromptOpen}
+            onOpenChange={(open) => {
+              autosave.setLockPromptOpen(open);
+              setLeaveAfterPreview(false);
+            }}
+            locked={autosave.locked}
+            changed={autosave.previewChanged || hasSectionDrafts}
+            hasSectionDrafts={hasSectionDrafts}
+            busy={autosave.lockBusy}
+            error={autosave.lockError}
+            leaving={leaveAfterPreview}
+            onConfirm={() => {
+              void autosave.changeLock(!autosave.locked).then((changed) => {
+                if (changed && leaveAfterPreview) leaveDestination.current();
+              });
+            }}
+            onDiscard={() => {
+              model.setDocument(() => autosave.savedSnapshot.document);
+              setTitle(autosave.savedSnapshot.title);
+              setPreviewReset((current) => current + 1);
+              autosave.setLockPromptOpen(false);
+              if (leaveAfterPreview) {
+                autosave.leaveWithoutChanges();
+                leaveDestination.current();
+              }
+              setLeaveAfterPreview(false);
+            }}
+          />
+          <CheckpointHistory
+            resumeId={resume.id}
+            locked={autosave.locked}
+            beforeAction={requireSavedSections}
+            onConflict={autosave.reportConflict}
+            onRestored={autosave.reloadFromServer}
+          />
+          <ExportDialog
+            resumeId={resume.id}
+            ready={Boolean(model.template)}
+            beforeExport={requireSavedSections}
+            onConflict={autosave.reportConflict}
+          />
+          <SignOutDialog
+            beforeSignOut={() => {
+              if (
+                autosave.locked &&
+                (autosave.previewChanged || sectionDraftsRef.current.size > 0)
+              ) {
+                throw new Error(
+                  "This CV is locked. Cancel sign-out, then discard the preview or unlock and save your changes.",
+                );
+              }
+              if (sectionDraftsRef.current.size > 0) {
+                setScreen("Content");
+                setMobileView("Edit");
+                throw new Error(
+                  "Choose Save or Cancel in each edited section before signing out.",
+                );
+              }
+              return requireSavedSections();
+            }}
+          />
+        </div>
       </header>
       {autosave.locked && (
         <div
@@ -424,11 +432,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   : "Choose Save or Cancel in each edited section before leaving the editor."}
               </p>
             )}
-            {!model.catalog && !model.error && (
-              <p role="status" className="text-sm text-muted">
-                Loading templates…
-              </p>
-            )}
+            {!model.catalog && !model.error && <TemplateGallerySkeleton />}
             {model.catalog && !model.template && screen === "Content" && (
               <div className="flex items-center gap-3 rounded-lg border border-line bg-canvas p-3">
                 <p role="status" className="text-sm text-muted">
@@ -444,7 +448,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
               </div>
             )}
             {model.content && (
-              <div hidden={screen !== "Content"}>
+              <div className="motion-content" hidden={screen !== "Content"}>
                 <ResumeLibraryDialog
                   document={model.document}
                   disabled={hasSectionDrafts}
@@ -492,7 +496,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   </p>
                 </div>
                 {model.template && model.style ? (
-                  <div data-design-controls>
+                  <div className="motion-content" data-design-controls>
                     <TemplateDesignForm
                       key={previewReset}
                       sectionOrder={model.order}
@@ -509,7 +513,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                 )}
               </>
             )}
-            <div hidden={screen !== "Resume Check"}>
+            <div className="motion-content" hidden={screen !== "Resume Check"}>
               {(checkOpened || screen === "Resume Check") && (
                 <ResumeCheck
                   locked={autosave.locked}
