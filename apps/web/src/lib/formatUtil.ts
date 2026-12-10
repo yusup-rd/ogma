@@ -23,7 +23,7 @@ export function dateInputValue(timestamp: number, timeZone: string) {
   }).formatToParts(timestamp);
   const read = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value ?? "";
-  return `${read("year")}-${read("month")}-${read("day")}`;
+  return `${read("year").padStart(4, "0")}-${read("month")}-${read("day")}`;
 }
 
 function dateParts(timestamp: number, timeZone: string) {
