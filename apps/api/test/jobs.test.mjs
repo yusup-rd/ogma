@@ -22,9 +22,17 @@ const details = {
 const linkedProjectContent = (sampleContent) => {
   const description = {
     type: "doc",
-    content: Array.from({ length: 300 }, () => ({
+    content: Array.from({ length: 300 }, (_, index) => ({
       type: "paragraph",
-      content: [{ type: "text", text: "Synthetic linked project evidence." }],
+      content: [
+        {
+          type: "text",
+          text:
+            index === 299
+              ? "Final authored paragraph marker."
+              : "Synthetic linked project evidence.",
+        },
+      ],
     })),
   };
   return {
@@ -262,6 +270,97 @@ test(
       const jobs = app.get(JobsService);
       const resumes = app.get(ResumesService);
       const checkpoints = app.get(ResumeCheckpointsService);
+      // Split the parent/relation read deliberately and commit an attachment
+      // between them, exercising the same snapshot requirement as Prisma's
+      // multi-statement relation loading against a real disposable database.
+      const snapshotDetails = jobDetailsSchema.parse({
+        ...details,
+        status: "applied",
+      });
+      const snapshotJob = await jobs.create(
+        owner,
+        randomUUID(),
+        snapshotDetails,
+      );
+      const snapshotSource = await resumes.create(
+        owner,
+        randomUUID(),
+        "Snapshot fixture",
+      );
+      const snapshotReader = new JobsService({
+        $transaction: (run, options) =>
+          db.$transaction(
+            (transaction) =>
+              run({
+                job: {
+                  findMany: async (args) => {
+                    const { submissions, ...parentSelect } = args.select;
+                    const parents = await transaction.job.findMany({
+                      ...args,
+                      select: parentSelect,
+                    });
+                    await jobs.update(
+                      owner,
+                      snapshotJob.id,
+                      snapshotJob.revision,
+                      snapshotDetails,
+                      false,
+                      {
+                        id: snapshotSource.id,
+                        expectedRevision: snapshotSource.draftRevision,
+                      },
+                    );
+                    const copies = await transaction.jobSubmission.findMany({
+                      where: { jobId: { in: parents.map((row) => row.id) } },
+                      select: { ...submissions.select, jobId: true },
+                      orderBy: submissions.orderBy,
+                    });
+                    return parents.map((row) => ({
+                      ...row,
+                      submissions: copies.filter(
+                        (copy) => copy.jobId === row.id,
+                      ),
+                    }));
+                  },
+                },
+              }),
+            options,
+          ),
+      });
+      const consistent = (await snapshotReader.list(owner, "all")).find(
+        (row) => row.id === snapshotJob.id,
+      );
+      assert.equal(consistent.revision, snapshotJob.revision);
+      assert.equal(consistent.submissions.length, 0);
+      const freshSnapshotJob = (await jobs.list(owner, "all")).find(
+        (row) => row.id === snapshotJob.id,
+      );
+      assert.equal(freshSnapshotJob.revision, snapshotJob.revision + 1);
+      assert.equal(freshSnapshotJob.submissions.length, 1);
+      await assert.rejects(
+        jobs.update(
+          owner,
+          snapshotJob.id,
+          consistent.revision,
+          snapshotDetails,
+          false,
+        ),
+        (error) => error.getStatus() === 409,
+      );
+      // Remove the isolated fixture so existing owner-list assertions stay exact.
+      await jobs.deleteArchived(
+        owner,
+        snapshotJob.id,
+        (
+          await jobs.update(
+            owner,
+            snapshotJob.id,
+            freshSnapshotJob.revision,
+            snapshotDetails,
+            true,
+          )
+        ).revision,
+      );
       const { ContentLibraryService } =
         await import("../dist/content-library/content-library.service.js");
       const library = app.get(ContentLibraryService);
@@ -807,6 +906,7 @@ test(
         assert.match(extracted.text, /Direct 49/);
         assert.match(extracted.text, /Linked 49/);
         assert.match(extracted.text, /Synthetic linked project evidence/);
+        assert.match(extracted.text, /Final authored paragraph marker/);
         assert.doesNotMatch(extracted.text, /A later source edit/);
       }
       const { ResumeImportService } =

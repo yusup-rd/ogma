@@ -115,11 +115,17 @@ export class JobsService {
   constructor(private readonly database: DatabaseService) {}
 
   async list(ownerId: string, archived: boolean | "all") {
-    const rows = await this.database.job.findMany({
-      where: { ownerId, ...(archived === "all" ? {} : { archived }) },
-      select: jobFields,
-      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    });
+    // Prisma can read included relations with separate statements. Keep their
+    // committed snapshot aligned with the parent revision returned to clients.
+    const rows = await this.database.$transaction(
+      (transaction) =>
+        transaction.job.findMany({
+          where: { ownerId, ...(archived === "all" ? {} : { archived }) },
+          select: jobFields,
+          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        }),
+      { isolationLevel: "RepeatableRead" },
+    );
     return rows.map(serializeJob);
   }
 
