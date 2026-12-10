@@ -373,10 +373,9 @@ const ContentLibrary = ({
                       disabled={locked}
                       errorTitle={(failure) =>
                         entry.archived &&
-                        singletonLibraryKinds.includes(entry.content.kind) &&
                         failure instanceof LibraryRequestError &&
                         failure.status === 409
-                          ? `Archive the active ${entry.content.kind} entry before restoring this one.`
+                          ? "Reload the Library and try restoring again."
                           : undefined
                       }
                       onChange={async () => {
