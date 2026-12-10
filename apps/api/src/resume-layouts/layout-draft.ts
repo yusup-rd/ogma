@@ -2,6 +2,7 @@ import {
   draftContentSchema,
   field,
   picture,
+  resolvedDraftContentSchema,
 } from "@ogma/contracts/resume-content-schema";
 import { resumeStyleSchema } from "@ogma/contracts/resume-workspace";
 import { z } from "zod";
@@ -83,3 +84,9 @@ export const layoutDraftSchema = z.object({
 });
 
 export type LayoutDraft = z.infer<typeof layoutDraftSchema>;
+
+// Stored version-1 render snapshots are already normalized. Revalidate their
+// output shape without reapplying input limits or moving linked projects again.
+export const resolvedLayoutSnapshotV1Schema = layoutDraftSchema.extend({
+  content: resolvedDraftContentSchema,
+});

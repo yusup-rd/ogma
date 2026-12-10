@@ -3,6 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
+    "./jobs": "./jobs.cjs",
+    "./job-progress": "./job-progress.cjs",
     "./resume-report": "./resume-report.cjs",
     "./resume-analysis": "./resume-analysis.cjs",
     "./resume-import": "./resume-import.cjs",
