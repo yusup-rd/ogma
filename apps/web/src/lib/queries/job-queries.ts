@@ -14,8 +14,7 @@ export const jobListQuery = (archived: boolean | "all") =>
         signal,
       ),
     staleTime: queryFreshness.lists,
-    // Job descriptions and historical applications are private document data.
-    gcTime: queryFreshness.documents,
+    // Retention is registered by createQueryClient before hydration.
   });
 
 export async function cacheJob(client: QueryClient, job: Job) {

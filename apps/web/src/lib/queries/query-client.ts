@@ -48,6 +48,8 @@ export function createQueryClient() {
   });
   // Register before hydration creates queries: later options cannot shorten
   // an existing query's longest garbage-collection lifetime.
-  client.setQueryDefaults(queryKeys.jobs, { gcTime: queryFreshness.documents });
+  client.setQueryDefaults(queryKeys.jobs, {
+    gcTime: typeof window === "undefined" ? Infinity : queryFreshness.documents,
+  });
   return client;
 }
