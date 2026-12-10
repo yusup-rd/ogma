@@ -26,7 +26,6 @@ export const SkeletonRegion = ({
   return (
     <div
       role="status"
-      aria-busy="true"
       className={twMerge(
         "min-w-0 animate-pulse motion-reduce:animate-none",
         className,

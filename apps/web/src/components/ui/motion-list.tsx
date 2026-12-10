@@ -29,6 +29,9 @@ export const MotionList = ({ className, ...props }: MotionListProps) => {
       if (!element.isConnected) return;
       for (const row of rows()) positions.set(row, top(row));
     };
+    // Read layout only: keep snapshots current while disclosures change row size.
+    const resize = new ResizeObserver(remember);
+    for (const row of rows()) resize.observe(row, { box: "border-box" });
     remember();
     const observer = new MutationObserver((records) => {
       if (!records.some((record) => record.target === element)) {
@@ -39,6 +42,7 @@ export const MotionList = ({ className, ...props }: MotionListProps) => {
       const duration = motionDuration(element, "--motion-panel");
       for (const row of rows()) {
         const previous = positions.get(row);
+        if (previous === undefined) resize.observe(row, { box: "border-box" });
         const next = top(row);
         const running = animations.get(row);
         // Continue from the visible position if another write arrives mid-flight.
@@ -62,6 +66,7 @@ export const MotionList = ({ className, ...props }: MotionListProps) => {
       }
       for (const row of positions.keys()) {
         if (row.parentElement !== element) {
+          resize.unobserve(row);
           positions.delete(row);
           animations.get(row)?.cancel();
           animations.delete(row);
@@ -69,7 +74,7 @@ export const MotionList = ({ className, ...props }: MotionListProps) => {
       }
     });
     observer.observe(element, { childList: true, subtree: true });
-    // Snapshot around actual layout changes without per-frame resize observers.
+    // Also capture changes that do not resize a row, such as spacing or fonts.
     element.addEventListener("pointerdown", remember, true);
     element.addEventListener("transitionend", remember, true);
     element.addEventListener("load", remember, true);
@@ -87,6 +92,7 @@ export const MotionList = ({ className, ...props }: MotionListProps) => {
     reduced.addEventListener("change", onPreference);
     return () => {
       observer.disconnect();
+      resize.disconnect();
       element.removeEventListener("pointerdown", remember, true);
       element.removeEventListener("transitionend", remember, true);
       element.removeEventListener("load", remember, true);

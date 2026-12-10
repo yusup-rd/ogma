@@ -543,7 +543,11 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
           </div>
         </section>
 
-        <div className={screen === "Resume Check" ? "lg:hidden" : "contents"}>
+        <div
+          className={
+            screen === "Resume Check" ? "contents lg:hidden" : "contents"
+          }
+        >
           <ResumePreview
             html={model.preview?.html}
             pages={model.preview?.pages}
