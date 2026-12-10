@@ -306,19 +306,43 @@ export class ResumesService {
     throw new ConflictException("This resume changed elsewhere.");
   }
 
-  async setArchived(ownerId: string, id: string, archived: boolean) {
-    await this.database.resume.updateMany({
-      where: { id, ownerId, archivedAt: archived ? null : { not: null } },
-      data: {
-        archivedAt: archived ? new Date() : null,
-        draftRevision: { increment: 1 },
-      },
+  async setArchived(
+    ownerId: string,
+    id: string,
+    archived: boolean,
+    expectedRevision?: number,
+  ) {
+    return this.database.$transaction(async (transaction) => {
+      const result = await transaction.resume.updateMany({
+        where: {
+          id,
+          ownerId,
+          draftRevision: expectedRevision,
+          archivedAt: archived ? null : { not: null },
+        },
+        data: {
+          archivedAt: archived ? new Date() : null,
+          draftRevision: { increment: 1 },
+        },
+      });
+      const resume = await transaction.resume.findUnique({
+        where: { id, ownerId },
+      });
+      if (!resume) throw new NotFoundException("Resume not found.");
+      if (
+        !result.count &&
+        expectedRevision !== undefined &&
+        !(
+          Boolean(resume.archivedAt) === archived &&
+          (resume.draftRevision === expectedRevision ||
+            resume.draftRevision === expectedRevision + 1)
+        )
+      )
+        throw new ConflictException(
+          "This resume changed elsewhere. Refresh the list before changing its archive state.",
+        );
+      return summary(resume, resumeDocumentSchema.parse(resume.document));
     });
-    const resume = await this.database.resume.findUnique({
-      where: { id, ownerId },
-    });
-    if (!resume) throw new NotFoundException("Resume not found.");
-    return summary(resume, resumeDocumentSchema.parse(resume.document));
   }
 
   async deleteArchived(ownerId: string, id: string, expectedRevision: number) {
