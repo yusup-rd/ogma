@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 import { useEffect } from "react";
 import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
 
@@ -34,7 +34,7 @@ export function useResumeFindingFocus(
         ).find((node) => node.dataset.editorEntry === anchor.entryId);
         if (!entry) {
           finished = true;
-          toast.info("This entry is no longer in your resume.");
+          notify.info("This entry is no longer in your resume.");
           onFocused();
           return;
         }
@@ -92,7 +92,7 @@ export function useResumeFindingFocus(
       observer.disconnect();
       if (!finished) {
         finished = true;
-        toast.info(
+        notify.info(
           "This field could not be opened. Find it in Content or Design.",
         );
         onFocused();

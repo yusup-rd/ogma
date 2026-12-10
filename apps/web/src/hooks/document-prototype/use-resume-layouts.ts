@@ -1,7 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { catalogQuery } from "@/lib/queries/resume-queries";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 import type { PhotoCrop } from "@ogma/contracts/resume-content-schema";
 
@@ -274,7 +274,9 @@ export function useResumeLayouts(initialDocument: ResumeDocument) {
     toggleVisibility,
     resetStyle: () => {
       if (template) {
-        toast.success("Template design reset.", { id: "design-reset" });
+        notify.success("Template design reset.", {
+          id: "design-reset",
+        });
         setDocument((current) => ({
           ...current,
           settings: {

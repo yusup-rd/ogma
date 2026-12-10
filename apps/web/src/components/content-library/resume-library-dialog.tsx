@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryListQuery } from "@/lib/queries/library-queries";
 import Image from "next/image";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -115,7 +115,7 @@ const ResumeLibraryDialog = ({
       if (document === applying) {
         setSelected(undefined);
         setOpen(false);
-        toast.success(
+        notify.success(
           applyingAction === "add"
             ? "Added to this resume."
             : "Library update applied to this resume.",

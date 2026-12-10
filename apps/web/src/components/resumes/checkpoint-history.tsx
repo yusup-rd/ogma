@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { checkpointQuery } from "@/lib/queries/resume-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 import { notifyAfterNavigation } from "@/lib/notifications/navigation";
 
 import * as Dialog from "@radix-ui/react-dialog";
@@ -94,7 +94,7 @@ const CheckpointHistory = ({
         refetchType: "none",
       });
       setName("");
-      toast.success("Checkpoint saved.");
+      notify.success("Checkpoint saved");
     } catch (error) {
       if (!onFailure(error))
         setError("Couldn’t save this checkpoint. Try again.");
@@ -208,7 +208,7 @@ const CheckpointHistory = ({
                   className="flex flex-wrap items-center justify-between gap-2 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold break-words">
+                    <p className="text-sm font-semibold wrap-break-word">
                       {row.name}
                     </p>
                     <p className="text-xs text-muted">

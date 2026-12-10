@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import type { PhotoCrop } from "@ogma/contracts/resume-content-schema";
 import { PhotoCropDialog } from "./photo-crop-dialog";
@@ -137,7 +137,7 @@ const ResumeImageUpload = ({
                 if (!upload.signal.aborted) {
                   if (isLogo) {
                     onChange(image);
-                    toast.success("Employer logo updated.", {
+                    notify.success("Employer logo updated.", {
                       id: "image-updated",
                     });
                   } else setEditing({ source: image });
@@ -194,7 +194,9 @@ const ResumeImageUpload = ({
               onClick={() => {
                 setError("");
                 onChange(undefined);
-                toast.success(label + " removed.", { id: "image-updated" });
+                notify.success(label + " removed.", {
+                  id: "image-updated",
+                });
               }}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted hover:bg-paper disabled:opacity-60"
             >
@@ -212,7 +214,9 @@ const ResumeImageUpload = ({
           onCancel={() => setEditing(undefined)}
           onApply={(photo, crop) => {
             onChange(photo, crop);
-            toast.success("Photo crop updated.", { id: "image-updated" });
+            notify.success("Photo crop updated.", {
+              id: "image-updated",
+            });
             setEditing(undefined);
           }}
         />

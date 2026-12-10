@@ -10,11 +10,12 @@ import {
 } from "@/lib/queries/library-queries";
 import { cacheResumeSummary } from "@/lib/queries/resume-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   LuArchive,
+  LuArrowLeft,
   LuBriefcaseBusiness,
   LuChevronRight,
   LuLibrary,
@@ -27,6 +28,7 @@ import {
   type LibraryEntry,
   type LibraryKind,
 } from "@ogma/contracts/content-library";
+import { ArchiveActionButton } from "@/components/ui/archive-action-button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ActionButton } from "@/components/ui/action-button";
 import { RetryNotice } from "@/components/ui/retry-notice";
@@ -34,7 +36,6 @@ import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import {
   archiveLibraryEntry,
   deleteLibraryEntry,
-  LibraryRequestError,
   saveLibraryEntry,
 } from "@/lib/content-library/library-api";
 import {
@@ -176,7 +177,7 @@ const ContentLibrary = ({
       await cacheResumeSummary(client, resume);
       router.push(`/resumes/${resume.id}`);
     } catch {
-      toast.error("Couldn’t create a resume. Try again.");
+      notify.error("Couldn’t create a resume. Try again.");
       setBusy(false);
     }
   };
@@ -205,7 +206,7 @@ const ContentLibrary = ({
       setEditorReset((current) => current + 1);
       setBlocked(false);
       setError("");
-      toast.success("Loaded the saved section.");
+      notify.success("Loaded the saved section.");
     } catch {
       throw new Error(
         "Couldn’t reload this section. Your unsaved edits are still here. Try again.",
@@ -290,6 +291,7 @@ const ContentLibrary = ({
             <div>
               <h2
                 id="library-section-heading"
+                tabIndex={-1}
                 className="text-2xl font-semibold tracking-tight"
               >
                 {archived ? sectionTitle + " archive" : sectionTitle}
@@ -307,7 +309,11 @@ const ContentLibrary = ({
               disabled={locked}
               onClick={() => void openLibrary(!archived)}
             >
-              <LuArchive aria-hidden="true" className="size-4" />
+              {archived ? (
+                <LuArrowLeft aria-hidden="true" className="size-4" />
+              ) : (
+                <LuArchive aria-hidden="true" className="size-4" />
+              )}
               {archived ? "Back to Library" : "View archive"}
             </ActionButton>
           </header>
@@ -318,7 +324,6 @@ const ContentLibrary = ({
                 const subtitle = librarySubtitle(entry.content);
                 const Icon =
                   section === "experience" ? LuBriefcaseBusiness : LuLibrary;
-                const label = entry.archived ? "Restore" : "Archive";
                 return (
                   <li
                     key={entry.id}
@@ -353,45 +358,32 @@ const ContentLibrary = ({
                         />
                       )}
                     </button>
-                    <ConfirmationDialog
-                      trigger={
-                        <ActionButton
-                          variant="secondary"
-                          type="button"
-                          disabled={locked}
-                          aria-label={label + " entry " + title}
-                          title={label + " entry"}
-                        >
-                          <LuArchive aria-hidden="true" className="size-4" />
-                          {archived ? "Restore" : "Archive entry"}
-                        </ActionButton>
+                    <ArchiveActionButton
+                      onRemoved={() =>
+                        requestAnimationFrame(() =>
+                          document
+                            .getElementById("library-section-heading")
+                            ?.focus(),
+                        )
                       }
-                      title={
-                        archived ? "Restore this entry?" : "Archive this entry?"
-                      }
-                      description={
-                        archived
-                          ? "Move this entry back into your active Library."
-                          : "Hide this entry from your active Library. You can restore it from the archive."
-                      }
-                      confirmLabel={label}
-                      action={async () => {
+                      archived={entry.archived}
+                      noun="Library entry"
+                      subject={title}
+                      disabled={locked}
+                      onChange={async () => {
+                        setBusy(true);
                         try {
                           const updated = await archiveLibraryEntry(entry);
                           await cacheLibraryEntry(client, updated);
                           if (editor?.id === entry.id) setEditor(undefined);
-                          toast.success(
-                            archived
-                              ? "Entry restored."
-                              : "Entry moved to the archive.",
-                          );
-                        } catch (error) {
-                          throw new Error(
-                            error instanceof LibraryRequestError &&
-                              error.status === 409
-                              ? "This entry changed, or this master section already has an active entry. Archive the active entry before restoring another."
-                              : "Couldn’t update this entry. Try again.",
-                          );
+                          return async () => {
+                            await cacheLibraryEntry(
+                              client,
+                              await archiveLibraryEntry(updated),
+                            );
+                          };
+                        } finally {
+                          setBusy(false);
                         }
                       }}
                     />
@@ -416,7 +408,7 @@ const ContentLibrary = ({
                           try {
                             await deleteLibraryEntry(entry);
                             await removeCachedLibraryEntry(client, entry.id);
-                            toast.success("Entry deleted.");
+                            notify.success("Entry deleted.");
                           } catch {
                             throw new Error(
                               "Couldn’t delete this entry. Reload the archive and try again.",
@@ -498,34 +490,45 @@ const ContentLibrary = ({
                       />
                     )}
                     {activeEditor.entry && (
-                      <ConfirmationDialog
-                        trigger={
-                          <ActionButton
-                            variant="secondary"
-                            type="button"
-                            disabled={locked}
-                          >
-                            <LuArchive aria-hidden="true" className="size-4" />
-                            Archive this entry
-                          </ActionButton>
+                      <ArchiveActionButton
+                        onRemoved={() =>
+                          requestAnimationFrame(() =>
+                            document
+                              .getElementById("library-section-heading")
+                              ?.focus(),
+                          )
                         }
-                        title="Archive this entry?"
-                        description="Move the saved entry to the archive and start with a blank form. Unsaved edits will be discarded. You can restore the saved entry later."
-                        confirmLabel="Archive entry"
-                        action={async () => {
-                          const entry = activeEditor.entry;
-                          if (!entry) return;
+                        archived={false}
+                        noun="Library entry"
+                        subject={libraryTitle(activeEditor.entry.content)}
+                        disabled={locked}
+                        confirmation={
+                          drafts.has(draftKey)
+                            ? {
+                                title: "Discard edits and archive?",
+                                description:
+                                  "Your unsaved edits will be discarded. The saved entry can be restored from the archive.",
+                              }
+                            : undefined
+                        }
+                        onChange={async () => {
+                          setBusy(true);
                           try {
+                            const entry = activeEditor.entry;
+                            if (!entry) throw new Error("Entry unavailable.");
                             const updated = await archiveLibraryEntry(entry);
                             rememberDraft(undefined);
                             createIds.current.delete(draftKey);
                             await cacheLibraryEntry(client, updated);
                             setEditor(undefined);
-                            toast.success("Entry moved to the archive.");
-                          } catch {
-                            throw new Error(
-                              "Couldn’t archive this entry. Reload the Library and try again.",
-                            );
+                            return async () => {
+                              await cacheLibraryEntry(
+                                client,
+                                await archiveLibraryEntry(updated),
+                              );
+                            };
+                          } finally {
+                            setBusy(false);
                           }
                         }}
                       />
@@ -549,7 +552,9 @@ const ContentLibrary = ({
                   setEditor(
                     entry.archived ? undefined : { id: entry.id, entry },
                   );
-                  toast.success("Saved to Library.", { id: "library-saved" });
+                  notify.success("Saved to Library.", {
+                    id: "library-saved",
+                  });
                 } finally {
                   setSaving(false);
                 }

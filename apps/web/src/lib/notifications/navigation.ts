@@ -1,6 +1,6 @@
 "use client";
 
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 const arrivalKey = "ogma-arrival-notification";
 
@@ -11,7 +11,7 @@ export function notifyAfterNavigation(message: string) {
       JSON.stringify({ message, createdAt: Date.now() }),
     );
   } catch {
-    toast.success(message);
+    notify.success(message);
   }
 }
 

@@ -11,11 +11,12 @@ import {
   removeCachedResume,
 } from "@/lib/queries/resume-queries";
 import { libraryStatusQuery } from "@/lib/queries/library-queries";
-import { toast } from "sonner";
+import { notify } from "@/lib/notifications/notify";
 
 import { useEffect, useState, useRef } from "react";
 import {
   LuArchive,
+  LuArrowLeft,
   LuChevronRight,
   LuCopy,
   LuFileText,
@@ -29,6 +30,7 @@ import {
   savedResumeSchema,
   type ResumeSummary,
 } from "@ogma/contracts/resume-workspace";
+import { ArchiveActionButton } from "@/components/ui/archive-action-button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ActionButton, ActionLink } from "@/components/ui/action-button";
 import { RetryNotice } from "@/components/ui/retry-notice";
@@ -136,7 +138,7 @@ const ResumesDashboard = ({
       router.push(`/resumes/${resume.id}`);
     } catch {
       if (!active.current) return;
-      toast.error(
+      notify.error(
         sourceId
           ? "Couldn’t duplicate the resume. Try again."
           : "Couldn’t create a resume. Try again.",
@@ -159,32 +161,43 @@ const ResumesDashboard = ({
       setShowLibraryPrompt(true);
     } catch {
       if (!active.current) return;
-      toast.error("Couldn’t check your Library. Try New resume again.");
+      notify.error("Couldn’t check your Library. Try New resume again.");
     }
     setBusy(false);
   };
 
   const archive = async (row: ResumeSummary) => {
-    try {
-      const updated = await requestResume(
-        `/${row.id}/archive`,
-        resumeSummarySchema,
-        {
-          method: "POST",
-          body: { archived: !row.archived },
-        },
-      );
+    const apply = async (snapshot: ResumeSummary, archived: boolean) => {
+      let updated: ResumeSummary;
+      try {
+        updated = await requestResume(
+          `/${snapshot.id}/archive`,
+          resumeSummarySchema,
+          {
+            method: "POST",
+            body: { archived, expectedRevision: snapshot.draftRevision },
+          },
+        );
+      } catch (failure) {
+        if (failure instanceof ResumeRequestError && failure.status === 409)
+          setError(
+            "This resume changed elsewhere. Reload the list and try again.",
+          );
+        throw failure;
+      }
       await cacheResumeSummary(client, updated);
-      toast.success(row.archived ? "Resume restored." : "Resume archived.");
-    } catch {
-      throw new Error("Couldn’t update this resume. Try again.");
-    }
+      return updated;
+    };
+    const updated = await apply(row, !row.archived);
+    return async () => {
+      await apply(updated, row.archived);
+    };
   };
 
   const deleteResume = async (row: ResumeSummary) => {
     try {
       await deleteArchivedResume(row.id, row.draftRevision);
-      toast.success("Resume deleted.");
+      notify.success("Resume deleted");
       await removeCachedResume(client, row.id);
     } catch (error) {
       if (error instanceof ResumeRequestError && error.status === 409)
@@ -216,7 +229,7 @@ const ResumesDashboard = ({
         },
       );
       await cacheResumeSummary(client, updated);
-      toast.success(updated.locked ? "CV locked." : "CV unlocked.");
+      notify.success(updated.locked ? "Resume locked" : "Resume unlocked");
     } catch (error) {
       if (
         error instanceof ResumeRequestError &&
@@ -277,7 +290,7 @@ const ResumesDashboard = ({
             </p>
             <h2
               id="recent-resume"
-              className="mt-3 text-xl font-semibold break-words md:text-2xl"
+              className="mt-3 text-xl font-semibold wrap-break-word md:text-2xl"
             >
               {latest.title}
             </h2>
@@ -323,6 +336,7 @@ const ResumesDashboard = ({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2
             id="all-resumes"
+            tabIndex={-1}
             className="text-2xl font-semibold tracking-tight"
           >
             {archived ? "Archived resumes" : "All resumes"}
@@ -344,6 +358,11 @@ const ResumesDashboard = ({
               disabled={busy}
               onClick={() => void showRows(!archived)}
             >
+              {archived ? (
+                <LuArrowLeft aria-hidden="true" className="size-4" />
+              ) : (
+                <LuArchive aria-hidden="true" className="size-4" />
+              )}
               {archived ? "Active resumes" : "Archive"}
             </ActionButton>
           </div>
@@ -370,13 +389,13 @@ const ResumesDashboard = ({
                   </span>
                   <div className="min-w-0">
                     {row.archived ? (
-                      <span className="text-sm font-semibold break-words">
+                      <span className="text-sm font-semibold wrap-break-word">
                         {row.title}
                       </span>
                     ) : (
                       <Link
                         href={`/resumes/${row.id}`}
-                        className="block text-sm font-semibold break-words hover:text-accent hover:underline"
+                        className="block text-sm font-semibold wrap-break-word hover:text-accent hover:underline"
                       >
                         {row.title}
                       </Link>
@@ -462,28 +481,21 @@ const ResumesDashboard = ({
                       <LuCopy aria-hidden="true" className="size-4" />
                     </ActionButton>
                   )}
-                  <ConfirmationDialog
-                    trigger={
-                      <ActionButton
-                        variant="secondary"
-                        type="button"
-                        disabled={busy}
-                        title={
-                          row.archived ? "Restore resume" : "Archive resume"
-                        }
-                        aria-label={`${row.archived ? "Restore" : "Archive"} ${row.title}`}
-                      >
-                        <LuArchive aria-hidden="true" className="size-4" />
-                      </ActionButton>
+                  <ArchiveActionButton
+                    archived={row.archived}
+                    noun="Resume"
+                    subject={row.title}
+                    disabled={busy}
+                    iconOnly
+                    onRemoved={() =>
+                      requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === document.body)
+                            document.getElementById("all-resumes")?.focus();
+                        });
+                      })
                     }
-                    title={row.archived ? "Restore resume?" : "Archive resume?"}
-                    description={
-                      row.archived
-                        ? `Move “${row.title}” back to your active resumes.`
-                        : `Move “${row.title}” to your archive. You can restore it later.`
-                    }
-                    confirmLabel={row.archived ? "Restore" : "Archive"}
-                    action={() => archive(row)}
+                    onChange={() => archive(row)}
                   />
                   {row.archived && (
                     <ConfirmationDialog
