@@ -262,6 +262,40 @@ test(
       const jobs = app.get(JobsService);
       const resumes = app.get(ResumesService);
       const checkpoints = app.get(ResumeCheckpointsService);
+      const { ContentLibraryService } =
+        await import("../dist/content-library/content-library.service.js");
+      const library = app.get(ContentLibraryService);
+      const entry = await library.create(owner, randomUUID(), {
+        kind: "skills",
+        fields: { name: "Archive identity fixture" },
+      });
+      const archiveEntry = (row) =>
+        library.archive(
+          owner,
+          row.id,
+          row.revision,
+          !row.archived,
+          row.archiveToken ?? null,
+        );
+      const archivedA = await archiveEntry(entry);
+      const restoredB = await archiveEntry(archivedA);
+      assert.equal(restoredB.archived, false, "direct Undo restores the entry");
+      assert.notEqual(restoredB.archiveToken, archivedA.archiveToken);
+      const archivedC = await archiveEntry(restoredB);
+      await assert.rejects(
+        archiveEntry(archivedA),
+        (error) => error.getStatus() === 409,
+      );
+      const restoredD = await archiveEntry(archivedC);
+      await assert.rejects(
+        archiveEntry(restoredB),
+        (error) => error.getStatus() === 409,
+      );
+      assert.equal(
+        restoredD.revision,
+        entry.revision,
+        "archive transitions do not create content revisions",
+      );
       const id = randomUUID();
       let job = await jobs.create(owner, id, details);
       assert.equal((await jobs.create(owner, id, details)).id, job.id);

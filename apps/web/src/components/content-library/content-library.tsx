@@ -37,6 +37,7 @@ import {
   archiveLibraryEntry,
   deleteLibraryEntry,
   saveLibraryEntry,
+  LibraryRequestError,
 } from "@/lib/content-library/library-api";
 import {
   libraryTitle,
@@ -370,6 +371,14 @@ const ContentLibrary = ({
                       noun="Library entry"
                       subject={title}
                       disabled={locked}
+                      errorTitle={(failure) =>
+                        entry.archived &&
+                        singletonLibraryKinds.includes(entry.content.kind) &&
+                        failure instanceof LibraryRequestError &&
+                        failure.status === 409
+                          ? `Archive the active ${entry.content.kind} entry before restoring this one.`
+                          : undefined
+                      }
                       onChange={async () => {
                         setBusy(true);
                         try {

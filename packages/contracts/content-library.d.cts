@@ -65,6 +65,7 @@ export const createLibraryEntrySchema: z.ZodType<{
 export const updateLibraryEntrySchema: z.ZodType<EntryChange>;
 export const archiveLibraryEntrySchema: z.ZodType<{
   expectedRevision: number;
+  expectedArchiveToken: string | null;
   archived: boolean;
 }>;
 export const libraryStatusSchema: z.ZodType<{ hasEntries: boolean }>;

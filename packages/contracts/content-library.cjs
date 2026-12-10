@@ -347,6 +347,7 @@ const updateLibraryEntrySchema = z.object({
 });
 const archiveLibraryEntrySchema = z.object({
   expectedRevision: revision,
+  expectedArchiveToken: z.uuid().nullable(),
   archived: z.boolean(),
 });
 const deleteLibraryEntrySchema = z.object({

@@ -18,6 +18,7 @@ interface ArchiveActionButtonProps {
   confirmation?: { title: string; description: string };
   onChange: () => Promise<() => Promise<void>>;
   onRemoved?: () => void;
+  errorTitle?: (error: unknown) => string | undefined;
 }
 
 export const ArchiveActionButton = ({
@@ -30,6 +31,7 @@ export const ArchiveActionButton = ({
   confirmation,
   onChange,
   onRemoved,
+  errorTitle,
 }: ArchiveActionButtonProps) => {
   const pending = useRef(false);
   const client = useQueryClient();
@@ -85,9 +87,10 @@ export const ArchiveActionButton = ({
         confirmation
           ? undefined
           : () => {
-              void perform().catch(() =>
+              void perform().catch((error: unknown) =>
                 notify.error(
-                  `Couldn’t ${label.toLowerCase()} ${noun.toLowerCase()}`,
+                  errorTitle?.(error) ??
+                    `Couldn’t ${label.toLowerCase()} ${noun.toLowerCase()}`,
                 ),
               );
             }

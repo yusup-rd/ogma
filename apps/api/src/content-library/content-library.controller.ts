@@ -96,7 +96,7 @@ export class ContentLibraryController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ) {
-    const { expectedRevision, archived } = readBody(
+    const { expectedRevision, archived, expectedArchiveToken } = readBody(
       archiveLibraryEntrySchema,
       body,
     );
@@ -105,6 +105,7 @@ export class ContentLibraryController {
       id,
       expectedRevision,
       archived,
+      expectedArchiveToken,
     );
   }
 }
