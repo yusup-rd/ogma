@@ -26,9 +26,10 @@ export async function snapshotApplicationResume(
   });
   if (!resume) throw new NotFoundException("Selected resume not found.");
   if (resume.draftRevision !== selection.expectedRevision)
-    throw new ConflictException(
-      "The selected resume changed. Review its latest saved version.",
-    );
+    throw new ConflictException({
+      message: "The selected resume changed. Review its latest saved version.",
+      reason: "resume_revision",
+    });
   const document = resumeDocumentSchema.parse(resume.document);
   const layout = getResumeLayout(document.layoutId);
   if (!layout)

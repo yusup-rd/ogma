@@ -1,9 +1,24 @@
-import { jobSchema, type Job, type JobStatus } from "@ogma/contracts/jobs";
+import {
+  jobConflictReasonSchema,
+  jobSchema,
+  type Job,
+  type JobStatus,
+  type JobConflictReason,
+} from "@ogma/contracts/jobs";
 import { queryKeys } from "@/lib/queries/query-keys";
 import { dateInputValue } from "@/lib/formatUtil";
 import { z } from "zod";
 import type { QueryClient } from "@tanstack/react-query";
 import { ResumeRequestError } from "@/lib/resumes/resume-api";
+
+export class JobRequestError extends ResumeRequestError {
+  constructor(
+    status: number,
+    readonly reason?: JobConflictReason,
+  ) {
+    super(status);
+  }
+}
 
 export async function requestJobs<T>(
   path: string,
@@ -19,7 +34,15 @@ export async function requestJobs<T>(
     cache: "no-store",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  if (!response.ok) throw new ResumeRequestError(response.status);
+  if (!response.ok) {
+    const parsed = z
+      .object({ reason: jobConflictReasonSchema.optional() })
+      .safeParse(await response.json().catch(() => null));
+    throw new JobRequestError(
+      response.status,
+      parsed.success ? parsed.data.reason : undefined,
+    );
+  }
   return schema.parse(
     response.status === 204 ? undefined : await response.json(),
   );
@@ -64,12 +87,14 @@ export function updateJobStage(
   interviewRound = job.interviewRound,
 ) {
   const appliedOn =
-    !job.appliedOn && job.status === "saved" && status !== "saved"
-      ? dateInputValue(
-          Date.now(),
-          Intl.DateTimeFormat().resolvedOptions().timeZone,
-        )
-      : job.appliedOn;
+    status === "saved"
+      ? null
+      : !job.appliedOn && job.status === "saved"
+        ? dateInputValue(
+            Date.now(),
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+          )
+        : job.appliedOn;
   return saveJob(
     job.id,
     {
@@ -105,6 +130,11 @@ export async function jobFailure(
     if (error.status === 409) {
       if (context === "form")
         void client.invalidateQueries({ queryKey: queryKeys.resumeLists });
+      if (
+        error instanceof JobRequestError &&
+        error.reason === "resume_revision"
+      )
+        return "The selected resume changed. Select its latest saved version and try again. Your application edits are still here.";
       return context === "form"
         ? "This application or selected resume changed elsewhere. Your edits are still here. Review the latest application or the selected resume before saving again."
         : "This application changed elsewhere. Refresh the list and try again.";

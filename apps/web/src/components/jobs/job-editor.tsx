@@ -17,7 +17,12 @@ import { ActionButton } from "@/components/ui/action-button";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { cacheJob, jobListQuery } from "@/lib/queries/job-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
-import { jobFailure, saveJob, setJobArchived } from "@/lib/jobs/job-api";
+import {
+  jobFailure,
+  saveJob,
+  setJobArchived,
+  JobRequestError,
+} from "@/lib/jobs/job-api";
 import { conflictingJobFields, mergeJobDraft } from "@/lib/jobs/job-conflicts";
 import { ResumeRequestError } from "@/lib/resumes/resume-api";
 import { dateInputValue } from "@/lib/formatUtil";
@@ -293,8 +298,24 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
             } catch (failure) {
               setError(await jobFailure(failure, client));
               setRecoveryNeeded(
-                failure instanceof ResumeRequestError && failure.status === 409,
+                failure instanceof ResumeRequestError &&
+                  failure.status === 409 &&
+                  !(
+                    failure instanceof JobRequestError &&
+                    failure.reason === "resume_revision"
+                  ),
               );
+              if (
+                failure instanceof JobRequestError &&
+                failure.reason === "resume_revision"
+              )
+                requestAnimationFrame(() =>
+                  form.current
+                    ?.querySelector<HTMLElement>(
+                      '[aria-label="Application resume"]',
+                    )
+                    ?.focus(),
+                );
             } finally {
               pending.current = false;
               setBusy(false);

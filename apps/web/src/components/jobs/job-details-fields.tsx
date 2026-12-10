@@ -70,14 +70,17 @@ export const JobDetailsFields = ({
             triggerClassName="min-h-11 text-base md:text-sm"
             onValueChange={(value) => {
               const status = jobStatusSchema.parse(value);
+              const validRound =
+                Number.isInteger(details.interviewRound) &&
+                details.interviewRound >= 0 &&
+                details.interviewRound <= 20;
+              const round = validRound ? details.interviewRound : 0;
               onChange({
                 ...details,
                 status,
                 appliedOn: status === "saved" ? null : details.appliedOn,
                 interviewRound:
-                  status === "interviewing"
-                    ? Math.max(1, details.interviewRound)
-                    : details.interviewRound,
+                  status === "interviewing" ? Math.max(1, round) : round,
               });
             }}
           />

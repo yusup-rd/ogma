@@ -1,5 +1,7 @@
 import type { z } from "zod";
 
+export type JobConflictReason = "job_revision" | "resume_revision";
+export const jobConflictReasonSchema: z.ZodType<JobConflictReason>;
 export type JobStatus =
   | "saved"
   | "applied"

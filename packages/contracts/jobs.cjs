@@ -10,6 +10,7 @@ const jobStatusSchema = z.enum([
   "accepted",
   "no_response",
 ]);
+const jobConflictReasonSchema = z.enum(["job_revision", "resume_revision"]);
 const revisionSchema = z.int().positive().max(2147483646);
 const jobDetailsSchema = z.object({
   company: z.string().trim().min(1).max(200),
@@ -84,6 +85,7 @@ const jobSchema = jobDetailsSchema.extend({
   statusHistory: z.array(jobProgressEventSchema).max(1000).default([]),
 });
 module.exports = {
+  jobConflictReasonSchema,
   jobStatusSchema,
   jobDetailsSchema,
   createJobSchema,

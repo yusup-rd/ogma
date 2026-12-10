@@ -222,14 +222,16 @@ export class JobsService {
         { id: string }[]
       >`SELECT id FROM jobs WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       if (!locked.length)
-        throw new ConflictException(
-          "This application changed elsewhere. Refresh before saving.",
-        );
+        throw new ConflictException({
+          message: "This application changed elsewhere. Refresh before saving.",
+          reason: "job_revision",
+        });
       const row = await transaction.job.findUnique({ where: { id, ownerId } });
       if (!row || row.revision !== expectedRevision)
-        throw new ConflictException(
-          "This application changed elsewhere. Refresh before saving.",
-        );
+        throw new ConflictException({
+          message: "This application changed elsewhere. Refresh before saving.",
+          reason: "job_revision",
+        });
       if (
         row.archived &&
         (archived ||
@@ -327,9 +329,10 @@ export class JobsService {
       });
       if (!job) throw new NotFoundException("Job not found.");
       if (job.archived || job.revision !== expectedRevision)
-        throw new ConflictException(
-          "This application changed elsewhere. Refresh before saving.",
-        );
+        throw new ConflictException({
+          message: "This application changed elsewhere. Refresh before saving.",
+          reason: "job_revision",
+        });
       const checkpoint = await transaction.resumeCheckpoint.findUnique({
         where: { id: checkpointId, resume: { ownerId } },
       });

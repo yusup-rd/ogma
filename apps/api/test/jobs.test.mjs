@@ -345,7 +345,9 @@ test(
           snapshotDetails,
           false,
         ),
-        (error) => error.getStatus() === 409,
+        (error) =>
+          error.getStatus() === 409 &&
+          error.getResponse().reason === "job_revision",
       );
       // Remove the isolated fixture so existing owner-list assertions stay exact.
       await jobs.deleteArchived(
