@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { Collapsible } from "@/components/ui/collapsible";
+import { useId, useRef, useState } from "react";
 import { LuArrowDown, LuChevronLeft, LuLayoutGrid } from "react-icons/lu";
 import type { TemplateOption } from "@/lib/document-prototype/resume-layout-model";
 import { TemplateSkeleton } from "../skeletons/template-skeleton";
@@ -43,6 +44,7 @@ const TemplateGallery = ({
   active,
   onSelect,
 }: TemplateGalleryProps) => {
+  const galleryId = useId();
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<Filter>("All");
   const expandButton = useRef<HTMLButtonElement>(null);
@@ -77,8 +79,12 @@ const TemplateGallery = ({
           </button>
         )}
       </div>
-      {expanded || !selected ? (
-        <>
+      <div>
+        <Collapsible
+          id={galleryId}
+          open={expanded || !selected}
+          className="flex flex-col gap-3"
+        >
           <div className="flex flex-wrap gap-1.5" aria-label="Filter templates">
             {filters.map((value) => (
               <button
@@ -110,28 +116,33 @@ const TemplateGallery = ({
               </button>
             ))}
           </div>
-        </>
-      ) : (
-        <div className="grid grid-cols-2 gap-2.5 @min-[25rem]/picker:grid-cols-3">
-          <div
-            className={`${cardClass} border-accent bg-accent-soft`}
-            title={selected.name}
-          >
-            <TemplateSkeleton template={selected} />
-            <span className={nameClass}>{selected.name}</span>
-          </div>
-          <button
-            ref={expandButton}
-            type="button"
-            onClick={() => setExpanded(true)}
-            className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-canvas p-3 text-center text-xs font-semibold text-accent hover:border-accent/45 hover:bg-accent-soft active:bg-accent-soft"
-          >
-            <LuLayoutGrid aria-hidden="true" className="size-5" />
-            See all templates
-            <LuArrowDown aria-hidden="true" className="size-3.5" />
-          </button>
-        </div>
-      )}
+        </Collapsible>
+        {selected && (
+          <Collapsible open={!expanded}>
+            <div className="grid grid-cols-2 gap-2.5 @min-[25rem]/picker:grid-cols-3">
+              <div
+                className={`${cardClass} border-accent bg-accent-soft`}
+                title={selected.name}
+              >
+                <TemplateSkeleton template={selected} />
+                <span className={nameClass}>{selected.name}</span>
+              </div>
+              <button
+                ref={expandButton}
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={galleryId}
+                onClick={() => setExpanded(true)}
+                className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-canvas p-3 text-center text-xs font-semibold text-accent hover:border-accent/45 hover:bg-accent-soft active:bg-accent-soft"
+              >
+                <LuLayoutGrid aria-hidden="true" className="size-5" />
+                See all templates
+                <LuArrowDown aria-hidden="true" className="size-3.5" />
+              </button>
+            </div>
+          </Collapsible>
+        )}
+      </div>
     </section>
   );
 };

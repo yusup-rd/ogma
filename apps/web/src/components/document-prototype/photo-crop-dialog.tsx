@@ -32,6 +32,8 @@ const PhotoCropDialog = ({
   onCancel,
   onApply,
 }: PhotoCropDialogProps) => {
+  const [open, setOpen] = useState(true);
+  const applied = useRef<{ photo: string; crop: PhotoCrop } | null>(null);
   const [crop, setCrop] = useState(initial ?? center);
   const [ratio, setRatio] = useState(1);
   const [ready, setReady] = useState(false);
@@ -75,14 +77,18 @@ const PhotoCropDialog = ({
       setFailed(true);
       return;
     }
-    onApply(result, { source, x, y, zoom: crop.zoom });
+    applied.current = {
+      photo: result,
+      crop: { source, x, y, zoom: crop.zoom },
+    };
+    setOpen(false);
   };
 
   return (
     <Dialog.Root
-      open
+      open={open}
       onOpenChange={(open) => {
-        if (!open) onCancel();
+        if (!open) setOpen(false);
       }}
     >
       <DialogFrame
@@ -93,6 +99,9 @@ const PhotoCropDialog = ({
         contentProps={{
           onCloseAutoFocus: (event) => {
             event.preventDefault();
+            if (applied.current)
+              onApply(applied.current.photo, applied.current.crop);
+            else onCancel();
             requestAnimationFrame(() => returnFocus.current?.focus());
           },
         }}

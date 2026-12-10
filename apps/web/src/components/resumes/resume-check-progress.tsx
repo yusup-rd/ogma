@@ -84,7 +84,7 @@ export const ResumeCheckProgress = ({
         className="h-2 overflow-hidden rounded-full bg-line"
       >
         <div
-          className="h-full rounded-full bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
+          className="motion-progress h-full rounded-full bg-accent"
           style={{ transform: `translateX(${percent - 100}%)` }}
         />
       </div>

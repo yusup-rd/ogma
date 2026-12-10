@@ -1,3 +1,4 @@
+import { Collapsible } from "@/components/ui/collapsible";
 import { notify } from "@/lib/notifications/notify";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -166,7 +167,7 @@ const SectionCard = <Value,>({
           </span>
           <LuChevronRight
             aria-hidden="true"
-            className={`size-4 shrink-0 text-muted ${open ? "rotate-90" : ""}`}
+            className={`motion-chevron size-4 shrink-0 text-muted ${open ? "rotate-90" : ""}`}
           />
         </button>
         {section !== "personal" && (
@@ -177,45 +178,43 @@ const SectionCard = <Value,>({
           />
         )}
       </div>
-      <div id={bodyId} hidden={!open}>
-        {open && (
-          <div className="flex flex-col gap-4 border-t border-line p-3">
-            <div key={resetCount} className="flex flex-col gap-3">
-              {children(
-                draft ?? value,
-                (next) => updateDraft(() => next),
-                updateDraft,
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={draft === undefined}
-                onClick={() => clearDraft(true)}
-                className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold enabled:hover:bg-canvas disabled:opacity-45"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={draft === undefined}
-                onClick={() => {
-                  if (draft !== undefined) {
-                    onSave(draft);
-                    notify.success("Section updated", {
-                      id: "section-updated",
-                    });
-                  }
-                  clearDraft();
-                }}
-                className="min-h-10 rounded-lg bg-accent px-3 text-sm font-semibold text-white enabled:hover:bg-accent-hover disabled:opacity-45"
-              >
-                {locked ? "Apply to preview" : "Save"}
-              </button>
-            </div>
+      <Collapsible id={bodyId} open={open} unmountOnClose>
+        <div className="flex flex-col gap-4 border-t border-line p-3">
+          <div key={resetCount} className="flex flex-col gap-3">
+            {children(
+              draft ?? value,
+              (next) => updateDraft(() => next),
+              updateDraft,
+            )}
           </div>
-        )}
-      </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={draft === undefined}
+              onClick={() => clearDraft(true)}
+              className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold enabled:hover:bg-canvas disabled:opacity-45"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={draft === undefined}
+              onClick={() => {
+                if (draft !== undefined) {
+                  onSave(draft);
+                  notify.success("Section updated", {
+                    id: "section-updated",
+                  });
+                }
+                clearDraft();
+              }}
+              className="min-h-10 rounded-lg bg-accent px-3 text-sm font-semibold text-white enabled:hover:bg-accent-hover disabled:opacity-45"
+            >
+              {locked ? "Apply to preview" : "Save"}
+            </button>
+          </div>
+        </div>
+      </Collapsible>
     </section>
   );
 };

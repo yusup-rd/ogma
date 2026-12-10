@@ -1,5 +1,6 @@
 "use client";
 
+import { ResumeReviewSkeleton } from "@/components/skeletons/resume-report-skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { ResumeCheck } from "@/components/resumes/resume-check";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -28,9 +29,7 @@ export const UploadedResumeCheck = ({ id }: UploadedResumeCheckProps) => {
         onRetry={() => void query.refetch()}
       />
     ) : (
-      <p role="status" className="text-sm text-muted">
-        Loading uploaded resume…
-      </p>
+      <ResumeReviewSkeleton uploaded />
     );
   return (
     <section

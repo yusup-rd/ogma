@@ -1,4 +1,6 @@
 "use client";
+import { MotionList } from "@/components/ui/motion-list";
+import { ResumesListSkeleton } from "@/components/skeletons/resumes-list-skeleton";
 import { notifyAfterNavigation } from "@/lib/notifications/navigation";
 
 import Link from "next/link";
@@ -368,16 +370,18 @@ const ResumesDashboard = ({
           </div>
         </div>
         {!list.data ? (
-          <p
-            role="status"
-            className="rounded-2xl border border-line bg-paper p-5 text-sm text-muted"
-          >
-            {list.isFetching
-              ? "Loading resumes…"
-              : "Resume list unavailable. Use Reload list to try again."}
-          </p>
+          list.isFetching ? (
+            <ResumesListSkeleton />
+          ) : (
+            <p
+              role="status"
+              className="rounded-2xl border border-line bg-paper p-5 text-sm text-muted"
+            >
+              Resume list unavailable. Use Reload list to try again.
+            </p>
+          )
         ) : filtered.length ? (
-          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+          <MotionList className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
             {filtered.map((row) => (
               <li
                 key={row.id}
@@ -521,7 +525,7 @@ const ResumesDashboard = ({
                 </div>
               </li>
             ))}
-          </ul>
+          </MotionList>
         ) : (
           <p className="rounded-2xl border border-line bg-paper p-5 text-sm text-muted">
             {search

@@ -78,14 +78,14 @@ const DropdownSelect = ({
           {selectedOption?.suffix}
           <LuChevronDown
             aria-hidden="true"
-            className="size-4 shrink-0 text-muted transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+            className="motion-chevron size-4 shrink-0 text-muted group-data-[state=open]:rotate-180"
           />
         </Select.Trigger>
         <Select.Portal>
           <Select.Content
             position="popper"
             sideOffset={5}
-            className="z-60 max-h-(--radix-select-content-available-height) max-w-[calc(100dvw-1.25rem)] min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border border-line bg-paper p-1 shadow-lg"
+            className="motion-popover z-60 max-h-(--radix-select-content-available-height) max-w-[calc(100dvw-1.25rem)] min-w-(--radix-select-trigger-width) overflow-hidden rounded-xl border border-line bg-paper p-1 shadow-lg"
           >
             <Select.Viewport className="max-h-(--radix-select-content-available-height)">
               {options.map((option) => (

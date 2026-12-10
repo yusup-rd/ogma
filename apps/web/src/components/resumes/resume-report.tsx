@@ -110,7 +110,7 @@ export const ResumeReportView = ({
     report.checks.find((check) => check.id === detail.id)?.state === "good";
   const Icon = stateIcons[detail?.state ?? "advisory"];
   return (
-    <div className="flex flex-col gap-5">
+    <div className="motion-content flex flex-col gap-5">
       <div className="flex flex-col items-start gap-5 rounded-2xl border border-line bg-canvas p-5 sm:flex-row sm:items-center sm:gap-6">
         <div
           className="relative w-44 shrink-0 self-center text-center sm:self-auto"
@@ -270,7 +270,7 @@ export const ResumeReportView = ({
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)] lg:items-start">
         <nav
           aria-label="Report categories"
-          className="flex min-w-0 flex-col gap-2 lg:max-h-[calc(100dvh-10rem)] lg:[scrollbar-width:thin] lg:overflow-y-auto lg:p-1"
+          className="flex min-w-0 flex-col gap-2 lg:max-h-[calc(100dvh-10rem)] lg:scrollbar-thin lg:overflow-y-auto lg:p-1"
         >
           {report.categories.map((category) => {
             const categoryChecks = checks.filter(
@@ -324,7 +324,7 @@ export const ResumeReportView = ({
             <article
               id={`report-detail-${report.id}`}
               tabIndex={-1}
-              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:max-h-[calc(100dvh-10rem)] lg:[scrollbar-width:thin] lg:overflow-y-auto"
+              className="flex flex-col gap-5 rounded-2xl border border-line bg-paper p-5 lg:max-h-[calc(100dvh-10rem)] lg:scrollbar-thin lg:overflow-y-auto"
             >
               <div className="flex flex-col gap-3">
                 <span

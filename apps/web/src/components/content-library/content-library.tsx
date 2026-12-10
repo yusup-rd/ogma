@@ -1,4 +1,5 @@
 "use client";
+import { MotionList } from "@/components/ui/motion-list";
 import { notifyAfterNavigation } from "@/lib/notifications/navigation";
 
 import { useRouter } from "next/navigation";
@@ -46,6 +47,7 @@ import {
 } from "@/lib/content-library/library-content";
 import { createResume } from "@/lib/resumes/resume-api";
 import { LibraryEntryForm } from "./library-entry-form";
+import { LibrarySectionSkeleton } from "@/components/skeletons/library-section-skeleton";
 
 interface ContentLibraryProps {
   loadFailed: boolean;
@@ -286,7 +288,7 @@ const ContentLibrary = ({
         </nav>
         <section
           aria-labelledby="library-section-heading"
-          className="min-w-0 rounded-2xl border border-line bg-paper p-4 sm:p-6"
+          className="motion-content min-w-0 rounded-2xl border border-line bg-paper p-4 sm:p-6"
         >
           <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -318,8 +320,11 @@ const ContentLibrary = ({
               {archived ? "Back to Library" : "View archive"}
             </ActionButton>
           </header>
+          {list.isPending && !loadBlocked && (
+            <LibrarySectionSkeleton kind={section} />
+          )}
           {rows.length > 0 && (archived || !singleton) && (
-            <ul className="flex flex-col gap-2.5">
+            <MotionList className="flex flex-col gap-2.5">
               {rows.map((entry) => {
                 const title = libraryTitle(entry.content);
                 const subtitle = librarySubtitle(entry.content);
@@ -428,7 +433,7 @@ const ContentLibrary = ({
                   </li>
                 );
               })}
-            </ul>
+            </MotionList>
           )}
           {!rows.length && !activeEditor && !blocked && (
             <p className="rounded-xl border border-dashed border-line px-4 py-8 text-sm text-muted">
