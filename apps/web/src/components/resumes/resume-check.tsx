@@ -1,5 +1,6 @@
 "use client";
 
+import { ResumeReportSkeleton } from "@/components/skeletons/resume-report-skeleton";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -252,11 +253,7 @@ const ResumeCheck = ({
           </div>
         </div>
       )}
-      {query.isPending && (
-        <p role="status" className="text-sm text-muted">
-          Loading saved reports…
-        </p>
-      )}
+      {query.isPending && <ResumeReportSkeleton />}
       {active && (running || active.status === "complete") && (
         <ResumeCheckProgress
           key={`progress:${active.id}`}

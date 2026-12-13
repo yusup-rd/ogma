@@ -1,5 +1,6 @@
 "use client";
 
+import { LibraryPickerSkeleton } from "@/components/skeletons/library-picker-skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { libraryListQuery } from "@/lib/queries/library-queries";
 import Image from "next/image";
@@ -174,11 +175,7 @@ const ResumeLibraryDialog = ({
             </Dialog.Close>
           </div>
           {syncError && !selected && <InlineAlert>{syncError}</InlineAlert>}
-          {loading && (
-            <p role="status" className="text-sm text-muted">
-              Loading Library…
-            </p>
-          )}
+          {loading && <LibraryPickerSkeleton />}
           {error && (
             <div className="flex flex-wrap items-center gap-2">
               <InlineAlert>{error}</InlineAlert>

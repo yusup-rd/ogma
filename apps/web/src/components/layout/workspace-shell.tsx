@@ -65,7 +65,7 @@ const WorkspaceShell = ({
           <SignOutDialog sidebar beforeSignOut={beforeSignOut} />
         </div>
       </aside>
-      <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 px-4 py-7 md:gap-8 md:px-10 md:py-10">
+      <main className="motion-content mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 px-4 py-7 md:gap-8 md:px-10 md:py-10">
         {children}
       </main>
     </div>

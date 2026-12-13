@@ -30,6 +30,8 @@ export function layoutApplicationFlow(flow: ApplicationFlow) {
     return source && target && target.depth > source.depth + 1;
   });
   const laneGap = 16;
+  const bend = 32;
+  const clearance = 8;
   const laneHeights: number[] = [];
   const lanes: { index: number; end: number }[] = [];
   const laneFor = new Map<string, number>();
@@ -63,10 +65,10 @@ export function layoutApplicationFlow(flow: ApplicationFlow) {
     laneCenters.push(laneTop + size / 2);
     laneTop += size + laneGap;
   }
-  // Leave room between columns for a vertical band and the preceding label.
+  // Give skipped-stage bands room to curve around labels and node columns.
   const stride = Math.max(
     180,
-    ...skips.map((link) => 160 + link.count * unit + 32),
+    ...skips.map((link) => 160 + link.count * unit + 2 * bend + 2 * clearance),
   );
   const nodes: PositionedApplicationNode[] = [];
   for (const [depth, entries] of columns) {
@@ -108,10 +110,9 @@ export function layoutApplicationFlow(flow: ApplicationFlow) {
       let path = `M ${x1} ${sy} C ${middle} ${sy}, ${middle} ${ty}, ${x2} ${ty}`;
       if (lane !== undefined) {
         const y = laneCenters[lane];
-        const exit = source.x + 160 + weight / 2 + 8;
-        const enter = target.x - weight / 2 - 8;
-        const radius = 8;
-        path = `M ${x1} ${sy} H ${exit - radius} Q ${exit} ${sy} ${exit} ${sy - radius} V ${y + radius} Q ${exit} ${y} ${exit + radius} ${y} H ${enter - radius} Q ${enter} ${y} ${enter} ${y + radius} V ${ty - radius} Q ${enter} ${ty} ${enter + radius} ${ty} H ${x2}`;
+        const exit = source.x + 160 + weight / 2 + clearance + bend;
+        const enter = target.x - weight / 2 - clearance - bend;
+        path = `M ${x1} ${sy} H ${exit - bend} C ${exit} ${sy}, ${exit} ${y}, ${exit + bend} ${y} H ${enter - bend} C ${enter} ${y}, ${enter} ${ty}, ${enter + bend} ${ty} H ${x2}`;
       }
       return {
         ...link,

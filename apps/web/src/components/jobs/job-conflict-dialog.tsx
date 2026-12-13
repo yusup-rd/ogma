@@ -1,6 +1,7 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
+import { useRef, useState } from "react";
 import type { JobDetails } from "@ogma/contracts/jobs";
 import { ActionButton } from "@/components/ui/action-button";
 import { DialogFrame } from "@/components/ui/dialog-frame";
@@ -38,18 +39,30 @@ export const JobConflictDialog = ({
   onResolve,
   onCancel,
 }: JobConflictDialogProps) => {
+  const [open, setOpen] = useState(true);
+  const choice = useRef<boolean | undefined>(undefined);
+  const close = (useSaved?: boolean) => {
+    choice.current = useSaved;
+    setOpen(false);
+  };
   const conflicts = conflictingJobFields(baseline, draft, latest);
   return (
     <Dialog.Root
-      open
+      open={open}
       onOpenChange={(open) => {
-        if (!open) onCancel();
+        if (!open) close();
       }}
     >
       <DialogFrame
         size="xl"
         layer="top"
-        contentProps={{ onCloseAutoFocus: (event) => event.preventDefault() }}
+        contentProps={{
+          onCloseAutoFocus: (event) => {
+            event.preventDefault();
+            if (choice.current === undefined) onCancel();
+            else onResolve(choice.current);
+          },
+        }}
       >
         <Dialog.Title className="text-lg font-semibold tracking-tight">
           Review application changes
@@ -90,11 +103,11 @@ export const JobConflictDialog = ({
           ))}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <ActionButton onClick={onCancel}>Cancel</ActionButton>
-          <ActionButton onClick={() => onResolve(true)}>
+          <ActionButton onClick={() => close()}>Cancel</ActionButton>
+          <ActionButton onClick={() => close(true)}>
             Use saved values
           </ActionButton>
-          <ActionButton variant="primary" onClick={() => onResolve(false)}>
+          <ActionButton variant="primary" onClick={() => close(false)}>
             Keep my edits
           </ActionButton>
         </div>

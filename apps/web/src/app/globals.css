@@ -132,12 +132,17 @@
 :root {
   color-scheme: light;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-feedback: 140ms;
+  --motion-popover: 180ms;
+  --motion-panel: 220ms;
 }
 
 .pressable-action {
   transition:
-    background-color 140ms ease,
-    transform 140ms var(--ease-out);
+    background-color var(--motion-feedback) ease,
+    color var(--motion-feedback) ease,
+    border-color var(--motion-feedback) ease,
+    scale var(--motion-feedback) var(--ease-out);
 }
 
 .pressable-action:is(:disabled, [aria-disabled="true"], [data-disabled]) {
@@ -147,10 +152,11 @@
 .pressable-action:active:not(
     :disabled,
     [data-disabled],
+    [role="combobox"],
     :focus-visible,
     [aria-disabled="true"]
   ) {
-  transform: scale(0.98);
+  scale: 0.98;
 }
 
 @media (min-width: 64rem) {
@@ -174,48 +180,30 @@
     transition: none;
   }
   .pressable-action:active {
-    transform: none;
+    scale: 1;
   }
 }
 
 .resume-thumbnail-paper {
   opacity: 0;
-  transform: translateY(100%);
+  translate: 0 100%;
+  transition:
+    opacity var(--motion-panel) var(--ease-out),
+    translate var(--motion-panel) var(--ease-out);
 }
 
 .resume-thumbnail-paper[data-ready="true"] {
   opacity: 1;
-  transform: none;
-  animation: resume-thumbnail-peek 250ms var(--ease-out);
-}
-
-@keyframes resume-thumbnail-peek {
-  0% {
-    opacity: 0;
-    transform: translateY(100%);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  translate: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .resume-thumbnail-paper {
-    transform: none;
+    translate: none;
   }
 
   .resume-thumbnail-paper[data-ready="true"] {
-    animation: resume-thumbnail-fade 150ms ease;
-  }
-}
-
-@keyframes resume-thumbnail-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+    animation: none;
   }
 }
 
@@ -229,5 +217,175 @@ html,
   [data-sonner-toast]:has(.notification-toast) {
     transition: none;
     animation: none;
+  }
+}
+
+/* Feature-local controls inherit the same feedback. Independent scale never
+   competes with the transforms used by document rendering or sortable items. */
+@layer base {
+  :where(button, input[type="checkbox"], [role="tab"], [role="switch"]) {
+    transition:
+      background-color var(--motion-feedback) ease,
+      border-color var(--motion-feedback) ease,
+      color var(--motion-feedback) ease,
+      scale var(--motion-feedback) var(--ease-out);
+  }
+  :where(
+      button,
+      input[type="checkbox"],
+      [role="tab"],
+      [role="switch"]
+    ):active:not(
+      :disabled,
+      [aria-disabled="true"],
+      [data-disabled],
+      [role="combobox"],
+      :focus-visible,
+      [aria-roledescription="sortable"]
+    ) {
+    scale: 0.98;
+  }
+  :where(button, input):is(:disabled, [aria-disabled="true"], [data-disabled]) {
+    transition: none;
+    scale: 1;
+  }
+}
+
+.motion-dialog,
+.motion-backdrop,
+.motion-popover {
+  opacity: 1;
+  transition:
+    opacity var(--motion-panel) var(--ease-out),
+    scale var(--motion-panel) var(--ease-out);
+}
+.motion-dialog {
+  scale: 1;
+  transform-origin: center;
+}
+.motion-popover {
+  scale: 1;
+  transform-origin: var(--radix-select-content-transform-origin);
+  transition-duration: var(--motion-popover);
+}
+
+/* Radix Presence listens for animationend before unmounting. This nonvisual
+   sentinel retains the surface while interruptible CSS transitions run. */
+@keyframes ogma-exit-presence {
+  to {
+    --ogma-exit-complete: 1;
+  }
+}
+:is(.motion-dialog, .motion-backdrop, .motion-popover)[data-state="closed"] {
+  opacity: 0;
+  pointer-events: none;
+  animation: ogma-exit-presence var(--motion-panel) linear;
+}
+.motion-dialog[data-state="closed"] {
+  scale: 0.96;
+}
+.motion-popover[data-state="closed"] {
+  scale: 0.97;
+  animation-duration: var(--motion-popover);
+}
+@starting-style {
+  .motion-dialog[data-state="open"] {
+    opacity: 0;
+    scale: 0.96;
+  }
+  .motion-popover[data-state="open"] {
+    opacity: 0;
+    scale: 0.97;
+  }
+  .motion-backdrop[data-state="open"] {
+    opacity: 0;
+  }
+}
+
+/* Grid interpolation is the deliberate layout exception: following content
+   moves with the disclosure. No measured heights, RAF loops or stale targets. */
+.motion-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-panel) var(--ease-out),
+    opacity var(--motion-panel) var(--ease-out);
+}
+.motion-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.motion-collapse-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.motion-collapse[inert] {
+  pointer-events: none;
+}
+.motion-chevron {
+  transition:
+    rotate var(--motion-popover) var(--ease-out),
+    transform var(--motion-popover) var(--ease-out);
+}
+.motion-content {
+  transition: opacity var(--motion-popover) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.motion-list > * {
+  transition: opacity var(--motion-popover) var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.motion-collapse[data-open="true"]:focus-within > .motion-collapse-clip {
+  overflow: visible;
+}
+
+.motion-progress {
+  transition: transform var(--motion-panel) var(--ease-out);
+}
+
+/* Keyboard navigation and editing are immediate, including portalled surfaces. */
+:root[data-input="keyboard"] {
+  --motion-feedback: 0ms;
+  --motion-popover: 0ms;
+  --motion-panel: 0ms;
+}
+:root[data-input="keyboard"] :is(.motion-dialog, .motion-popover) {
+  scale: 1;
+}
+:root[data-input="keyboard"] .pressable-action:active {
+  scale: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-feedback: 0ms;
+    --motion-popover: 0ms;
+    --motion-panel: 0ms;
+  }
+  .motion-dialog,
+  .motion-popover {
+    scale: 1 !important;
+  }
+  .pressable-action:active {
+    scale: 1 !important;
+  }
+  .resume-thumbnail-paper {
+    translate: none;
+  }
+  :where(button, input[type="checkbox"], [role="tab"], [role="switch"]):active {
+    scale: 1 !important;
+  }
+  .motion-chevron {
+    transition: none;
+  }
+  [data-sonner-toast] {
+    transition: none !important;
+    animation: none !important;
   }
 }

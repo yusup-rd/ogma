@@ -1,5 +1,6 @@
 "use client";
 
+import { MotionList } from "@/components/ui/motion-list";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ import {
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { ActionButton } from "@/components/ui/action-button";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { JobsOverviewSkeleton } from "@/components/skeletons/jobs-overview-skeleton";
 import { JobsListSkeleton } from "@/components/skeletons/jobs-list-skeleton";
 import { jobListQuery } from "@/lib/queries/job-queries";
 import { formatNumber } from "@/lib/formatUtil";
@@ -185,7 +187,7 @@ export const JobsWorkspace = () => {
         </InlineAlert>
       )}
       {jobs.isPending ? (
-        <JobsListSkeleton />
+        <JobsOverviewSkeleton />
       ) : (
         !invalidRange &&
         jobs.data && (
@@ -358,8 +360,9 @@ export const JobsWorkspace = () => {
             </p>
           </div>
         )}
+        {jobs.isPending && <JobsListSkeleton />}
         {rows.length > 0 && (
-          <ul className="min-w-0 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
+          <MotionList className="min-w-0 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper">
             {visibleRows.map((job) => (
               <JobCard
                 key={job.id}
@@ -376,7 +379,7 @@ export const JobsWorkspace = () => {
                 }
               />
             ))}
-          </ul>
+          </MotionList>
         )}
         {rows.length > 0 && (
           <nav

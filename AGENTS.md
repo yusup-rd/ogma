@@ -49,8 +49,8 @@ These instructions apply throughout the repository. Do ongoing development on `d
 
 ### Scheduling and scope
 
-- Schedule dedicated animation and motion polish after the functional roadmap and release checks in `PLAN.md` are complete. During the functional milestones, apply the existing immediate-feedback, accessibility, and responsive-editing rules under **Tailwind and UI** and record broader motion improvements for the future phase.
-- When the motion phase begins, apply these standards across new components, existing interfaces, interactions, navigation, and interface refactoring. Choose platform-appropriate techniques compatible with the existing stack, architecture, and conventions. Select implementation tools according to the interaction's needs.
+- The owner brought app-wide motion and loading-state polish forward during Milestone 5. The shared motion system is now a baseline requirement for ongoing development; do not defer animation integration to a later rewrite. Functional roadmap and final physical-device/release checks remain separate.
+- Apply these standards while building new components, interfaces, interactions, navigation, and interface refactoring. Choose platform-appropriate techniques compatible with the existing stack, architecture, and conventions.
 - Apply explicit project requirements when they refine these general standards, while preserving motion quality, coordination, accessibility, and correct application state.
 
 ### Core philosophy
@@ -112,6 +112,11 @@ Consider the following patterns wherever they improve usability, continuity, or 
 
 ### Shared animation architecture
 
+- Use the shared CSS motion system in `apps/web/src/app/globals.css`: `--motion-feedback` (140ms), `--motion-popover` (180ms), `--motion-panel` (220ms), and `--ease-out`. Extend those tokens when a real interaction requires it; do not add a competing animation engine for ordinary UI.
+- Use `DialogFrame` for modal surfaces and coordinated backdrops, `DropdownSelect` for trigger-anchored menus, `Disclosure` for labeled expandable sections, and `Collapsible` for controlled expandable regions. Put padding/borders inside `Collapsible` via its `className`, and keep the wrapper mounted across both states. Use `unmountOnClose` for deferred editors; let it own content retention instead of conditionally removing children on close. Give triggers matching `aria-controls`/`aria-expanded` and stable IDs.
+- Keep conditionally owned dialogs mounted until Radix finishes its exit; notify their owner from `onCloseAutoFocus`, preserving the existing focus-return policy. The CSS presence sentinel only delays unmounting; opacity/scale transitions provide the visible, reversible animation. Do not remove that sentinel without replacing exit retention.
+- Use `MotionList` for ordinary changing lists whose surviving rows should retain spatial continuity. Preserve stable domain keys. Keep drag-and-drop transforms owned by dnd-kit and document geometry owned by the renderer. Use `motion-content` for short content-entry fades and `motion-chevron` for disclosure indicators. Sonner owns toast entry, stacking and swipe motion; do not layer another animation on its transforms.
+- The root `InteractionModality` policy makes keyboard actions immediate, including portals. Respect reduced motion in CSS and JavaScript animations, including preference changes during motion. Do not delay typing, autosave, numeric editing, focus or network actions to finish an animation. Read CSS durations through `lib/motion.ts`; production CSS may express them in seconds.
 - Inspect the existing architecture and motion conventions before choosing where shared animation logic belongs.
 - Centralize reusable motion tokens, durations, easing curves, spring configurations, transition presets, utilities, primitives, and common behaviors where they have real consumers. Keep the system discoverable and consistent with existing feature boundaries and naming conventions.
 - Reuse shared configurations for repeated behaviors. Keep component-specific logic close to its component when that is more maintainable, and keep abstractions proportionate to actual reuse.
@@ -140,6 +145,14 @@ Consider the following patterns wherever they improve usability, continuity, or 
 5. Design interruption, state consistency, and resource cleanup from the start.
 6. Verify compound interactions stay synchronized, including during rapid reversals and repeated input.
 7. Check performance, focus, keyboard and touch behavior, responsive layouts, and reduced-motion behavior before completing the motion work.
+
+### Loading-state acceptance
+
+- Keep loading placeholders under `components/skeletons/`, using `Skeleton` and `SkeletonRegion` for shared appearance, a single accessible loading label per region, hidden decorative shapes, and reduced-motion behavior. Add a visible fallback for deferred client features.
+- Match the loaded component's grid, responsive breakpoints, padding, borders, row height, control dimensions and document aspect ratio. Recheck its skeleton in the same change whenever the loaded layout changes. Derive counts from shared field definitions where available; do not guess a form's field count.
+- Use placeholders only while content is missing or not yet rendered. Preserve cached content during refreshes, keep errors/retry actions visible, and keep skeleton controls noninteractive. Template miniatures are template illustrations, not loading indicators.
+- Saved dashboard thumbnails use their tucked-away paper position as the loading state, without a skeleton. Wait for the iframe, fonts and images to be ready, then peek out the actual resume. Keep this distinct from the editor's initial document-preview skeleton.
+- Compare representative loaded and loading states at desktop and mobile widths. Verify geometry as well as screenshots, and check rapid expand/collapse, deferred-editor retention, portal exit/reopen, keyboard focus and reduced motion against production CSS.
 
 ## Caching preferences
 

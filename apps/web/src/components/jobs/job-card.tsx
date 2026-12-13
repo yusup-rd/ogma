@@ -1,5 +1,7 @@
 "use client";
 
+import { Collapsible } from "@/components/ui/collapsible";
+
 import { useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -138,14 +140,18 @@ export const JobCard = ({ job, onEdit, onArchived }: JobCardProps) => {
           >
             <LuChevronDown
               aria-hidden="true"
-              className={expanded ? "size-4 rotate-180" : "size-4"}
+              className={
+                expanded
+                  ? "motion-chevron size-4 rotate-180"
+                  : "motion-chevron size-4"
+              }
             />
           </button>
         </div>
       </div>
-      <div
+      <Collapsible
         id={detailsId}
-        hidden={!expanded}
+        open={expanded}
         className="border-t border-line bg-canvas/40 px-4 py-3"
       >
         <div className="flex min-w-0 flex-col gap-2">
@@ -237,7 +243,7 @@ export const JobCard = ({ job, onEdit, onArchived }: JobCardProps) => {
             )}
           </div>
         </div>
-      </div>
+      </Collapsible>
       {error && (
         <div className="px-4 pb-3">
           <InlineAlert>{error}</InlineAlert>

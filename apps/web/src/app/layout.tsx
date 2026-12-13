@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { QueryProvider } from "@/providers/query-provider";
 import { AppToaster } from "@/components/ui/app-toaster";
+import { InteractionModality } from "@/providers/interaction-modality";
 
 const inter = localFont({
   src: "./fonts/inter-variable.woff2",
@@ -26,6 +27,7 @@ const RootLayout = ({ children }: RootLayoutProps) => {
     <html lang="en" className={inter.variable}>
       <body className="bg-canvas font-sans text-ink antialiased">
         <QueryProvider>
+          <InteractionModality />
           {children}
           <AppToaster />
         </QueryProvider>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ResumeReviewSkeleton } from "@/components/skeletons/resume-report-skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -29,12 +30,7 @@ export const SavedResumeCheck = ({ id }: SavedResumeCheckProps) => {
         onRetry={() => void query.refetch()}
       />
     ) : (
-      <div
-        role="status"
-        className="h-48 animate-pulse rounded-2xl bg-paper motion-reduce:animate-none"
-      >
-        <span className="sr-only">Loading resume…</span>
-      </div>
+      <ResumeReviewSkeleton />
     );
   const documentKey = JSON.stringify(resume.document);
   const beforeRun = async () => {

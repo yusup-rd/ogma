@@ -1,3 +1,4 @@
+import { Collapsible } from "@/components/ui/collapsible";
 import { useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { LuLoaderCircle } from "react-icons/lu";
@@ -325,62 +326,60 @@ export const ResumeSuggestion = ({
               )}
             </>
           )}
-          {mode !== "review" && (
-            <>
-              {mode === "draft" && (
-                <Disclosure title="Context sent to AI">
-                  <p className="text-sm whitespace-pre-wrap">
-                    {preview?.context}
-                  </p>
-                  {Boolean(preview?.otherOpeningVerbs?.length) && (
-                    <p className="text-sm text-muted">
-                      Opening verbs used elsewhere:{" "}
-                      {preview?.otherOpeningVerbs?.join(", ")}.
-                    </p>
-                  )}
-                </Disclosure>
-              )}
-              {suggestion?.question &&
-                !suggestion.replacement &&
-                suggestion.explanation && (
-                  <p role="status" className="text-sm text-muted">
-                    {suggestion.explanation}
+          <Collapsible open={mode !== "review"} className="flex flex-col gap-3">
+            {mode === "draft" && (
+              <Disclosure title="Context sent to AI">
+                <p className="text-sm whitespace-pre-wrap">
+                  {preview?.context}
+                </p>
+                {Boolean(preview?.otherOpeningVerbs?.length) && (
+                  <p className="text-sm text-muted">
+                    Opening verbs used elsewhere:{" "}
+                    {preview?.otherOpeningVerbs?.join(", ")}.
                   </p>
                 )}
-              {suggestion?.question && suggestion.example && (
-                <div className="rounded-xl bg-canvas p-3 text-sm">
-                  <p className="font-semibold">Example you can adapt</p>
-                  <p>{suggestion.example}</p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="min-h-10 text-sm font-semibold text-accent"
-                    onClick={() => {
-                      setDetail(suggestion.example ?? "");
-                      detailInput.current?.focus();
-                    }}
-                  >
-                    Use and edit example
-                  </button>
-                </div>
+              </Disclosure>
+            )}
+            {suggestion?.question &&
+              !suggestion.replacement &&
+              suggestion.explanation && (
+                <p role="status" className="text-sm text-muted">
+                  {suggestion.explanation}
+                </p>
               )}
-              <label htmlFor={detailHelpId} className="text-sm font-semibold">
-                {suggestion?.question ??
-                  (mode === "refine"
-                    ? "Adjust instructions"
-                    : "Instructions (optional)")}
-              </label>
-              <textarea
-                ref={detailInput}
-                id={detailHelpId}
-                disabled={busy}
-                maxLength={1000}
-                value={detail}
-                onChange={(event) => setDetail(event.target.value)}
-                className="min-h-20 rounded-lg border border-line bg-paper p-3 text-sm"
-              />
-            </>
-          )}
+            {suggestion?.question && suggestion.example && (
+              <div className="rounded-xl bg-canvas p-3 text-sm">
+                <p className="font-semibold">Example you can adapt</p>
+                <p>{suggestion.example}</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="min-h-10 text-sm font-semibold text-accent"
+                  onClick={() => {
+                    setDetail(suggestion.example ?? "");
+                    detailInput.current?.focus();
+                  }}
+                >
+                  Use and edit example
+                </button>
+              </div>
+            )}
+            <label htmlFor={detailHelpId} className="text-sm font-semibold">
+              {suggestion?.question ??
+                (mode === "refine"
+                  ? "Adjust instructions"
+                  : "Instructions (optional)")}
+            </label>
+            <textarea
+              ref={detailInput}
+              id={detailHelpId}
+              disabled={busy}
+              maxLength={1000}
+              value={detail}
+              onChange={(event) => setDetail(event.target.value)}
+              className="min-h-20 rounded-lg border border-line bg-paper p-3 text-sm"
+            />
+          </Collapsible>
           {error && <InlineAlert>{error}</InlineAlert>}
           <div className="flex flex-wrap justify-end gap-2">
             {mode === "refine" ? (

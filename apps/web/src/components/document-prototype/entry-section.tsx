@@ -1,3 +1,4 @@
+import { Collapsible } from "@/components/ui/collapsible";
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { LuChevronRight, LuPlus } from "react-icons/lu";
@@ -89,55 +90,53 @@ const EntrySection = <Entry extends { id: string; description?: RichText }>({
                     <span>{title}</span>
                     <LuChevronRight
                       aria-hidden="true"
-                      className={`size-4 shrink-0 text-muted ${open ? "rotate-90" : ""}`}
+                      className={`motion-chevron size-4 shrink-0 text-muted ${open ? "rotate-90" : ""}`}
                     />
                   </button>
                 </div>
-                {bullets.length > 0 && !open && (
-                  <ul className="flex flex-col gap-1.5 px-3 pt-1 pb-3 pl-8">
-                    {bullets.map((bullet) => (
-                      <li key={bullet.key}>
-                        <label className="flex min-h-7 items-start gap-2 text-xs leading-relaxed text-muted">
-                          <VisibilityCheckbox
-                            label={`Include bullet: ${bullet.label}`}
-                            checked={!hidden.has(bullet.key)}
-                            onChange={() => onToggle(bullet.key)}
-                          />
-                          <span className="wrap-anywhere">{bullet.label}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
+                {bullets.length > 0 && (
+                  <Collapsible open={!open}>
+                    <ul className="flex flex-col gap-1.5 px-3 pt-1 pb-3 pl-8">
+                      {bullets.map((bullet) => (
+                        <li key={bullet.key}>
+                          <label className="flex min-h-7 items-start gap-2 text-xs leading-relaxed text-muted">
+                            <VisibilityCheckbox
+                              label={`Include bullet: ${bullet.label}`}
+                              checked={!hidden.has(bullet.key)}
+                              onChange={() => onToggle(bullet.key)}
+                            />
+                            <span className="wrap-anywhere">
+                              {bullet.label}
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </Collapsible>
                 )}
-                <div id={detailId} hidden={!open}>
-                  {open && (
-                    <div className="flex flex-col gap-3 border-t border-line p-3">
-                      {children(entry, (changes) =>
-                        updateCurrent((current) =>
-                          current.map((item) =>
-                            item.id === entry.id
-                              ? { ...item, ...changes }
-                              : item,
-                          ),
+                <Collapsible id={detailId} open={open} unmountOnClose>
+                  <div className="flex flex-col gap-3 border-t border-line p-3">
+                    {children(entry, (changes) =>
+                      updateCurrent((current) =>
+                        current.map((item) =>
+                          item.id === entry.id ? { ...item, ...changes } : item,
                         ),
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExpanded((current) =>
-                            current.filter((value) => value !== entry.id),
-                          );
-                          setDraft(
-                            draft.filter((item) => item.id !== entry.id),
-                          );
-                        }}
-                        className="min-h-10 self-start rounded-md px-2 text-xs font-semibold text-danger hover:bg-danger-soft"
-                      >
-                        Remove {singular}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                      ),
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExpanded((current) =>
+                          current.filter((value) => value !== entry.id),
+                        );
+                        setDraft(draft.filter((item) => item.id !== entry.id));
+                      }}
+                      className="min-h-10 self-start rounded-md px-2 text-xs font-semibold text-danger hover:bg-danger-soft"
+                    >
+                      Remove {singular}
+                    </button>
+                  </div>
+                </Collapsible>
               </div>
             );
           })}

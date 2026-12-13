@@ -35,6 +35,7 @@ export const OpeningVerbFix = ({
   const client = useQueryClient();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<OpeningVerbDraft | null>(null);
   const [notice, setNotice] = useState("");
   const [finished, setFinished] = useState<number | null>(null);
@@ -46,7 +47,7 @@ export const OpeningVerbFix = ({
     try {
       const expectedRevision = apply ? draft?.expectedRevision : revision;
       if (!expectedRevision || (await beforeRun()) !== expectedRevision) {
-        setDraft(null);
+        setOpen(false);
         setNotice("Your resume changed. Try again with the saved version.");
         return;
       }
@@ -61,7 +62,7 @@ export const OpeningVerbFix = ({
         setNotice(
           `Updated ${draft.changes.length} opening ${draft.changes.length === 1 ? "verb" : "verbs"}. You can restore the previous wording in History.`,
         );
-        setDraft(null);
+        setOpen(false);
         onApplied(saved);
       } else {
         const next = await requestResume(
@@ -69,8 +70,10 @@ export const OpeningVerbFix = ({
           openingVerbDraftSchema,
           { method: "POST", body: { expectedRevision, checkId } },
         );
-        if (next.id) setDraft(next);
-        else
+        if (next.id) {
+          setDraft(next);
+          setOpen(true);
+        } else
           setNotice(
             "No changes suggested for the passages that still match this report.",
           );
@@ -80,7 +83,7 @@ export const OpeningVerbFix = ({
         error instanceof ResumeRequestError &&
         [409, 410].includes(error.status)
       ) {
-        setDraft(null);
+        setOpen(false);
         setNotice("This draft is out of date. Generate fresh suggestions.");
       } else setNotice("Could not complete the request. Try again.");
     } finally {
@@ -103,16 +106,19 @@ export const OpeningVerbFix = ({
       </ActionButton>
       {!draft && <p role="status">{notice}</p>}
       <Dialog.Root
-        open={Boolean(draft)}
+        open={open}
         onOpenChange={(open) => {
           if (!open && !pending.current) {
-            setDraft(null);
+            setOpen(false);
             setNotice("");
           }
         }}
       >
         {draft && (
-          <DialogFrame size="lg">
+          <DialogFrame
+            size="lg"
+            contentProps={{ onCloseAutoFocus: () => setDraft(null) }}
+          >
             <Dialog.Title className="text-lg font-semibold">
               Review opening verbs
             </Dialog.Title>

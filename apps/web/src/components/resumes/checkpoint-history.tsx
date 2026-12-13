@@ -1,4 +1,5 @@
 "use client";
+import { CheckpointListSkeleton } from "@/components/skeletons/checkpoint-list-skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { checkpointQuery } from "@/lib/queries/resume-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
@@ -195,9 +196,7 @@ const CheckpointHistory = ({
               Retry history
             </ActionButton>
           ) : (
-            <p role="status" className="text-sm text-muted">
-              Loading checkpoints…
-            </p>
+            <CheckpointListSkeleton />
           ))}
         {rows &&
           (rows.length ? (

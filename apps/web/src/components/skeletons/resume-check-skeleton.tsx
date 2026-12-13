@@ -1,23 +1,29 @@
+import {
+  ResumeCheckHeader,
+  ResumeCheckPrivacy,
+  ResumeSourceCards,
+} from "@/components/resume-check/resume-check-source";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
+import { Skeleton, SkeletonRegion } from "./skeleton";
 
 export const ResumeCheckSkeleton = () => {
   return (
     <WorkspaceShell active="resume-check">
-      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-        Resume Check
-      </h1>
-      <div
-        role="status"
-        className="flex animate-pulse flex-col gap-5 motion-reduce:animate-none"
-      >
-        <span className="sr-only">Loading Resume Check…</span>
-        <div className="h-5 w-2/3 rounded-lg bg-line" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="h-28 rounded-2xl bg-paper" />
-          <div className="h-28 rounded-2xl bg-paper" />
+      <ResumeCheckHeader />
+      <SkeletonRegion label="Loading Resume Check…">
+        <div className="flex flex-col gap-5">
+          <ResumeSourceCards mode="saved" disabled />
+          <div className="flex flex-col gap-3 rounded-2xl border border-line bg-paper p-5">
+            <h2 className="text-sm font-semibold">Choose a saved resume</h2>
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <p className="text-xs leading-relaxed text-muted">
+              Checks use the latest saved version. Reports are shared with
+              Resume Check in the editor.
+            </p>
+          </div>
         </div>
-        <div className="h-40 rounded-2xl bg-paper" />
-      </div>
+      </SkeletonRegion>
+      <ResumeCheckPrivacy />
     </WorkspaceShell>
   );
 };

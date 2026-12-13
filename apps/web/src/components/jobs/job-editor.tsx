@@ -46,6 +46,8 @@ const fieldMessages: Record<keyof JobDetails, string> = {
 };
 
 export const JobEditor = ({ job, onClose }: JobEditorProps) => {
+  const [open, setOpen] = useState(true);
+  const close = () => setOpen(false);
   const [base, setBase] = useState(job);
   const [id] = useState(() => job?.id ?? crypto.randomUUID());
   const [initial, setInitial] = useState<JobDetails>(() => ({
@@ -121,7 +123,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
       void client.cancelQueries({ queryKey: queryKeys.jobList("all") });
     }
     if (!dirty) {
-      onClose();
+      close();
       return;
     }
     discardTrigger.current =
@@ -210,13 +212,19 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
   };
   return (
     <Dialog.Root
-      open
+      open={open}
       onOpenChange={(open) => {
         if (!open) requestClose();
       }}
     >
       <DialogFrame
         size="lg"
+        contentProps={{
+          onCloseAutoFocus: (event) => {
+            event.preventDefault();
+            onClose();
+          },
+        }}
         responsivePadding={false}
         contentClassName="gap-0 overflow-hidden p-0"
       >
@@ -294,7 +302,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
               notify.success(
                 base ? "Application updated" : "Application added",
               );
-              onClose();
+              close();
             } catch (failure) {
               setError(await jobFailure(failure, client));
               setRecoveryNeeded(
@@ -453,7 +461,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
           contentProps={{
             onCloseAutoFocus: (event) => {
               event.preventDefault();
-              if (discardTrigger.current?.isConnected)
+              if (open && discardTrigger.current?.isConnected)
                 discardTrigger.current.focus();
             },
           }}
@@ -471,7 +479,10 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
             <ActionButton
               type="button"
               className="border-transparent bg-danger text-white hover:bg-danger-hover active:bg-danger-hover"
-              onClick={onClose}
+              onClick={() => {
+                setDiscardOpen(false);
+                close();
+              }}
             >
               Discard edits
             </ActionButton>

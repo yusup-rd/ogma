@@ -10,8 +10,9 @@ export function useResumeFindingFocus(
   useEffect(() => {
     if (!anchor) return;
     let finished = false;
+    let waitingForLayout = false;
     const locate = () => {
-      if (finished) return;
+      if (finished || waitingForLayout) return;
       const section = Array.from(
         document.querySelectorAll<HTMLElement>("[data-editor-section]"),
       ).find((node) => node.dataset.editorSection === anchor.section);
@@ -65,7 +66,30 @@ export function useResumeFindingFocus(
               ? '[contenteditable="true"][role="textbox"]'
               : 'textarea, [contenteditable="true"][role="textbox"], input:not([type="checkbox"])',
       );
-      if (!control || control.closest("[hidden]")) return;
+      if (!control || control.closest("[hidden], [inert]")) return;
+      const transitions: Animation[] = [];
+      for (
+        let parent = control.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (parent.classList.contains("motion-collapse"))
+          transitions.push(
+            ...parent
+              .getAnimations()
+              .filter((animation) => animation.playState === "running"),
+          );
+      }
+      if (transitions.length) {
+        waitingForLayout = true;
+        void Promise.allSettled(
+          transitions.map((animation) => animation.finished),
+        ).then(() => {
+          waitingForLayout = false;
+          locate();
+        });
+        return;
+      }
       finished = true;
       control.focus({ preventScroll: true });
       if (
@@ -85,7 +109,7 @@ export function useResumeFindingFocus(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["hidden", "aria-expanded", "contenteditable"],
+      attributeFilter: ["hidden", "inert", "aria-expanded", "contenteditable"],
     });
     locate();
     const timeout = window.setTimeout(() => {

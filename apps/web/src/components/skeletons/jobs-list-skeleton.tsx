@@ -1,23 +1,28 @@
+import { Skeleton, SkeletonRegion } from "./skeleton";
+
 export const JobsListSkeleton = () => {
   return (
-    <div
-      role="status"
-      className="min-w-0 animate-pulse divide-y divide-line overflow-hidden rounded-2xl border border-line bg-paper motion-reduce:animate-none"
+    <SkeletonRegion
+      label="Loading applications…"
+      className="overflow-hidden rounded-2xl border border-line bg-paper"
     >
-      <span className="sr-only">Loading jobs…</span>
       {[0, 1, 2, 3].map((index) => (
         <div
           key={index}
           aria-hidden="true"
-          className="flex items-center gap-4 px-4 py-3"
+          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 last:border-0"
         >
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <div className="h-4 w-2/3 rounded bg-line" />
-            <div className="h-3 w-1/2 rounded bg-line" />
+          <div className="flex w-full min-w-0 flex-col gap-0.5 sm:w-auto sm:flex-1">
+            <Skeleton className="h-5 w-2/3" />
+            <Skeleton className="h-4 w-1/2" />
           </div>
-          <div className="h-8 w-24 rounded-lg bg-canvas" />
+          <div className="flex w-full shrink-0 items-center gap-1 sm:w-auto">
+            <Skeleton className="h-11 min-w-0 flex-1 rounded-lg sm:w-44 sm:flex-none" />
+            <Skeleton className="size-11 shrink-0 rounded-lg" />
+            <Skeleton className="size-11 shrink-0 rounded-lg" />
+          </div>
         </div>
       ))}
-    </div>
+    </SkeletonRegion>
   );
 };
