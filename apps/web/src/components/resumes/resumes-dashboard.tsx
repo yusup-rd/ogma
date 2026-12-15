@@ -254,13 +254,15 @@ const ResumesDashboard = ({
     <WorkspaceShell active="resumes">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-semibold tracking-tight">Resumes</h1>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+            Resumes
+          </h1>
           <p className="mt-2 text-sm text-muted">
             Create, tailor, and manage your resume versions.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <ActionLink href="/import">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <ActionLink href="/import" className="max-sm:gap-1 max-sm:px-1">
             <LuUpload aria-hidden="true" className="size-4" />
             Import resume
           </ActionLink>
@@ -304,7 +306,7 @@ const ResumesDashboard = ({
               )}
               {" · "}Revision {latest.draftRevision}
             </p>
-            <div className="mt-4 flex flex-wrap gap-2.5 md:mt-7">
+            <div className="mt-4 flex flex-wrap gap-2.5 md:mt-7 max-sm:[&>*]:grow">
               {/* Full page navigation lets the editor guard browser Back. */}
               <ActionLink href={`/resumes/${latest.id}`} variant="primary">
                 <LuChevronRight aria-hidden="true" className="size-4" />
@@ -343,15 +345,15 @@ const ResumesDashboard = ({
           >
             {archived ? "Archived resumes" : "All resumes"}
           </h2>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="flex flex-col gap-1 text-xs font-semibold">
+          <div className="flex w-full items-end gap-2 sm:w-auto sm:flex-wrap">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-semibold">
               Search
               <input
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.currentTarget.value)}
                 placeholder="Find a resume"
-                className="min-h-11 rounded-lg border border-line bg-paper px-3 text-sm font-normal md:w-64"
+                className="min-h-11 w-full min-w-0 rounded-lg border border-line bg-paper px-3 text-base font-normal sm:w-56 md:text-sm lg:w-64"
               />
             </label>
             <ActionButton
@@ -385,7 +387,7 @@ const ResumesDashboard = ({
             {filtered.map((row) => (
               <li
                 key={row.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-5"
+                className="grid grid-cols-1 items-center gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-5"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
@@ -411,13 +413,13 @@ const ResumesDashboard = ({
                         pageCount(row),
                       )}
                       {" · "}
-                      <span className="rounded-md bg-canvas px-1.5 py-0.5">
+                      <span className="rounded-md bg-canvas px-1.5 py-0.5 whitespace-nowrap">
                         Revision {row.draftRevision}
                       </span>
                     </p>
                   </div>
                 </div>
-                <div className="col-start-1 row-start-2 ml-13 flex items-baseline gap-x-1.5 text-xs text-muted md:col-start-2 md:row-start-1 md:ml-0 md:flex-col md:gap-y-1">
+                <div className="col-start-1 row-start-2 ml-13 flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted md:col-start-2 md:row-start-1 md:ml-0 md:flex-col md:gap-y-1">
                   <span>Last edited</span>
                   <time
                     dateTime={row.updatedAt}
@@ -438,7 +440,7 @@ const ResumesDashboard = ({
                     )}
                   </time>
                 </div>
-                <div className="col-start-2 row-span-2 row-start-1 flex gap-2 md:col-start-3 md:row-span-1">
+                <div className="flex gap-2 max-sm:mt-2 max-sm:ml-13 sm:col-start-2 sm:row-span-2 sm:row-start-1 md:col-start-3 md:row-span-1">
                   {!row.archived && (
                     <ConfirmationDialog
                       trigger={
