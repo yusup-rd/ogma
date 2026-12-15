@@ -1,0 +1,498 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import process from "node:process";
+import { URL } from "node:url";
+import {
+  jobDetailsSchema,
+  jobDocumentTitle,
+  jobPdfName,
+} from "@ogma/contracts/jobs";
+
+const database = process.env.OGMA_JOBS_VERIFICATION_URL;
+const details = jobDetailsSchema.parse({
+  company: "Synthetic Northstar",
+  role: "Backend engineer",
+  description: "Develop REST APIs with Node.js. Maintain PostgreSQL.",
+  postingUrl: "",
+  status: "saved",
+});
+const summary =
+  "I worked on various things including a REST API for inventory tracking with Node.js and PostgreSQL.";
+const neighbor = "I also maintain accessibility documentation.";
+const after =
+  "Built an inventory tracking REST API using Node.js and PostgreSQL.";
+const status = (code) => (error) => error.getStatus() === code;
+
+async function fixture(work, initialSummary = summary) {
+  const url = new URL(database);
+  assert.match(url.pathname, /^\/ogma_m5_[a-z0-9_]+$/u);
+  const old = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = url.href;
+  let app, db;
+  const owners = [];
+  try {
+    const { NestFactory } = await import("@nestjs/core");
+    const { AppModule } = await import("../dist/app.module.js");
+    const { DatabaseService } =
+      await import("../dist/database/database.service.js");
+    const { JobsService } = await import("../dist/jobs/jobs.service.js");
+    const { JobToolsController } =
+      await import("../dist/jobs/job-tools.controller.js");
+    const { ResumesService } =
+      await import("../dist/resumes/resumes.service.js");
+    const { ResumeAnalysisAiService } =
+      await import("../dist/resumes/ai/resume-analysis-ai.service.js");
+    app = await NestFactory.createApplicationContext(AppModule, {
+      logger: false,
+      abortOnError: false,
+    });
+    db = app.get(DatabaseService);
+    for (let i = 0; i < 2; i++)
+      owners.push(
+        (
+          await db.owner.create({
+            data: {
+              identityIssuer: "https://example.test",
+              identitySubject: randomUUID(),
+            },
+          })
+        ).id,
+      );
+    const [ownerId, stranger] = owners;
+    const tools = app.get(JobToolsController);
+    const jobs = app.get(JobsService);
+    const resumes = app.get(ResumesService);
+    const cv = await resumes.create(ownerId, randomUUID(), "Synthetic CV");
+    await resumes.save(ownerId, cv.id, cv.draftRevision, cv.title, {
+      ...cv.document,
+      content: { ...cv.document.content, summary: initialSummary },
+    });
+    const id = randomUUID();
+    await jobs.create(ownerId, id, details);
+    const read = () => tools.read({ ownerId }, id);
+    const run = async (action, options = {}) =>
+      tools.run({ ownerId }, id, {
+        action,
+        token: (await read()).token,
+        ...options,
+      });
+    await work({
+      read,
+      run,
+      id,
+      tools,
+      db,
+      ownerId,
+      stranger,
+      source: cv.id,
+      ai: app.get(ResumeAnalysisAiService),
+      jobs,
+      resumes,
+    });
+  } finally {
+    try {
+      if (db && owners.length) {
+        await db.job.deleteMany({ where: { ownerId: { in: owners } } });
+        await db.resume.deleteMany({ where: { ownerId: { in: owners } } });
+        await db.libraryEntry.deleteMany({
+          where: { ownerId: { in: owners } },
+        });
+        await db.owner.deleteMany({ where: { id: { in: owners } } });
+      }
+    } finally {
+      if (old === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = old;
+      await app?.close();
+    }
+  }
+}
+
+test("company names stay readable and PDF downloads remain distinct", () => {
+  assert.equal(jobDocumentTitle("Frontend", "Northstar"), "Frontend-Northstar");
+  assert.equal(
+    jobDocumentTitle("Frontend-Northstar", "Northstar"),
+    "Frontend-Northstar",
+  );
+  assert.equal(jobDocumentTitle("Frontend", ""), "Frontend");
+  const long = jobDocumentTitle("A".repeat(80), "B".repeat(120));
+  assert.ok(long.length <= 80 && long.includes("A-B"));
+  assert.equal(jobDocumentTitle(long, "B".repeat(120)), long);
+  assert.equal(jobPdfName("Frontend-A/B", false), "Frontend-A-B.pdf");
+  assert.equal(
+    jobPdfName("Frontend-A/B", true),
+    "Frontend-A-B-Cover-Letter.pdf",
+  );
+});
+
+test(
+  "job tools preserve revisions, isolate owners and save an independent CV on approval",
+  { skip: !database, timeout: 60000 },
+  async () => {
+    await fixture(
+      async ({
+        read,
+        run,
+        id,
+        tools,
+        db,
+        ownerId,
+        stranger,
+        source,
+        ai,
+        jobs,
+        resumes,
+      }) => {
+        const initial = await read();
+        await assert.rejects(
+          tools.read({ ownerId: stranger }, id),
+          status(404),
+        );
+        await assert.rejects(
+          tools.run({ ownerId: stranger }, id, {
+            action: "compare",
+            token: initial.token,
+          }),
+          status(404),
+        );
+        await assert.rejects(
+          run("letter", { source: randomUUID() }),
+          status(404),
+        );
+        ai.structuredResponse = async () => ({
+          edits: [],
+          requirements: [
+            {
+              passage: 999,
+              required: true,
+              results: { cv1: "M0" },
+            },
+          ],
+        });
+        await assert.rejects(run("compare"), (error) => {
+          assert.equal(error.getStatus(), 503);
+          assert.deepEqual(error.getResponse(), {
+            issue: { code: "invalid-response" },
+          });
+          return true;
+        });
+        assert.equal((await read()).history.length, 0);
+        const calls = [];
+        ai.structuredResponse = async (_, input, schema, name) => {
+          calls.push(name);
+          if (name === "job_fit")
+            return {
+              edits: [],
+              requirements: [0, 1].map((passage) => ({
+                passage,
+                required: true,
+                results: { cv1: "M0" },
+              })),
+            };
+          if (name === "job_tailor") return { changes: [{ index: 0, after }] };
+          if (name === "cover_letter")
+            return {
+              text: "Dear team,\n\nI built an inventory tracking REST API.\n\nRegards,",
+            };
+          throw new Error("Unexpected provider operation");
+        };
+        const match = await run("compare");
+        assert.equal(match.candidates[0].recommended, true);
+        assert.equal((await run("compare")).id, match.id);
+        await assert.rejects(
+          run("tailor", { source, token: initial.token }),
+          status(409),
+        );
+        const { changes } = await run("tailor", { source });
+        assert.deepEqual(changes, [{ index: 0, before: summary, after }]);
+        await assert.rejects(
+          run("saveTailor", {
+            source,
+            changes: [{ ...changes[0], before: "changed" }],
+          }),
+          status(409),
+        );
+        assert.equal(await db.resume.count({ where: { ownerId } }), 1);
+        const approvalToken = (await read()).token;
+        const saved = await run("saveTailor", { source, changes });
+        assert.equal(saved.title, "Synthetic CV-Synthetic Northstar");
+        assert.equal(await db.resume.count({ where: { ownerId } }), 2);
+        const approved = await resumes.get(ownerId, saved.resumeId);
+        assert.equal(approved.title, saved.title);
+        assert.equal(approved.document.content.summary, after + " " + neighbor);
+        await assert.rejects(
+          run("saveTailor", { source, changes, token: approvalToken }),
+          status(409),
+        );
+        const draft = { source: saved.id };
+        const { text } = await run("letter", draft);
+        const token = (await read()).token;
+        const first = await run("saveLetter", { ...draft, text });
+        assert.equal(first.title, saved.title);
+        await assert.rejects(
+          run("saveLetter", { ...draft, text, token }),
+          status(409),
+        );
+        await run("saveLetter", {
+          ...draft,
+          text: text.replace("team", "team at Northstar"),
+        });
+        const attached = await run("attach", draft);
+        const copy = await run("copy", draft);
+        assert.equal(copy.id, saved.resumeId);
+        assert.notEqual(copy.id, saved.id);
+        assert.equal((await run("copy", draft)).id, copy.id);
+        assert.equal(await db.resume.count({ where: { ownerId } }), 2);
+        assert.equal(
+          (await db.resume.findUniqueOrThrow({ where: { id: source } }))
+            .document.content.summary,
+          summary + " " + neighbor,
+        );
+        assert.equal(
+          (
+            await db.jobSubmission.findUniqueOrThrow({
+              where: { id: attached.id },
+            })
+          ).document.content.summary,
+          after + " " + neighbor,
+        );
+        const beforeEdit = await read();
+        assert.equal(
+          beforeEdit.history.find((m) => m.id === saved.id).stale,
+          false,
+        );
+        const original = await resumes.get(ownerId, source);
+        await resumes.save(
+          ownerId,
+          source,
+          original.draftRevision,
+          original.title,
+          {
+            ...original.document,
+            content: { ...original.document.content, summary: neighbor },
+          },
+        );
+        await assert.rejects(
+          run("saveTailor", { source, changes, token: beforeEdit.token }),
+          status(409),
+        );
+        const latest = await read();
+        assert.equal(latest.history.find((m) => m.id === saved.id).stale, true);
+        assert.equal(
+          latest.history.find((m) => m.id === first.id).stale,
+          false,
+        );
+        assert.equal(
+          new Set(latest.candidates.map((c) => c.id)).size,
+          latest.candidates.length,
+        );
+        assert.equal(latest.history.find((m) => m.id === first.id).text, text);
+        assert.equal(latest.history.find((m) => m.id === match.id).stale, true);
+        assert.deepEqual(calls, ["job_fit", "job_tailor", "cover_letter"]);
+        const [job] = await jobs.list(ownerId, false);
+        await jobs.update(
+          ownerId,
+          id,
+          job.revision,
+          { ...details, description: "Different role." },
+          false,
+        );
+        await assert.rejects(
+          run("saveLetter", { ...draft, text, token: latest.token }),
+          status(409),
+        );
+        assert.ok((await read()).history.every((m) => m.stale));
+      },
+      summary + " " + neighbor,
+    );
+  },
+);
+
+test(
+  "no recommendation uses reviewed Library evidence, with no CV writes until approval",
+  { skip: !database },
+  async () => {
+    await fixture(
+      async ({ ownerId, stranger, db, read, run, ai, source, resumes }) => {
+        const add = async (owner, name) =>
+          db.libraryEntry.create({
+            data: {
+              id: randomUUID(),
+              ownerId: owner,
+              kind: "skills",
+              revisions: {
+                create: {
+                  revision: 1,
+                  content: {
+                    kind: "skills",
+                    fields: { category: "Toolkit" },
+                    skills: [{ id: randomUUID(), name, level: "" }],
+                  },
+                },
+              },
+            },
+          });
+        await add(ownerId, "Node.js");
+        await add(stranger, "PrivateSkill");
+        await add(ownerId, "UnrelatedSkill");
+        const count = () => db.resume.count({ where: { ownerId } });
+        ai.structuredResponse = async (_, input, schema, name) => {
+          if (name === "job_fit")
+            return {
+              requirements: [0, 1].map((passage) => ({
+                passage,
+                required: true,
+                results: { cv1: "-" },
+              })),
+              edits: [],
+            };
+          assert.ok(!JSON.stringify(input).includes("PrivateSkill"));
+          if (name === "cover_letter")
+            return { text: "Dear team,\n\nI use Node.js.\n\nRegards," };
+          assert.equal(name, "job_profile");
+          const selected = input.entries
+            .filter((e) => e.lines.some((l) => l.includes("Node.js")))
+            .map((e) => e.index);
+          assert.equal(selected.length, 1);
+          return { summary: "I work with Node.js.", selected };
+        };
+        assert.equal((await read()).profile, undefined);
+        await run("compare");
+        const initial = await read();
+        assert.ok(initial.profile.lines.some((l) => l.includes("Node.js")));
+        assert.ok(
+          !initial.profile.lines.some((l) => l.includes("PrivateSkill")),
+        );
+        const draft = { source: "profile" };
+        const { text } = await run("letter", draft);
+        await run("saveLetter", { ...draft, text });
+        const proposal = await run("tailor", draft);
+        assert.ok(!proposal.included.some((l) => l.includes("UnrelatedSkill")));
+        assert.equal(await count(), 1);
+        await assert.rejects(
+          run("saveTailor", { ...draft, ...proposal, selected: [99] }),
+          status(400),
+        );
+        const before = await read();
+        await add(ownerId, "React");
+        await assert.rejects(
+          run("saveTailor", { ...draft, ...proposal, token: before.token }),
+          status(409),
+        );
+        const updated = await run("tailor", draft);
+        const saved = await run("saveTailor", { ...draft, ...updated });
+        assert.equal(await count(), 2);
+        const copy = await resumes.get(ownerId, saved.resumeId);
+        assert.equal(copy.document.content.summary, "I work with Node.js.");
+        assert.equal(copy.document.content.targetTitle, details.role);
+        assert.equal(
+          (await resumes.get(ownerId, source)).document.content.summary,
+          summary,
+        );
+      },
+    );
+  },
+);
+
+test(
+  "Library alone can supply the first resume and a standalone letter",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ db, ownerId, read, run, ai, source, resumes }) => {
+      await db.resume.delete({ where: { id: source, ownerId } });
+      assert.equal((await read()).profile, undefined);
+      for (const content of [
+        {
+          kind: "personal",
+          fields: {
+            firstName: "Example",
+            lastName: "Person",
+            email: "contact@example.org",
+          },
+        },
+        {
+          kind: "skills",
+          fields: { category: "Database" },
+          skills: [{ id: randomUUID(), name: "PostgreSQL", level: "" }],
+        },
+      ])
+        await db.libraryEntry.create({
+          data: {
+            ownerId,
+            id: randomUUID(),
+            kind: content.kind,
+            revisions: { create: { revision: 1, content } },
+          },
+        });
+      const data = await read();
+      assert.equal(data.candidates.length, 0);
+      assert.deepEqual(data.profile.lines, ["Database · PostgreSQL"]);
+      ai.structuredResponse = async (_, input, schema, name) => {
+        assert.ok(!JSON.stringify(input).includes("contact@example.org"));
+        if (name === "cover_letter")
+          return { text: "Dear team,\n\nI use PostgreSQL.\n\nRegards," };
+        assert.equal(name, "job_profile");
+        return {
+          summary: "Database skills include PostgreSQL.",
+          selected: [0],
+        };
+      };
+      const draft = { source: "profile" };
+      const { text } = await run("letter", draft);
+      await run("saveLetter", { ...draft, text });
+      const proposal = await run("tailor", draft);
+      assert.equal(await db.resume.count({ where: { ownerId } }), 0);
+      const saved = await run("saveTailor", { ...draft, ...proposal });
+      const first = await resumes.get(ownerId, saved.resumeId);
+      assert.equal(first.document.content.contact.firstName, "Example");
+      assert.equal(
+        first.document.content.skills[0].skills[0].name,
+        "PostgreSQL",
+      );
+      assert.equal(first.document.librarySources.length, 2);
+    });
+  },
+);
+
+test(
+  "live synthetic tailoring, letter generation and scoped refinement",
+  {
+    skip: !database || process.env.OGMA_JOB_TOOLS_LIVE !== "1",
+    timeout: 120000,
+  },
+  async () => {
+    await fixture(async ({ run, source }) => {
+      const { changes } = await run("tailor", {
+        source,
+        instructions:
+          "Lead the summary with the inventory REST API. Remove the vague wording and keep both technologies.",
+      });
+      assert.ok(changes.length);
+      assert.match(changes[0].after, /inventory/i);
+      const saved = await run("saveTailor", { source, changes });
+      const draft = { source: saved.id };
+      const { text } = await run("letter", draft);
+      assert.match(text, /inventory|PostgreSQL|Node\.js/i);
+      const parts = text.split(/\n\s*\n/u);
+      assert.ok(parts.length >= 2);
+      const adjusted = await run("letter", {
+        ...draft,
+        text,
+        passage: 0,
+        instructions: "Replace only the salutation with Dear Northstar team,",
+      });
+      assert.match(adjusted.text, /Dear Northstar team/i);
+      assert.equal(
+        adjusted.text
+          .split(/\n\s*\n/u)
+          .slice(1)
+          .join("\n\n"),
+        parts.slice(1).join("\n\n"),
+      );
+      assert.equal(
+        (await run("saveLetter", { ...draft, text: adjusted.text })).text,
+        adjusted.text,
+      );
+    });
+  },
+);
