@@ -20,6 +20,7 @@ export const JobsListSkeleton = () => {
             <Skeleton className="h-11 min-w-0 flex-1 rounded-lg sm:w-44 sm:flex-none" />
             <Skeleton className="size-11 shrink-0 rounded-lg" />
             <Skeleton className="size-11 shrink-0 rounded-lg" />
+            <Skeleton className="size-11 shrink-0 rounded-lg" />
           </div>
         </div>
       ))}
