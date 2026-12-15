@@ -32,7 +32,8 @@ export const Disclosure = ({
     <div
       className={twMerge(
         "min-w-0",
-        variant === "card" && "rounded-xl border border-line bg-paper",
+        variant === "card" &&
+          "overflow-clip rounded-xl border border-line bg-paper",
         className,
       )}
     >
@@ -43,8 +44,7 @@ export const Disclosure = ({
         onClick={() => setOpen((current) => !current)}
         className={twMerge(
           "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold focus-visible:-outline-offset-2",
-          variant === "card" && "rounded-xl",
-          open && variant === "card" && "rounded-b-none",
+          variant === "card" && "focus-visible:rounded-xl",
           highlight && "hover:bg-canvas active:bg-accent-soft",
         )}
       >
