@@ -43,7 +43,7 @@ export const FitActions = ({
     <div className="flex flex-col gap-3">
       <p className="text-muted">
         {profile
-          ? "No saved CV qualifies for this job. Ogma can draft a new resume from your saved experience. You’ll review it before saving."
+          ? "No CV was recommended. Ogma can draft a new resume from your saved experience. You’ll review it before saving."
           : selected
             ? `Using ${selected.title} for this job.`
             : "Ogma will check your saved CVs and choose the best fit for this job."}

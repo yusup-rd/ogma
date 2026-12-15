@@ -89,6 +89,7 @@ export interface Candidate {
     score: number;
     label: string;
     suitable: boolean;
+    unassessed?: string[];
     findings: {
       quote: string;
       required: boolean;
@@ -108,6 +109,7 @@ export interface JobMaterial {
   stale: boolean;
   text?: string;
   candidates?: Candidate[];
+  totalCandidates?: number;
   changes?: JobChange[];
 }
 export interface JobTools {
@@ -120,6 +122,7 @@ export interface JobTools {
 export const jobToolsSchema: z.ZodType<JobTools>;
 export function comparisonLines(lines: string[]): string[];
 export function jobBrief(description: string): string;
+export function jobMandates(description: string): string[];
 export function jobDraftBrief(
   description: string,
   history: JobMaterial[],

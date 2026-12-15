@@ -88,6 +88,7 @@ const fitSchema = z.object({
   score: z.int().min(0).max(100),
   label: z.string(),
   suitable: z.boolean(),
+  unassessed: z.array(z.string()).optional(),
   findings: z.array(
     z.object({
       quote: z.string(),
@@ -121,6 +122,7 @@ const materialSchema = z.object({
   stale: z.boolean(),
   text: z.string().optional(),
   candidates: z.array(candidateSchema).optional(),
+  totalCandidates: z.int().positive().optional(),
   changes: z.array(jobChangeSchema).optional(),
 });
 const jobToolsSchema = z.object({
@@ -142,10 +144,13 @@ function jobDocumentTitle(original, company) {
   if (!employer || base.toLowerCase().endsWith("-" + employer.toLowerCase()))
     return clip(base, 80);
   // A prior approval may already contain the longest suffix that fitted.
-  const separator = base.lastIndexOf("-" + clip(employer, 39));
+  const minimumSuffix = clip(employer, 39);
+  const separator = base.lastIndexOf("-" + minimumSuffix);
   if (
     separator > 0 &&
-    base.slice(separator + 1) === clip(employer, 79 - separator)
+    base.length <= 80 &&
+    (base.slice(separator + 1) === clip(employer, 79 - separator) ||
+      base.slice(separator + 1) === minimumSuffix)
   )
     return base;
   const suffix = clip(employer, Math.max(39, 79 - base.length));
@@ -161,35 +166,72 @@ function jobPdfName(title, letter) {
 // mandates elsewhere and fall back to the whole text for ambiguous layouts.
 const mandatoryLanguage =
   /\b(?:must|required|mandatory|minimum|essential|needs? to|you.ll need|years?|eligib\w*|authori[sz]\w*|sponsorship|clearance|fluent|proficien\w*)\b/iu;
+const requiredHeading =
+  /^(?:requirements|job requirements|qualifications|what you.ll need|must[- ]haves?|(?:required|minimum|mandatory|essential)(?: (?:technical |professional |education and )?(?:qualifications?|requirements?|education|skills|experience|criteria|certifications?|credentials|training))?|(?:education|experience|skills|certifications?|technical|language)(?: and experience)?(?: requirements?| required)?):?$/iu;
+const preferredHeading =
+  /^(?:preferred(?: qualifications| skills| requirements)?|optional|nice[- ]to[- ]haves?|bonus points):?$/iu;
+const otherHeading =
+  /^(?:benefits|what we offer|compensation|what success looks like|our perks|equal opportunity|responsibilities|about us|about the role|what you.ll do|how to apply):?$/iu;
+const headingText = (line) => line.replace(/^#+\s*|\*\*|[()]/gu, "").trim();
+const explicitMandate =
+  /\b(?:must|required|mandatory|minimum|essential|needs? to|you.ll need|\d+\+? years? (?:of|in|with|experience)|work authori[sz]ation|security clearance)\b/iu;
+const preference =
+  /\b(?:preferred|optional|a plus|nice to have|not required)\b/iu;
+
+function postingSections(description) {
+  const lines = description
+    .split(/\r?\n/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const retained = new Set();
+  const mandates = new Set();
+  let section = "",
+    ambiguous = false;
+  for (const line of lines) {
+    const heading = headingText(line);
+    if (preferredHeading.test(heading)) section = "preferred";
+    else if (requiredHeading.test(heading)) section = "required";
+    else if (otherHeading.test(heading)) section = "";
+    else {
+      if (heading.endsWith(":")) {
+        ambiguous = true;
+        if (mandatoryLanguage.test(heading)) section = "required";
+        continue;
+      }
+      if (section || mandatoryLanguage.test(line)) {
+        retained.add(line);
+        for (const passage of line.split(/(?<=[.!?;。！？；])\s+/u)) {
+          if (
+            passage
+              .split(/[,;]\s*/u)
+              .some(
+                (clause) =>
+                  (section === "required" || explicitMandate.test(clause)) &&
+                  !preference.test(clause),
+              )
+          )
+            mandates.add(passage);
+        }
+      }
+      continue;
+    }
+    if (section) retained.add(line);
+  }
+  return { lines, retained, mandates, ambiguous };
+}
 function jobBrief(description) {
-  const lines = [
-    ...new Set(
-      description
-        .split(/\r?\n/u)
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
-  ];
-  const start = lines.findIndex((s) =>
-    /^(?:required qualifications|minimum qualifications|requirements|job requirements|what you.ll need):?$/iu.test(
-      s,
-    ),
-  );
-  if (description.length < 3500 || start < 0) return lines.join("\n");
-  const end = lines.findIndex(
-    (s, i) =>
-      i > start &&
-      /^(?:benefits|what we offer|compensation|what success looks like|our perks|equal opportunity):?$/iu.test(
-        s,
-      ),
-  );
-  if ((end < 0 ? lines.length : end) - start < 6) return lines.join("\n");
-  return lines
-    .filter(
-      (s, i) =>
-        (i >= start && (end < 0 || i < end)) || mandatoryLanguage.test(s),
-    )
-    .join("\n");
+  const { lines, retained, ambiguous } = postingSections(description);
+  if (
+    description.length < 3500 ||
+    ambiguous ||
+    !lines.some((line) => requiredHeading.test(headingText(line))) ||
+    retained.size < 6
+  )
+    return lines.join("\n");
+  return [...retained].join("\n");
+}
+function jobMandates(description) {
+  return [...postingSections(description).mandates];
 }
 // Use only current, source-verified requirements. Keep additional explicit
 // mandates even if they fell outside the comparison's ten scored passages.
@@ -203,15 +245,12 @@ function jobDraftBrief(description, history) {
     !findings.every((f) => f.quote.trim() && brief.includes(f.quote))
   )
     return brief;
-  const lines = new Set(
-    findings.map((f) => (f.required ? "Required: " : "Preferred: ") + f.quote),
-  );
-  for (const line of brief.split("\n")) {
-    if (
-      mandatoryLanguage.test(line) &&
-      !findings.some((f) => f.quote.includes(line))
-    )
-      lines.add(line);
+  const { retained, ambiguous } = postingSections(description);
+  if (ambiguous) return brief;
+  const lines = new Set(retained);
+  for (const f of findings) {
+    if (!retained.has(f.quote))
+      lines.add((f.required ? "Required: " : "Preferred: ") + f.quote);
   }
   const focused = [...lines].join("\n");
   return focused.length < brief.length ? focused : brief;
@@ -228,6 +267,7 @@ module.exports = {
   jobDocumentTitle,
   jobPdfName,
   jobBrief,
+  jobMandates,
   comparisonLines,
   jobToolsSchema,
   jobChangeSchema,

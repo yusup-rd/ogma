@@ -1,6 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 import { tokenBudget } from "../resumes/ai/token-budget";
-import { comparisonLines, jobBrief } from "@ogma/contracts/jobs";
+import { comparisonLines, jobBrief, jobMandates } from "@ogma/contracts/jobs";
 import { z } from "zod";
 import type { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { ResumeAiError } from "../resumes/ai/resume-ai-errors";
@@ -41,7 +41,7 @@ export async function generate<T>(
 }
 
 // Bump when changing the prompt, evidence rules, weights or thresholds.
-export const jobFitVersion = 4;
+export const jobFitVersion = 5;
 const rubric = {
   mandatoryWeight: 2,
   preferredWeight: 1,
@@ -138,7 +138,7 @@ function verifiedRequirements(
       )
     )
       throw new ResumeAiError({ code: "invalid-response" });
-    if (!previous || requirement.required) unique.set(key, requirement);
+    if (!previous || requirement.required) unique.set(key, { ...requirement });
   }
   if (!unique.size)
     throw new BadRequestException(
@@ -153,6 +153,14 @@ export function scoreFit(
   candidates: string[][],
 ) {
   const requirements = verifiedRequirements(data, description, candidates);
+  const mandates = new Map(
+    jobMandates(description).map((text) => [normalized(text), text]),
+  );
+  for (const requirement of requirements) {
+    if (mandates.delete(normalized(requirement.quote)))
+      requirement.required = true;
+  }
+  const unassessed = [...mandates.values()];
   return candidates.map((lines, i) => {
     let earned = 0,
       total = 0,
@@ -184,12 +192,14 @@ export function scoreFit(
     const ratio = earned / total;
     // A long wish list must never mask missing mandatory experience.
     const suitable =
+      !unassessed.length &&
       ratio >= rubric.good &&
       !missingRequired &&
       (!required || covered / required >= rubric.good) &&
       requirements.length >= rubric.minimumRequirements;
-    const label =
-      requirements.length < rubric.minimumRequirements
+    const label = unassessed.length
+      ? "Incomplete assessment"
+      : requirements.length < rubric.minimumRequirements
         ? "Limited evidence"
         : suitable
           ? ratio >= rubric.strong
@@ -198,7 +208,13 @@ export function scoreFit(
           : ratio >= rubric.partial
             ? "Partial match"
             : "Limited match";
-    return { findings, score: Math.round(ratio * 100), suitable, label };
+    return {
+      findings,
+      score: Math.round(ratio * 100),
+      suitable,
+      label,
+      ...(unassessed.length ? { unassessed } : {}),
+    };
   });
 }
 
@@ -360,9 +376,9 @@ export async function compare(
         },
       );
       const scores = scoreFit({ requirements }, description, group);
-      return { scores, output };
+      return scores;
     };
-    const { scores, output } = await assess(false).catch((error: unknown) => {
+    const scores = await assess(false).catch((error: unknown) => {
       const invalid =
         error instanceof ResumeAiError &&
         error.issue.code === "invalid-response";
@@ -370,10 +386,11 @@ export async function compare(
       canRetry = false;
       return assess(invalid);
     });
-    fixed ??= output.requirements.map(({ passage, required }) => ({
-      ...passages[passage],
-      required,
-    }));
+    fixed ??= scores[0].findings.map(({ quote, required }) => {
+      const passage = passages.find((p) => p.text === quote);
+      if (!passage) throw new ResumeAiError({ code: "invalid-response" });
+      return { ...passage, required };
+    });
     fits.push(...scores);
   }
   return positions.map((index) => fits[index]);

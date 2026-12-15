@@ -71,6 +71,11 @@ export const FitResults = ({ candidates, selected }: FitResultsProps) => {
   return (
     <div className="motion-content flex min-w-0 flex-col gap-2 wrap-anywhere">
       <h3 className="font-semibold">Requirement breakdown</h3>
+      {candidates[0]?.fit?.unassessed?.map((requirement) => (
+        <p key={requirement}>
+          <strong>Required · Not assessed</strong> {requirement}
+        </p>
+      ))}
       {ordered.map((c) => {
         const fit = c.fit;
         if (!fit) return null;
@@ -118,8 +123,8 @@ export const FitResults = ({ candidates, selected }: FitResultsProps) => {
         );
       })}
       <p className="text-xs text-muted">
-        Estimated requirement coverage. Required skills count twice. Partial
-        evidence earns half credit.
+        Estimated coverage of assessed requirements. Required skills count
+        twice. Partial evidence earns half credit.
       </p>
     </div>
   );

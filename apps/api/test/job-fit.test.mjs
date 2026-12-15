@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jobBrief } from "@ogma/contracts/jobs";
+import {
+  jobBrief,
+  jobDraftBrief,
+  jobDocumentTitle,
+} from "@ogma/contracts/jobs";
 import { compare, recommended, scoreFit } from "../dist/jobs/job-fit.js";
 
 const posting = "Build REST APIs and maintain PostgreSQL. React preferred.";
@@ -38,6 +42,124 @@ const indexed = (passage, results, required = true) => ({
 });
 const fake = (...requirements) => ({
   structuredResponse: async () => ({ edits: [], requirements }),
+});
+
+test("clipping whitespace in either title component keeps repeated approvals stable", () => {
+  for (const [original, company] of [
+    ["A".repeat(55), "B".repeat(37) + "  Northstar"],
+    ["A".repeat(38) + "  Engineer", "B".repeat(48)],
+    ["A".repeat(42), "B".repeat(36) + "   Northstar"],
+  ]) {
+    const title = jobDocumentTitle(original, company);
+    assert.ok(title.length <= 80);
+    assert.equal(jobDocumentTitle(title, company), title);
+  }
+});
+
+test("mandatory sections survive both reductions and ambiguous boundaries retain the entire brief", () => {
+  const sections = [
+    "Education Requirements:",
+    "Bachelor's degree",
+    "Required credentials",
+    "AWS certification",
+    "Requirements",
+    "React",
+    "TypeScript",
+    "SQL",
+    "CSS",
+    "Testing",
+  ];
+  const history = [
+    {
+      kind: "match",
+      candidates: [
+        {
+          fit: {
+            findings: [
+              { quote: "React", required: true },
+              { quote: "SQL", required: true },
+            ],
+          },
+        },
+      ],
+    },
+  ];
+  const description = [
+    "Our story ".repeat(400).trim(),
+    ...sections,
+    "Benefits",
+    "Lunch",
+  ].join("\n");
+  assert.equal(jobBrief(description), sections.join("\n"));
+  assert.equal(jobDraftBrief(description, history), sections.join("\n"));
+  const ambiguous = description.replace(
+    "Required credentials",
+    "Other qualifications:",
+  );
+  assert.equal(jobBrief(ambiguous), ambiguous);
+  assert.equal(jobDraftBrief(ambiguous, history), ambiguous);
+});
+
+test("unassessed mandatory passages prevent recommendations even when all ten assessments match", async () => {
+  const skills = Array.from({ length: 10 }, (_, i) => "Technology " + i);
+  const [fit] = await compare(
+    fake(...skills.map((_, i) => indexed(i + 1, [matched(i)], false))),
+    [
+      "Requirements",
+      ...skills,
+      "Security clearance",
+      "Preferred",
+      "React",
+    ].join("\n"),
+    [skills],
+  );
+  assert.equal(fit.score, 100);
+  assert.ok(fit.findings.every((f) => f.required));
+  assert.equal(recommended([fit]), -1);
+  assert.deepEqual(fit.unassessed, ["Security clearance"]);
+  const [inline] = await compare(
+    fake(indexed(0, [matched(0)]), indexed(1, [matched(1)])),
+    posting + " Must speak French.",
+    [fullStack],
+  );
+  assert.deepEqual(inline.unassessed, ["Must speak French."]);
+  assert.equal(recommended([inline]), -1);
+});
+
+test("later batches use deduplicated requirements and retry duplicate replies", async () => {
+  let calls = 0;
+  const fits = await compare(
+    {
+      structuredResponse: async (_, input) => {
+        calls++;
+        const results = input.candidates.map((c) =>
+          matched(Number(c.lines[0].split(" ")[0])),
+        );
+        if (calls > 1)
+          assert.deepEqual(
+            input.requirements.map((r) => [r.passage, r.required]),
+            [
+              [0, true],
+              [1, false],
+            ],
+          );
+        const first = indexed(0, results);
+        return {
+          edits: [],
+          requirements:
+            calls === 1
+              ? [indexed(0, results, false), first, indexed(1, results, false)]
+              : calls === 2
+                ? [first, first]
+                : [first, indexed(1, results, false)],
+        };
+      },
+    },
+    posting,
+    distinctCVs(5),
+  );
+  assert.equal(calls, 3);
+  assert.ok(fits.every((f) => f.findings.length === 2));
 });
 
 test("compare binds each CV's evidence and recommends the suitable existing CV", async () => {
