@@ -1,14 +1,18 @@
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
 import { resolveResume } from "@ogma/contracts/resolve-resume";
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { layoutDraftSchema } from "../resume-layouts/layout-draft";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 import { reportContentForDraft } from "../resumes/resume-report-content";
 import { reportExcerpts } from "../resumes/ai/resume-ai-excerpts";
 import {
   applyRewrite,
+  preservesRewriteNumbers,
+  rewriteIndex,
   rewriteTarget,
+  validateRewriteVocabulary,
 } from "../resumes/ai/resume-rewrite-target";
+import { formatResumeCounts } from "../resumes/ai/resume-metric-style";
 
 export function evidence(raw: unknown) {
   const document = resumeDocumentSchema.parse(raw);
@@ -27,17 +31,19 @@ export function evidence(raw: unknown) {
   };
   // Keep complete passages for matching, but offer only uniquely replaceable
   // sentences or bullets to the writer. Ambiguous repeats stay read-only.
-  const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
-  const editable = () =>
+  const index = rewriteIndex();
+  const targetFor = (
+    draft: typeof document,
+    anchor: (typeof passages)[number],
+  ) => rewriteTarget(draft, anchor, undefined, index);
+  const collect = () =>
     passages.flatMap((anchor) => {
       const units = anchor.excerpt.startsWith("• ")
         ? [anchor.excerpt]
-        : Array.from(sentences.segment(anchor.excerpt), (s) =>
-            s.segment.trim(),
-          );
+        : index.sentences(anchor.excerpt).map((s) => s.trim());
       return units.flatMap((excerpt) => {
         try {
-          const target = rewriteTarget(document, { ...anchor, excerpt });
+          const target = targetFor(document, { ...anchor, excerpt });
           return [{ ...anchor, excerpt: target.before }];
         } catch {
           return [];
@@ -45,35 +51,77 @@ export function evidence(raw: unknown) {
       });
     });
   const { targetTitle, skills, certifications, languages, awards } = content;
-  for (const section of [
-    content.experience,
-    content.education,
-    content.projects,
-    content.volunteering,
-    content.publications,
-  ]) {
-    for (const entry of section)
-      add(
-        entry.id,
-        Object.entries(entry)
-          .filter(
-            ([k, v]) =>
-              typeof v === "string" && k !== "id" && !k.endsWith("Id") && v,
-          )
-          .map(([, v]) => v)
-          .join(" · "),
-      );
-  }
+  let cached: ReturnType<typeof collect> | undefined;
+  for (const e of content.experience)
+    add(
+      e.id,
+      [
+        e.position,
+        e.employer,
+        e.location,
+        e.employmentType,
+        e.startDate,
+        e.endDate,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  for (const e of content.education)
+    add(
+      e.id,
+      [
+        e.university,
+        e.location,
+        e.degree,
+        e.fieldOfStudy,
+        e.gpa,
+        e.startDate,
+        e.endDate,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  for (const e of content.projects)
+    add(
+      e.id,
+      [e.name, e.organization, e.startDate, e.endDate]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  for (const e of content.volunteering)
+    add(
+      e.id,
+      [e.organization, e.involvement, e.city, e.state, e.startDate, e.endDate]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  for (const e of content.publications)
+    add(e.id, [e.name, e.publisher, e.date].filter(Boolean).join(" · "));
   if (targetTitle) add(undefined, "Target role · " + targetTitle);
   for (const group of skills)
     add(
       group.id,
-      [group.category, ...group.skills.map((s) => s.name)]
+      [
+        group.category,
+        ...group.skills.map((s) =>
+          s.level ? `${s.name} (${s.level})` : s.name,
+        ),
+      ]
         .filter(Boolean)
         .join(" · "),
     );
   for (const c of certifications)
-    add(c.id, [c.name, c.provider].filter(Boolean).join(" · "));
+    add(
+      c.id,
+      [
+        c.name,
+        c.provider,
+        c.startDate && "Issued " + c.startDate,
+        c.endDate && "Expires " + c.endDate,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
   for (const l of languages ?? [])
     add(l.id, [l.name, l.level].filter(Boolean).join(" · "));
   for (const a of awards)
@@ -82,17 +130,47 @@ export function evidence(raw: unknown) {
     document,
     resolved,
     layout,
-    editable,
+    editable: () => (cached ??= collect()),
+    targetFor,
     records,
     lines: records.map((r) => r.text),
   };
 }
 
+export function checkTailoring(
+  evidence: string,
+  after: string,
+  summary = false,
+) {
+  const source = formatResumeCounts(evidence);
+  const proposal = formatResumeCounts(after);
+  try {
+    // Summaries may omit source metrics. A replacement must retain them.
+    if (
+      !proposal.trim() ||
+      !preservesRewriteNumbers(
+        summary ? "" : source,
+        summary ? source : "",
+        proposal,
+      )
+    )
+      throw new Error();
+    validateRewriteVocabulary(
+      source,
+      summary ? "skills include experience" : "",
+      proposal,
+    );
+  } catch {
+    throw new BadRequestException(
+      "Review the draft against the selected evidence.",
+    );
+  }
+}
+
 export function tailored(
-  raw: unknown,
+  base: ReturnType<typeof evidence>,
   changes: { index: number; after: string }[],
 ) {
-  const base = evidence(raw);
   const excerpts = base.editable();
   let next = base.document;
   const seen = new Set<number>();
@@ -101,8 +179,9 @@ export function tailored(
     if (!anchor || seen.has(index) || !after.trim())
       throw new ConflictException("Review the selected changes.");
     seen.add(index);
+    checkTailoring(anchor.excerpt, after);
     try {
-      const target = rewriteTarget(next, anchor);
+      const target = base.targetFor(next, anchor);
       if (target.before !== anchor.excerpt) throw new Error("Passage changed");
       next = applyRewrite(next, target, after.trim());
     } catch {

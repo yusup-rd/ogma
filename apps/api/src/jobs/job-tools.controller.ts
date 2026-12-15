@@ -52,6 +52,7 @@ const input = z.object({
   passage: z.int().nonnegative().nullable().default(null),
   changes: z.array(jobChangeSchema).max(10).default([]),
   selected: z.array(z.int().nonnegative()).max(453).default([]),
+  comparisonIds: z.array(z.uuid()).min(1).optional(),
 });
 @Controller("jobs/:id/tools")
 export class JobToolsController {
@@ -131,12 +132,20 @@ export class JobToolsController {
     }
     try {
       if (action === "compare") {
-        const active = view.candidates.slice(0, w.activeCount);
-        if (!active.length) throw new BadRequestException();
+        const ids = parsed.data.comparisonIds;
+        const active = view.candidates
+          .slice(0, w.activeCount)
+          .filter((c) => !ids || ids.includes(c.id));
+        if (!active.length || (ids && ids.length !== active.length))
+          throw new BadRequestException();
         const existing = view.history.find(
           (m) => m.kind === "match" && !m.stale,
         );
-        if (existing) return existing;
+        if (
+          existing?.candidates?.length === active.length &&
+          existing.candidates.every((c, i) => active[i].id === c.id)
+        )
+          return existing;
         const fits = await compare(
           this.ai,
           job.description,
@@ -147,6 +156,8 @@ export class JobToolsController {
           kind: "match",
           source: "",
           title: "Job Match",
+          totalCandidates:
+            active.length < w.activeCount ? w.activeCount : undefined,
           candidates: active.map((c, i) => ({
             ...c,
             fit: fits[i],
@@ -187,7 +198,15 @@ export class JobToolsController {
             passage,
             instructions,
           },
-          z.object({ text: z.string() }),
+          z
+            .object({ text: z.string() })
+            .refine(
+              ({ text }) =>
+                passage === null ||
+                !/\n\s*\n|\u2029/u.test(
+                  text.trim().replace(/\r\n?|\u2028/gu, "\n"),
+                ),
+            ),
           "cover_letter",
           passage === null ? 1400 : 900,
         );
@@ -297,14 +316,14 @@ export class JobToolsController {
           if (!before || before === after) return [];
           return [jobChangeSchema.parse({ ...c, before, after })];
         });
-        tailored(cv.document, proposed);
+        tailored(cv, proposed);
         return { changes: proposed };
       }
       if (action === "saveTailor" && changes.length) {
         const excerpts = cv.editable();
         if (changes.some((c) => excerpts[c.index]?.excerpt !== c.before))
           throw new ConflictException();
-        const next = tailored(cv.document, changes);
+        const next = tailored(cv, changes);
         return await write(next.document, {
           kind: "tailor",
           source,

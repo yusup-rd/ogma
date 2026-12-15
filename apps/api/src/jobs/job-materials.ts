@@ -10,7 +10,7 @@ import type { DatabaseService } from "../database/database.service";
 import type { Prisma } from "../generated/database-client/client";
 import { evidence } from "./job-evidence";
 import { jobFitVersion } from "./job-fit";
-import { jobProfile } from "./job-profile";
+import { jobProfile, profileRows } from "./job-profile";
 
 export const jsonObject = (value: unknown) =>
   z.record(z.string(), z.json()).parse(JSON.parse(JSON.stringify(value)));
@@ -26,6 +26,7 @@ const stored = z.object({
   role: z.string(),
   description: z.string(),
   fingerprint: z.string(),
+  activeFingerprint: z.string().optional(),
   engine: z.string(),
 });
 export async function workspace(
@@ -81,20 +82,22 @@ export async function workspace(
         candidates.find((c) => c.id === m.view.source)?.revision !==
           m.sourceRevision) ||
       (m.view.kind === "match" &&
-        hash(
-          m.view.candidates?.map(({ id, title, revision, lines }) => ({
-            id,
-            title,
-            revision,
-            lines,
-          })),
-        ) !== active),
+        (m.activeFingerprint ??
+          hash(
+            m.view.candidates?.map(({ id, title, revision, lines }) => ({
+              id,
+              title,
+              revision,
+              lines,
+            })),
+          )) !== active),
   }));
   const assessed = history.find(
     (m) => m.kind === "match" && !m.stale,
   )?.candidates;
   let profile;
   let profileRevision;
+  let profileSnapshot;
   if (
     !job.archived &&
     (!resumes.length || (assessed && !assessed.some((c) => c.recommended)))
@@ -103,7 +106,9 @@ export async function workspace(
       ?.slice()
       .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0))[0];
     const base = best && sources.get(best.id);
-    const combined = await jobProfile(db, ownerId, base?.document);
+    const rows = await profileRows(db, ownerId, base?.document);
+    profileSnapshot = { base: base?.document, rows };
+    const combined = await jobProfile(db, rows, base?.document);
     if (
       combined.lines.some(
         (line) => line.trim() && !line.startsWith("Target role · "),
@@ -157,6 +162,7 @@ export async function workspace(
     saved,
     sources,
     activeCount: resumes.length,
+    profileSnapshot,
     engine,
     documentEngine,
     fingerprint,
@@ -180,8 +186,59 @@ export async function record(
   const { job, engine, fingerprint, posting } = w;
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM jobs WHERE id=${job.id}::uuid FOR UPDATE`;
-    const latest = await workspace(tx, job.ownerId, job.id, config);
-    if (latest.view.token !== w.view.token || latest.job.archived)
+    // Revision counters cover the underlying immutable snapshots. Do not
+    // hydrate documents, prior reports and Library JSON again under the lock.
+    const latest = await tx.job.findUnique({
+      where: { id: job.id, ownerId: job.ownerId },
+      select: {
+        revision: true,
+        archived: true,
+        materials: {
+          orderBy: { version: "desc" },
+          take: 1,
+          select: { version: true },
+        },
+        submissions: {
+          orderBy: [
+            { jobRevision: { sort: "desc", nulls: "last" } },
+            { createdAt: "desc" },
+          ],
+          take: 1,
+          select: { id: true },
+        },
+      },
+    });
+    if (
+      !latest ||
+      latest.archived ||
+      latest.revision !== job.revision ||
+      (latest.materials[0]?.version ?? 0) !== w.view.version ||
+      latest.submissions[0]?.id !== job.submissions[0]?.id ||
+      hash([jobFitVersion, config]) !== engine
+    )
+      throw new ConflictException();
+    const active = await tx.resume.findMany({
+      where: { ownerId: job.ownerId, archivedAt: null },
+      orderBy: { id: "asc" },
+      select: { id: true, title: true, draftRevision: true },
+    });
+    if (
+      active.length !== w.activeCount ||
+      active.some((r, i) => {
+        const expected = w.view.candidates[i];
+        return (
+          r.id !== expected.id ||
+          r.title !== expected.title ||
+          r.draftRevision !== expected.revision
+        );
+      })
+    )
+      throw new ConflictException();
+    if (
+      w.profileSnapshot &&
+      hash(await profileRows(tx, job.ownerId, w.profileSnapshot.base)) !==
+        hash(w.profileSnapshot.rows)
+    )
       throw new ConflictException();
     const version = w.view.version + 1,
       id = randomUUID();
@@ -211,6 +268,9 @@ export async function record(
         kind: view.kind,
         payload: jsonObject({
           view: material,
+          activeFingerprint: view.totalCandidates
+            ? hash(w.view.candidates.slice(0, w.activeCount))
+            : undefined,
           copyId,
           templateVersion: 1,
           sourceRevision: w.view.candidates

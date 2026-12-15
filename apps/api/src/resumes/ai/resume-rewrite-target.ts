@@ -127,13 +127,53 @@ function flatten(value: string | RichText) {
   return { text, runs, normalized, map, items };
 }
 
+const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+function indexField(field: string | RichText) {
+  const source = flatten(field);
+  return {
+    source,
+    units: reviewUnits(source.text),
+    sentences: Array.from(segmenter.segment(source.normalized)),
+    gaps: [...source.text.matchAll(/\n\s*\n/gu)],
+    orderedItems: [...source.items].sort((a, b) => a.start - b.start),
+  };
+}
+
+// Keep indexes local to the operation. applyRewrite clones the document,
+// so reuse an unchanged field only after checking its content fingerprint.
+export function rewriteIndex() {
+  const fields = new Map<string, ReturnType<typeof indexField>>();
+  const sentences = new Map<string, string[]>();
+  return {
+    field(value: string | RichText, fingerprint: string) {
+      let indexed = fields.get(fingerprint);
+      if (!indexed) fields.set(fingerprint, (indexed = indexField(value)));
+      return indexed;
+    },
+    sentences(text: string) {
+      let parts = sentences.get(text);
+      if (!parts)
+        sentences.set(
+          text,
+          (parts = Array.from(segmenter.segment(text), (s) => s.segment)),
+        );
+      return parts;
+    },
+  };
+}
+
 export function rewriteTarget(
   document: ResumeDocument,
   anchor: EvidenceAnchor,
   bulletId?: string,
+  index = rewriteIndex(),
 ): RewriteTarget {
   const field = fieldFor(document, anchor);
-  const source = flatten(field);
+  const fieldHash = hash(field);
+  const { source, units, sentences, gaps, orderedItems } = index.field(
+    field,
+    fieldHash,
+  );
   const quote = anchor.excerpt.replace(/\s+/gu, " ").trim();
   const items = source.items.filter((item) => item.id === bulletId);
   if (bulletId && items.length !== 1) throw new Error("The bullet changed.");
@@ -159,25 +199,20 @@ export function rewriteTarget(
     throw new Error("Choose a finding affecting one sentence or bullet.");
   const quoteStart = source.map[at],
     quoteEnd = source.map[at + quote.length - 1] + 1;
-  const unit = reviewUnits(source.text).find(
+  const unit = units.find(
     (unit) => unit.start <= quoteStart && unit.end >= quoteEnd,
   );
   if (
     !unit ||
     (!unit.bullet &&
-      !Array.from(
-        new Intl.Segmenter("en", { granularity: "sentence" }).segment(
-          unit.text.replace(/\s+/gu, " "),
-        ),
-        ({ segment }) => segment,
-      ).some((sentence) => sentence.includes(quote)))
+      !index
+        .sentences(unit.text.replace(/\s+/gu, " "))
+        .some((sentence) => sentence.includes(quote)))
   )
     throw new Error("Choose a finding affecting one sentence or bullet.");
   let start = at,
     end = at + quote.length;
-  for (const segment of new Intl.Segmenter("en", {
-    granularity: "sentence",
-  }).segment(source.normalized)) {
+  for (const segment of sentences) {
     if (
       segment.index <= at &&
       segment.index + segment.segment.length >= at + quote.length
@@ -197,7 +232,7 @@ export function rewriteTarget(
     rawEnd = Math.min(source.map[end - 1] + 1, unit.end);
   // Keep actual paragraph and list boundaries, except a continuation already
   // verified by the shared imported-bullet unit rules.
-  for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
+  for (const gap of gaps) {
     const gapEnd = gap.index + gap[0].length;
     if (
       unit.importedContinuation &&
@@ -210,7 +245,6 @@ export function rewriteTarget(
     if (gapEnd <= quoteStart) rawStart = Math.max(rawStart, gapEnd);
     if (gap.index >= quoteEnd) rawEnd = Math.min(rawEnd, gap.index);
   }
-  const orderedItems = [...source.items].sort((a, b) => a.start - b.start);
   const item = orderedItems.find(
     (item) => quoteStart >= item.start && quoteStart < item.end,
   );
@@ -235,7 +269,7 @@ export function rewriteTarget(
     start: rawStart,
     end: rawEnd,
     before,
-    fieldHash: hash(field),
+    fieldHash,
   };
 }
 
@@ -514,28 +548,22 @@ export function preservesRewriteNumbers(
   return contains(allowed, proposed) && contains(proposed, original);
 }
 
-export function validateRewriteFacts(
+// A conservative vocabulary check is independent of case and sentence
+// position. Unrecognized content asks the user; it is never assumed factual.
+const stem = (word: string) => {
+  if (["app", "apps", "application", "applications"].includes(word))
+    return "application";
+  return word.replace(/(?:ing|ed|s)$/u, "").replace(/e$/u, "");
+};
+const words = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
+    stem(word.replace(/^[.-]+|[.-]+$/g, "")),
+  );
+export function validateRewriteVocabulary(
   before: string,
   detail: string,
   after: string,
 ) {
-  before = formatResumeCounts(before);
-  after = formatResumeCounts(after);
-  if (!preservesRewriteNumbers(before, detail, after))
-    throw new Error(
-      "The suggestion changed a number. Try again or edit the passage yourself.",
-    );
-  // A conservative vocabulary check is independent of case and sentence
-  // position. Unrecognized content asks the user; it is never assumed factual.
-  const stem = (word: string) => {
-    if (["app", "apps", "application", "applications"].includes(word))
-      return "application";
-    return word.replace(/(?:ing|ed|s)$/u, "").replace(/e$/u, "");
-  };
-  const words = (text: string) =>
-    (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
-      stem(word.replace(/^[.-]+|[.-]+$/g, "")),
-    );
   const neutral = words(
     "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
   );
@@ -562,6 +590,20 @@ export function validateRewriteFacts(
       "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
       "unsupported-wording",
     );
+}
+
+export function validateRewriteFacts(
+  before: string,
+  detail: string,
+  after: string,
+) {
+  before = formatResumeCounts(before);
+  after = formatResumeCounts(after);
+  if (!preservesRewriteNumbers(before, detail, after))
+    throw new Error(
+      "The suggestion changed a number. Try again or edit the passage yourself.",
+    );
+  validateRewriteVocabulary(before, detail, after);
   // Vocabulary membership alone cannot preserve who did what. Keep the ordered
   // claim terms and their counts, allowing grammatical edits, supported added
   // details, and movement of an explicit tool phrase around the same action.

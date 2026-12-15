@@ -1,37 +1,77 @@
 import {
   libraryEntryContentSchema,
+  librarySections,
+  type LibraryKind,
   libraryValue,
 } from "@ogma/contracts/content-library";
 import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
 import type { Prisma } from "../generated/database-client/client";
 import { blankDocument } from "../resumes/resumes.service";
-import { evidence } from "./job-evidence";
+import { checkTailoring, evidence } from "./job-evidence";
 import { entryKey, sectionKey } from "@ogma/contracts/resolve-resume";
 import { BadRequestException } from "@nestjs/common";
 
-// Assemble a private, unsaved starting point. Existing pinned entries, local
-// overrides, visibility settings and the source document are never updated.
-export async function jobProfile(
+// Rank eligible metadata before fetching any revision payloads. The same
+// bounded list lets record recheck freshness without decoding the CV again.
+export async function profileRows(
   db: Prisma.TransactionClient,
   ownerId: string,
   base?: ResumeDocument,
 ) {
-  const rows = await db.libraryEntry.findMany({
-    where: { ownerId, archivedAt: null },
-    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    include: { revisions: { orderBy: { revision: "desc" }, take: 1 } },
-  });
-  const document = structuredClone(base ?? blankDocument);
+  const document = base ?? blankDocument;
   const { content } = document;
-  const sources = (document.librarySources ??= []);
+  const sources = document.librarySources ?? [];
+  if (sources.length >= 453) return [];
   const linked = new Set(
     [...sources, ...(document.experienceSources ?? [])].map(
       (item) => item.libraryId,
     ),
   );
+  const capacity: Partial<Record<LibraryKind, number>> = {};
+  for (const kind of Object.keys(librarySections) as LibraryKind[]) {
+    if (kind === "personal" || kind === "links") capacity[kind] = base ? 0 : 1;
+    else if (kind === "summary") capacity[kind] = content.summary ? 0 : 1;
+    else {
+      const entries = content[kind] ?? [];
+      capacity[kind] = 50 - entries.length;
+      for (const entry of entries) linked.add(entry.id);
+    }
+  }
+  return db.$queryRaw<{ id: string; currentRevision: number }[]>`
+    WITH eligible AS (
+      SELECT id, current_revision, updated_at, kind,
+        row_number() OVER (PARTITION BY kind ORDER BY updated_at DESC, id) AS rank
+      FROM library_entries
+      WHERE owner_id = ${ownerId}::uuid AND archived_at IS NULL
+        AND NOT (id::text = ANY(${[...linked]}::text[]))
+    )
+    SELECT id, current_revision AS "currentRevision" FROM eligible
+    WHERE rank <= (${JSON.stringify(capacity)}::jsonb ->> kind)::int
+    ORDER BY updated_at DESC, id LIMIT ${453 - sources.length}
+  `;
+}
+
+// Assemble a private, unsaved starting point. Existing pinned entries, local
+// overrides, visibility settings and the source document are never updated.
+export async function jobProfile(
+  db: Prisma.TransactionClient,
+  rows: Awaited<ReturnType<typeof profileRows>>,
+  base?: ResumeDocument,
+) {
+  const document = structuredClone(base ?? blankDocument);
+  const { content } = document;
+  const sources = (document.librarySources ??= []);
+  const revisions = rows.length
+    ? await db.libraryEntryRevision.findMany({
+        where: {
+          OR: rows.map((r) => ({ entryId: r.id, revision: r.currentRevision })),
+        },
+        select: { entryId: true, content: true },
+      })
+    : [];
+  const byId = new Map(revisions.map((r) => [r.entryId, r.content]));
   for (const row of rows) {
-    if (linked.has(row.id) || sources.length >= 453) continue;
-    const raw = libraryEntryContentSchema.parse(row.revisions[0].content);
+    const raw = libraryEntryContentSchema.parse(byId.get(row.id));
     const projected = libraryValue(row.id, raw);
     if (projected.kind === "personal") {
       if (base) continue;
@@ -106,6 +146,11 @@ export function prepareProfile(
   const indexes = new Set(selected);
   if ((entries.length && !indexes.size) || selected.some((i) => !entries[i]))
     throw new BadRequestException();
+  const approved = [
+    cv.resolved.content.summary,
+    ...entries.filter((e) => indexes.has(e.index)).flatMap((e) => e.lines),
+  ].join("\n");
+  checkTailoring(approved, summary, true);
   const hidden = cv.document.hidden.filter((k) => k !== sectionKey("summary"));
   for (const { index, id } of entries)
     if (!indexes.has(index)) hidden.push(entryKey(id));

@@ -177,6 +177,32 @@ test(
           return true;
         });
         assert.equal((await read()).history.length, 0);
+        ai.structuredResponse = async () => ({
+          changes: [{ index: 0, after: "Built 50 inventory APIs." }],
+        });
+        await assert.rejects(run("tailor", { source }), status(400));
+        await assert.rejects(
+          run("saveTailor", {
+            source,
+            changes: [
+              { index: 0, before: summary, after: "Built 50 inventory APIs." },
+            ],
+          }),
+          status(400),
+        );
+        const draftText = "Dear team,\n\nThank you.\n\nRegards,";
+        ai.structuredResponse = async () => ({
+          text: "Changed.\r\n \r\nExtra paragraph.",
+        });
+        await assert.rejects(
+          run("letter", { source, text: draftText, passage: 1 }),
+          status(503),
+        );
+        assert.equal(
+          (await run("letter", { source, text: draftText })).text,
+          "Changed.\r\n \r\nExtra paragraph.",
+        );
+        assert.equal((await read()).history.length, 0);
         const calls = [];
         ai.structuredResponse = async (_, input, schema, name) => {
           calls.push(name);
@@ -368,6 +394,16 @@ test(
         await run("saveLetter", { ...draft, text });
         const proposal = await run("tailor", draft);
         assert.ok(!proposal.included.some((l) => l.includes("UnrelatedSkill")));
+        await assert.rejects(
+          run("saveTailor", {
+            ...draft,
+            ...proposal,
+            changes: [
+              { ...proposal.changes[0], after: "I work with UnrelatedSkill." },
+            ],
+          }),
+          status(400),
+        );
         assert.equal(await count(), 1);
         await assert.rejects(
           run("saveTailor", { ...draft, ...proposal, selected: [99] }),
@@ -391,6 +427,58 @@ test(
         );
       },
     );
+  },
+);
+
+test(
+  "profile selection excludes pinned rows before applying capacity and ignores unrelated revision payloads",
+  { skip: !database },
+  async () => {
+    const { profileRows, jobProfile } =
+      await import("../dist/jobs/job-profile.js");
+    const { blankDocument } =
+      await import("../dist/resumes/resumes.service.js");
+    await fixture(async ({ db, ownerId }) => {
+      const base = globalThis.structuredClone(blankDocument);
+      base.content.skills = Array.from({ length: 49 }, () => ({
+        id: randomUUID(),
+        category: "Tools",
+        skills: [],
+      }));
+      const pinned = randomUUID(),
+        eligible = randomUUID();
+      const valid = {
+        kind: "skills",
+        fields: { category: "Toolkit" },
+        skills: [{ id: randomUUID(), name: "Python", level: "" }],
+      };
+      base.librarySources = [
+        {
+          libraryId: pinned,
+          entryId: base.content.skills[0].id,
+          revision: 1,
+          content: valid,
+        },
+      ];
+      for (const [index, id] of [pinned, eligible, randomUUID()].entries()) {
+        await db.libraryEntry.create({
+          data: {
+            id,
+            ownerId,
+            kind: "skills",
+            updatedAt: new Date(2026, 1, 3 - index),
+            revisions: {
+              create: { revision: 1, content: id === eligible ? valid : {} },
+            },
+          },
+        });
+      }
+      const rows = await profileRows(db, ownerId, base);
+      assert.deepEqual(rows, [{ id: eligible, currentRevision: 1 }]);
+      const cv = await jobProfile(db, rows, base);
+      assert.equal(cv.document.content.skills.length, 50);
+      assert.equal(cv.document.content.skills.at(-1).id, eligible);
+    });
   },
 );
 
@@ -493,6 +581,44 @@ test(
         (await run("saveLetter", { ...draft, text: adjusted.text })).text,
         adjusted.text,
       );
+    });
+  },
+);
+
+test(
+  "subset comparisons validate membership, disclose omissions and expire on CV changes",
+  { skip: !database, timeout: 60000 },
+  async () => {
+    await fixture(async ({ read, run, ownerId, source, ai, resumes }) => {
+      await resumes.create(ownerId, randomUUID(), "Excluded");
+      let calls = 0;
+      ai.structuredResponse = async () => {
+        calls++;
+        return {
+          edits: [],
+          requirements: [0, 1].map((passage) => ({
+            passage,
+            required: true,
+            results: { cv1: "M0" },
+          })),
+        };
+      };
+      for (const comparisonIds of [[], [source, source], [randomUUID()]])
+        await assert.rejects(run("compare", { comparisonIds }), status(400));
+      const subset = await run("compare", { comparisonIds: [source] });
+      assert.equal(subset.totalCandidates, 2);
+      assert.deepEqual(
+        subset.candidates.map((c) => c.id),
+        [source],
+      );
+      assert.equal((await read()).history[0].stale, false);
+      assert.equal(
+        (await run("compare", { comparisonIds: [source] })).id,
+        subset.id,
+      );
+      assert.equal(calls, 1);
+      await resumes.create(ownerId, randomUUID(), "Added");
+      assert.equal((await read()).history[0].stale, true);
     });
   },
 );
