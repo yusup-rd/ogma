@@ -21,12 +21,21 @@ export function reviewResponse(
       }))
       .filter((task) => !requiredKeys || requiredKeys.has(task.key)),
   );
+  // Reuse each criterion schema so the provider receives one definition,
+  // while retaining a distinct required response slot for every judgment.
+  const definitions = new Map(
+    [...new Set(tasks.map((t) => t.ruleId))].map((rule) => [
+      rule,
+      reviewFindingSchema(rule),
+    ]),
+  );
   const fields = Object.fromEntries(
-    tasks.map((task) => [task.key, reviewFindingSchema(task.ruleId)]),
+    tasks.map((task) => [task.key, definitions.get(task.ruleId)!]),
   );
   const schema = z.object({ findings: z.object(fields).strict() }).strict();
   return {
     schema,
+    completion: Math.min(3500, 850 + tasks.length * 145),
     input: excerpts.map((excerpt, index) => ({
       ...excerpt,
       context: excerpts
@@ -34,7 +43,9 @@ export function reviewResponse(
         .some((item) => reviewEntryKey(item) === reviewEntryKey(excerpt))
         ? undefined
         : excerpt.context,
-      contextRef: reviewEntryKey(excerpt),
+      contextRef: excerpts.findIndex(
+        (item) => reviewEntryKey(item) === reviewEntryKey(excerpt),
+      ),
       checks: tasks
         .filter((task) => task.excerptId === excerpt.id)
         .map(({ key, ruleId }) => ({ key, criterion: ruleId })),
