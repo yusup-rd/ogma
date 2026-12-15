@@ -45,7 +45,7 @@ const TemplateDesignForm = ({
             type="button"
             aria-pressed={tab === name}
             onClick={() => setTab(name)}
-            className="min-h-9 flex-1 rounded-lg px-2 text-xs font-semibold text-muted hover:text-ink aria-pressed:bg-paper aria-pressed:text-accent aria-pressed:shadow-xs"
+            className="min-h-11 flex-1 rounded-lg px-2 text-xs font-semibold text-muted hover:text-ink aria-pressed:bg-paper aria-pressed:text-accent aria-pressed:shadow-xs md:min-h-9"
           >
             {name}
           </button>

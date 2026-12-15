@@ -72,7 +72,7 @@ const TemplateGallery = ({
           <button
             type="button"
             onClick={close}
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-accent hover:bg-accent-soft"
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-accent hover:bg-accent-soft md:min-h-9"
           >
             <LuChevronLeft aria-hidden="true" className="size-4" /> Back to
             selected
@@ -92,7 +92,7 @@ const TemplateGallery = ({
                 type="button"
                 aria-pressed={filter === value}
                 onClick={() => setFilter(value)}
-                className="min-h-9 rounded-md border border-line px-2.5 text-xs font-semibold text-muted aria-pressed:border-accent/25 aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                className="min-h-11 rounded-md border border-line px-2.5 text-xs font-semibold text-muted aria-pressed:border-accent/25 aria-pressed:bg-accent-soft aria-pressed:text-accent md:min-h-9"
               >
                 {value}
               </button>
@@ -136,7 +136,7 @@ const TemplateGallery = ({
                 className="flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-canvas p-3 text-center text-xs font-semibold text-accent hover:border-accent/45 hover:bg-accent-soft active:bg-accent-soft"
               >
                 <LuLayoutGrid aria-hidden="true" className="size-5" />
-                See all templates
+                <span>See all templates</span>
                 <LuArrowDown aria-hidden="true" className="size-3.5" />
               </button>
             </div>

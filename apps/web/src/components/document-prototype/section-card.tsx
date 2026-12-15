@@ -131,7 +131,7 @@ const SectionCard = <Value,>({
       className={`relative rounded-xl border border-line bg-paper ${isDragging ? "z-20 shadow-lg" : ""}`}
     >
       <div
-        className={`flex min-h-14 items-center gap-2 ${sortable ? "pl-2" : "pl-4"}`}
+        className={`flex min-h-14 items-center gap-0 sm:gap-2 ${sortable ? "sm:pl-2" : "sm:pl-4"}`}
       >
         {sortable && (
           <button
@@ -140,16 +140,18 @@ const SectionCard = <Value,>({
             {...attributes}
             {...listeners}
             aria-label={`Reorder ${title}`}
-            className="grid min-h-10 w-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-canvas active:cursor-grabbing active:bg-accent-soft"
+            className="grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-canvas active:cursor-grabbing active:bg-accent-soft sm:h-10 sm:w-7"
           >
             <LuGripVertical aria-hidden="true" className="size-4" />
           </button>
         )}
-        <VisibilityCheckbox
-          label={`Include ${title}`}
-          checked={!hidden.has(sectionKey(section))}
-          onChange={() => onToggle(sectionKey(section))}
-        />
+        <label className="grid size-11 shrink-0 place-items-center sm:contents">
+          <VisibilityCheckbox
+            label={`Include ${title}`}
+            checked={!hidden.has(sectionKey(section))}
+            onChange={() => onToggle(sectionKey(section))}
+          />
+        </label>
         <button
           type="button"
           data-section-disclosure={section}
