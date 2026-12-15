@@ -37,17 +37,31 @@ export async function profileRows(
       for (const entry of entries) linked.add(entry.id);
     }
   }
-  return db.$queryRaw<{ id: string; currentRevision: number }[]>`
+  return db.$queryRaw<
+    {
+      id: string;
+      currentRevision: number;
+      createdAt: Date;
+      fingerprint: string | null;
+    }[]
+  >`
     WITH eligible AS (
-      SELECT id, current_revision, updated_at, kind,
+      SELECT id, current_revision, created_at, updated_at, kind,
         row_number() OVER (PARTITION BY kind ORDER BY updated_at DESC, id) AS rank
       FROM library_entries
       WHERE owner_id = ${ownerId}::uuid AND archived_at IS NULL
         AND NOT (id::text = ANY(${[...linked]}::text[]))
+    ), selected AS (
+      SELECT id, current_revision, created_at, updated_at FROM eligible
+      WHERE rank <= (${JSON.stringify(capacity)}::jsonb ->> kind)::int
+      ORDER BY updated_at DESC, id LIMIT ${453 - sources.length}
     )
-    SELECT id, current_revision AS "currentRevision" FROM eligible
-    WHERE rank <= (${JSON.stringify(capacity)}::jsonb ->> kind)::int
-    ORDER BY updated_at DESC, id LIMIT ${453 - sources.length}
+    SELECT selected.id, current_revision AS "currentRevision",
+      selected.created_at AS "createdAt",
+      encode(sha256(convert_to(revision.content::text, 'UTF8')), 'hex') AS fingerprint
+    FROM selected LEFT JOIN library_entry_revisions AS revision
+      ON revision.entry_id = selected.id AND revision.revision = current_revision
+    ORDER BY selected.updated_at DESC, selected.id
   `;
 }
 

@@ -474,7 +474,10 @@ test(
         });
       }
       const rows = await profileRows(db, ownerId, base);
-      assert.deepEqual(rows, [{ id: eligible, currentRevision: 1 }]);
+      assert.deepEqual(
+        rows.map(({ id, currentRevision }) => ({ id, currentRevision })),
+        [{ id: eligible, currentRevision: 1 }],
+      );
       const cv = await jobProfile(db, rows, base);
       assert.equal(cv.document.content.skills.length, 50);
       assert.equal(cv.document.content.skills.at(-1).id, eligible);
@@ -543,6 +546,78 @@ test(
 );
 
 test(
+  "writes reject recreated sources and ignore unrelated Library edits for stored letters",
+  { skip: !database },
+  async () => {
+    const { workspace, record } = await import("../dist/jobs/job-materials.js");
+    await fixture(async ({ db, id, ownerId, source, run, read, ai }) => {
+      const config = ai.configuration();
+      const snapshot = () => workspace(db, ownerId, id, config);
+      const cv = await db.resume.findUniqueOrThrow({ where: { id: source } });
+      const original = await snapshot();
+      await db.resume.delete({ where: { id: source } });
+      await db.resume.create({
+        data: {
+          ...cv,
+          document: {
+            ...cv.document,
+            content: { ...cv.document.content, summary: "A different CV." },
+          },
+        },
+      });
+      const letter = { kind: "letter", source, title: "Letter", text: "Draft" };
+      await assert.rejects(
+        record(db, original, config, cv.document, letter),
+        status(409),
+      );
+      const saved = await run("saveLetter", letter);
+      await db.resume.delete({ where: { id: source } });
+
+      const entry = {
+        id: randomUUID(),
+        ownerId,
+        kind: "skills",
+        createdAt: new Date(2026, 0, 1),
+      };
+      const addSkill = (name) =>
+        db.libraryEntry.create({
+          data: {
+            ...entry,
+            revisions: {
+              create: {
+                revision: 1,
+                content: {
+                  kind: "skills",
+                  fields: { category: "Tools" },
+                  skills: [{ id: randomUUID(), name, level: "" }],
+                },
+              },
+            },
+          },
+        });
+      await addSkill("React");
+      const before = await snapshot();
+      await db.libraryEntry.delete({ where: { id: entry.id } });
+      await addSkill("PostgreSQL");
+      await assert.rejects(
+        record(db, before, config, before.sources.get("profile").document, {
+          ...letter,
+          source: "profile",
+        }),
+        status(409),
+      );
+      assert.notEqual((await read()).token, before.view.token);
+      const updated = await run("saveLetter", {
+        source: saved.id,
+        token: before.view.token,
+        text: "Updated from the stored CV.",
+      });
+      assert.equal(updated.text, "Updated from the stored CV.");
+    });
+  },
+);
+
+test(
   "live synthetic tailoring, letter generation and scoped refinement",
   {
     skip: !database || process.env.OGMA_JOB_TOOLS_LIVE !== "1",
@@ -590,7 +665,11 @@ test(
   { skip: !database, timeout: 60000 },
   async () => {
     await fixture(async ({ read, run, ownerId, source, ai, resumes }) => {
-      await resumes.create(ownerId, randomUUID(), "Excluded");
+      const other = await resumes.create(ownerId, randomUUID(), "Excluded");
+      await resumes.save(ownerId, other.id, other.draftRevision, other.title, {
+        ...other.document,
+        content: { ...other.document.content, summary },
+      });
       let calls = 0;
       ai.structuredResponse = async () => {
         calls++;
@@ -617,6 +696,12 @@ test(
         subset.id,
       );
       assert.equal(calls, 1);
+      await run("compare", { comparisonIds: [other.id] });
+      assert.equal(calls, 2);
+      const promoted = await run("compare", { comparisonIds: [source] });
+      assert.deepEqual(promoted.candidates, subset.candidates);
+      assert.equal((await read()).history[0].id, promoted.id);
+      assert.equal(calls, 2);
       await resumes.create(ownerId, randomUUID(), "Added");
       assert.equal((await read()).history[0].stale, true);
     });

@@ -87,14 +87,21 @@ export class JobToolsController {
     const w = await this.load(req, id);
     const { job, posting, view, sources, saved } = w;
     const { ownerId } = job;
+    const previous = saved.find((m) => m.view.id === source);
+    const usesIndependentSource =
+      (action === "saveLetter" || action === "saveTailor") &&
+      source &&
+      source !== "profile";
     if (
-      token !== view.token ||
+      (token !== view.token &&
+        !(
+          usesIndependentSource && token.split(".")[0] === w.storedSourceToken
+        )) ||
       (job.archived && !["pdf", "resume"].includes(action))
     )
       throw new ConflictException();
     const config = this.ai.configuration();
     const write = record.bind(null, this.db, w, config);
-    const previous = saved.find((m) => m.view.id === source);
     if (action === "pdf") {
       const history = previous?.view.kind === "letter" ? previous : undefined;
       const content = text || history?.view.text || "";
@@ -138,14 +145,26 @@ export class JobToolsController {
           .filter((c) => !ids || ids.includes(c.id));
         if (!active.length || (ids && ids.length !== active.length))
           throw new BadRequestException();
-        const existing = view.history.find(
+        const current = view.history.find(
           (m) => m.kind === "match" && !m.stale,
         );
-        if (
-          existing?.candidates?.length === active.length &&
-          existing.candidates.every((c, i) => active[i].id === c.id)
-        )
-          return existing;
+        const existing = view.history.find(
+          (m) =>
+            m.kind === "match" &&
+            !m.stale &&
+            m.candidates?.length === active.length &&
+            m.candidates.every((c, i) => active[i].id === c.id),
+        );
+        if (existing) {
+          if (existing.id === current?.id) return existing;
+          return await write(null, {
+            kind: "match",
+            source: existing.source,
+            title: existing.title,
+            totalCandidates: existing.totalCandidates,
+            candidates: existing.candidates,
+          });
+        }
         const fits = await compare(
           this.ai,
           job.description,

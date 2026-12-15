@@ -561,7 +561,9 @@ export const JobToolsPanel = ({
                         ? "Use this CV and the job details to write your cover letter?"
                         : "Check this CV for useful changes and prepare them for review?"}
               </p>
-              {comparing && active.length > 1 ? (
+              {comparing &&
+              (active.length > 1 ||
+                (active.length === 1 && consentSources.length === 0)) ? (
                 <fieldset disabled={!!busy} className="min-w-0">
                   <legend className="font-medium">
                     CVs to compare · {formatNumber(consentSources.length)} of{" "}
@@ -579,6 +581,7 @@ export const JobToolsPanel = ({
                           checked={!excluded.includes(c.id)}
                           onChange={() => {
                             setStatus("");
+                            if (!consentSources.length) setPinned(data.token);
                             setExcluded((ids) =>
                               ids.includes(c.id)
                                 ? ids.filter((id) => id !== c.id)

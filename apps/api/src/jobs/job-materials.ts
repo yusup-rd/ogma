@@ -73,6 +73,11 @@ export async function workspace(
     };
   });
   const active = hash(candidates);
+  const activeSnapshots = resumes.map(({ id, createdAt, document }) => ({
+    id,
+    createdAt,
+    fingerprint: hash(document),
+  }));
   const history = saved.map((m) => ({
     ...m.view,
     stale:
@@ -147,21 +152,27 @@ export async function workspace(
       });
     }
   const version = history[0]?.version ?? 0;
-  const token = hash([
+  const storedSourceToken = hash([
     job.revision,
     id,
     engine,
     version,
     candidates,
     posting,
-    profileRevision,
+    activeSnapshots,
   ]);
+  const token =
+    storedSourceToken +
+    "." +
+    hash([profileRevision, profile ? profileSnapshot?.rows : undefined]);
   return {
     job,
     posting,
     saved,
     sources,
     activeCount: resumes.length,
+    activeSnapshots,
+    storedSourceToken,
     profileSnapshot,
     engine,
     documentEngine,
@@ -186,8 +197,8 @@ export async function record(
   const { job, engine, fingerprint, posting } = w;
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM jobs WHERE id=${job.id}::uuid FOR UPDATE`;
-    // Revision counters cover the underlying immutable snapshots. Do not
-    // hydrate documents, prior reports and Library JSON again under the lock.
+    // Material versions and submission IDs identify immutable snapshots.
+    // Client-assigned CV and Library IDs can be reused after deletion.
     const latest = await tx.job.findUnique({
       where: { id: job.id, ownerId: job.ownerId },
       select: {
@@ -220,21 +231,31 @@ export async function record(
     const active = await tx.resume.findMany({
       where: { ownerId: job.ownerId, archivedAt: null },
       orderBy: { id: "asc" },
-      select: { id: true, title: true, draftRevision: true },
+      select: {
+        id: true,
+        title: true,
+        draftRevision: true,
+        createdAt: true,
+        document: true,
+      },
     });
     if (
       active.length !== w.activeCount ||
       active.some((r, i) => {
         const expected = w.view.candidates[i];
+        const snapshot = w.activeSnapshots[i];
         return (
           r.id !== expected.id ||
           r.title !== expected.title ||
-          r.draftRevision !== expected.revision
+          r.draftRevision !== expected.revision ||
+          r.createdAt.getTime() !== snapshot.createdAt.getTime() ||
+          hash(r.document) !== snapshot.fingerprint
         );
       })
     )
       throw new ConflictException();
     if (
+      view.source === "profile" &&
       w.profileSnapshot &&
       hash(await profileRows(tx, job.ownerId, w.profileSnapshot.base)) !==
         hash(w.profileSnapshot.rows)
