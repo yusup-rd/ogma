@@ -2,10 +2,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   jobBrief,
+  jobMandates,
   jobDraftBrief,
   jobDocumentTitle,
 } from "@ogma/contracts/jobs";
 import { compare, recommended, scoreFit } from "../dist/jobs/job-fit.js";
+
+test("generic qualification subheadings inherit a preferred section", () => {
+  const description = [
+    "Preferred qualifications:",
+    "Skills:",
+    "Knowledge of React.",
+    "Experience:",
+    "Building websites.",
+    "Required skills:",
+    "Knowledge of PostgreSQL.",
+  ].join("\n");
+  assert.deepEqual(jobMandates(description), ["Knowledge of PostgreSQL."]);
+});
 
 const posting = "Build REST APIs and maintain PostgreSQL. React preferred.";
 const frontend = ["Published a React component library."];

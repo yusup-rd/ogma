@@ -168,6 +168,8 @@ const mandatoryLanguage =
   /\b(?:must|required|mandatory|minimum|essential|needs? to|you.ll need|years?|eligib\w*|authori[sz]\w*|sponsorship|clearance|fluent|proficien\w*)\b/iu;
 const requiredHeading =
   /^(?:requirements|job requirements|qualifications|what you.ll need|must[- ]haves?|(?:required|minimum|mandatory|essential)(?: (?:technical |professional |education and )?(?:qualifications?|requirements?|education|skills|experience|criteria|certifications?|credentials|training))?|(?:education|experience|skills|certifications?|technical|language)(?: and experience)?(?: requirements?| required)?):?$/iu;
+const qualificationSubheading =
+  /^(?:qualifications|(?:education|experience|skills|certifications?|technical|language)(?: and experience)?):?$/iu;
 const preferredHeading =
   /^(?:preferred(?: qualifications| skills| requirements)?|optional|nice[- ]to[- ]haves?|bonus points):?$/iu;
 const otherHeading =
@@ -190,8 +192,10 @@ function postingSections(description) {
   for (const line of lines) {
     const heading = headingText(line);
     if (preferredHeading.test(heading)) section = "preferred";
-    else if (requiredHeading.test(heading)) section = "required";
-    else if (otherHeading.test(heading)) section = "";
+    else if (requiredHeading.test(heading)) {
+      if (section !== "preferred" || !qualificationSubheading.test(heading))
+        section = "required";
+    } else if (otherHeading.test(heading)) section = "";
     else {
       if (heading.endsWith(":")) {
         ambiguous = true;
