@@ -13,7 +13,7 @@ interface ArchiveActionButtonProps {
   noun: string;
   subject: string;
   disabled?: boolean;
-  iconOnly?: boolean;
+  iconOnly?: boolean | "mobile";
   className?: string;
   confirmation?: { title: string; description: string };
   onChange: () => Promise<() => Promise<void>>;
@@ -102,7 +102,11 @@ export const ArchiveActionButton = ({
           busy ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"
         }
       />
-      {!iconOnly && label}
+      {iconOnly === "mobile" ? (
+        <span className="hidden sm:inline">{label}</span>
+      ) : (
+        !iconOnly && label
+      )}
     </ActionButton>
   );
   return confirmation ? (
