@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   LuBriefcase,
   LuFileText,
@@ -74,10 +74,17 @@ export const MobileWorkspaceMenu = ({
   onLeave,
 }: WorkspaceNavigationProps) => {
   const [open, setOpen] = useState(false);
+  const leavingEditor = useRef(false);
   const control =
     "pressable-action inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-canvas active:bg-accent-soft";
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        leavingEditor.current = false;
+        setOpen(next);
+      }}
+    >
       <Dialog.Trigger
         aria-label="Open navigation"
         className={control + " md:hidden"}
@@ -91,6 +98,9 @@ export const MobileWorkspaceMenu = ({
         contentClassName="top-2 right-2 left-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-xs translate-x-0 translate-y-0 p-2"
         contentProps={{
           "aria-describedby": undefined,
+          onCloseAutoFocus: (event) => {
+            if (leavingEditor.current) event.preventDefault();
+          },
           style: { transformOrigin: "top right" },
         }}
       >
@@ -103,7 +113,10 @@ export const MobileWorkspaceMenu = ({
         <WorkspaceNavigation
           active={active}
           beforeSignOut={beforeSignOut}
-          onSelectPage={() => setOpen(false)}
+          onSelectPage={() => {
+            leavingEditor.current = !!onLeave;
+            setOpen(false);
+          }}
           onLeave={onLeave}
         />
       </DialogFrame>

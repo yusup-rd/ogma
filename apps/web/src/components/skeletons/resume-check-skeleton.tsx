@@ -8,7 +8,7 @@ import { Skeleton, SkeletonRegion } from "./skeleton";
 
 export const ResumeCheckSkeleton = () => {
   return (
-    <WorkspaceShell loading active="resume-check">
+    <WorkspaceShell active="resume-check">
       <ResumeCheckHeader />
       <SkeletonRegion label="Loading Resume Check…">
         <div className="flex flex-col gap-5">
