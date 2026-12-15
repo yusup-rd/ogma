@@ -1,6 +1,6 @@
 # Ogma product plan
 
-Ogma is a private, single-owner resume builder. The name comes from Ogma, a figure in Irish mythology associated with skilled speech and poetry. The proposed hostname is `ogma.yusuprd.com`. [University of Glasgow Ogham project](https://ogham.glasgow.ac.uk/index.php/2025/03/05/ogam-ogma-and-ogmios/)
+Ogma is a resume builder moving from a private, single-owner workspace to a public SaaS. The current build is owner-only. The name comes from Ogma, a figure in Irish mythology associated with skilled speech and poetry. The proposed hostname is `ogma.yusuprd.com`. [University of Glasgow Ogham project](https://ogham.glasgow.ac.uk/index.php/2025/03/05/ogam-ogma-and-ogmios/)
 
 ## Core workflow
 
@@ -53,11 +53,59 @@ Ogma cannot know how a particular employer configures its applicant tracking sys
 4. **Import, export, and Resume Check — functionally complete.** Ship PDF and DOCX import review, PDF and DOCX downloads, format-aware diagnostics, optional AI rewrites, and the full explainable Resume Check report. Validate its scoring and recommendations against representative fixtures, export round trips and reading order. Backup restoration has also been rehearsed. Deployment and final device acceptance belong to the final release-readiness phase.
 5. **Simple job tools.** Add manual job records, AI-led Job Match from a pasted description or public posting link, AI CV tailoring when useful with approval and refinement, AI-generated cover letters with adjustment, preview and PDF download, and an automatically preserved resume copy for each application, plus date-filtered application counts and an outcomes flow. Verify that matching, tailoring and letters use the selected CV and reviewed job description, and that later edits preserve the historical application record.
 
-### Final release readiness
+### Public SaaS roadmap
 
-After all planned functional milestones are complete, deploy the application privately over HTTPS and verify the frontend, API, database, owner authentication, downloads, process readiness and production backups together. Reopen the same saved CVs and reports on a second signed-in device, and complete physical iPhone Safari acceptance for editing, touch and keyboard controls, Edit/Preview state, downloads, evidence navigation, reduced motion and responsive layout. Investigate the slow loading and unresponsive controls observed during the earlier LAN test. These checks are deferred to this final phase and do not block individual functional milestones; they remain unverified until completed.
+Milestones 1–5 form the private builder. After Milestone 5 review, proceed in the order below. Milestones 6–12 are planned work. Develop registration first, enable it for testers on staging, then open public signup after the launch checks. Subscriptions are outside this release.
 
-The core release is ready when the functional milestones and final release-readiness checks pass: you can import an existing CV, reuse its content in two independently styled CVs, preview and export both formats, review and act on an explainable Resume Check report, and reopen the same drafts on another device. See [ARCHITECTURE.md](ARCHITECTURE.md) for the technical design and [AGENTS.md](AGENTS.md) for repository conventions.
+#### 6. Clerk accounts and individual workspaces
+
+- Support self-service registration, verified email, Google sign-in, email and password, password reset, email codes, session management and sign-out. Link the existing owner's verified Google identity to the original workspace before inviting testers. Confirm all existing data and history survive migration.
+- Give each new account one independent, editable **Arthur Morgan** sample CV labeled **Example**. Offer duplication and confirmed deletion. Never recreate it on sign-in or populate the user's Library, recommendations, AI evidence or tracker from it automatically. Start with a synthetic fixture reviewed for public distribution. Never copy a live account's CV or assets.
+- Verify with two unrelated accounts, including switching accounts on one device. Neither can see the other's data, downloads, temporary files, suggestions or cached pages.
+
+#### 7. Privacy, cookies and public policies
+
+- Confirm the operating entity, launch markets, age policy, support and privacy contacts, processors, data locations and retention schedules. Obtain jurisdiction-specific review before public launch. Publish accessible Terms of Service, Privacy Notice, Cookie Policy, acceptable use rules and AI disclosures. Link these from signup, signed-out pages and account settings. Record the version and time of terms acceptance.
+- Inventory actual cookies and browser storage. Explain essential uses. For optional purposes, offer **Accept all**, **Reject optional** and **Manage preferences** with equal prominence. Keep optional processing off until chosen. Make withdrawal and changes easy through **Cookie settings**. With essential storage alone, explain it without a forced acceptance prompt. Keep AI sharing consent separate.
+- Provide data access, export, correction and account deletion, with clear handling of drafts, history, uploads, providers and backups. Verify deletion and consent withdrawal end to end. Review public rights for templates, fonts, icons, example content and images.
+
+#### 8. Faster interactions with TanStack Query
+
+- Audit the existing read cache, duplicate requests and mutations across every workspace. Add account isolation, tune freshness by resource and preserve cached views during refresh. Start with the [existing freshness policy](ARCHITECTURE.md#client-server-data-caching).
+- Use optimistic updates for reversible actions such as stage changes, archive and restore wherever rollback is reliable. Keep revision-sensitive saves and irreversible actions confirmed by the server. Test offline errors, overlapping changes, conflicts and account switches. Compare request counts and interaction timings before and after.
+
+#### 9. Free AI allowance and owner-managed exemptions
+
+Start with configurable weekly limits per verified account. The proposed free allowance supports three applications with both documents, plus independent reviews and refinements.
+
+| Action           | Weekly allowance | What counts                                                 |
+| ---------------- | ---------------: | ----------------------------------------------------------- |
+| AI Resume Check  |                2 | One completed review of a saved CV or upload                |
+| Get resume       |                3 | One new recommendation or resume draft workflow             |
+| Get cover letter |                3 | One new letter workflow                                     |
+| AI edits         |               10 | Shared across suggested rewrites, CV and letter refinements |
+
+- Reset each Monday at 00:00 UTC. Show remaining actions and the local reset time before use. Include automatic matching and the approved no-match fallback within the requested workflow. Charge once for a usable result. Reusing an unchanged result, cancelling before generation, errors and failed attempts cost no allowance.
+- Keep editing, imports, posting reads, deterministic checks, tracking, approvals, previews and downloads outside the AI allowance. Measure cost per completed workflow, provider capacity, failures and how often users run out before adjusting limits.
+- Give the owner unlimited product usage and a private page to grant or revoke the same allowance exemption for individual verified accounts, optionally with an expiry. Friends and family receive no administrative or cross-account privileges. Provider and abuse protections apply to everyone.
+
+#### 10. Joint deployment
+
+Choose hosting, region, domain, email delivery and budget together. Deploy a restricted HTTPS staging environment first. Verify Clerk, database migrations, API readiness, private storage, document rendering, downloads and provider capacity. Rehearse restore and rollback. Review costs and agree on production cutover together.
+
+#### 11. Production polish and acceptance
+
+- Investigate the slow loading and unresponsive controls from the LAN test. Measure onboarding, editing, search, preview, export and AI wait times on realistic networks. Test accessibility, keyboard focus, touch, reduced motion, narrow layouts and recovery after interruption.
+- On physical iPhone Safari and a second signed-in device, reopen the same drafts and reports. Import a CV, reuse its content in two independently styled CVs, check PDF and DOCX reading order, act on Resume Check findings, tailor an application, download the letter and verify historical copies. Calibrate scoring on representative labeled fixtures.
+- Test concurrent users and expensive workflows under load. Verify isolation, consent, quota accounting, monitoring, recovery, backups and normal use when AI capacity is exhausted.
+
+#### 12. Public launch and follow-up
+
+Resolve review findings and launch blockers. Publish onboarding, help, support and incident contact details. Assign responsibility for alerts, privacy requests and rollback. Run a small invited beta, review feedback and costs together, then open registration. Monitor error rates, wait times and usage without collecting resume text.
+
+#### Subscriptions after launch
+
+Revisit paid plans only after the free service meets our quality and cost goals. Evaluate Clerk Billing at that point. A qualifying subscription could lift free AI allowances without granting administrator access. Decide pricing, cancellation, refunds, taxes and payment terms before enabling checkout.
 
 ## Milestone 4 — functionally complete
 
@@ -78,7 +126,7 @@ Implemented in engine 3.2. The PDF.js 5.7.284 capability spike confirmed text co
 
 - Added opt-in live calibration with 12 synthetic writing cases and 30 labeled judgments covering weak duties, vague metrics, concrete qualitative and measured outcomes, personal contribution, volunteering, academic writing and summaries. The initial run agreed with 28/30 intervals; both disagreements involved incoherent writing. Clarifying the severe-clarity and identifiable-action anchors produced 30/30 agreement on the repeated complete run over three requests. This is bounded editorial calibration, not statistical proof of universal ATS accuracy; category weights remain provisional.
 - Added opt-in PostgreSQL verification of reviewed import saving, shared Library snapshots, independent CV wording/layouts, PDF and DOCX round trips, persisted reading-order reports, checkpoint restore and report reopening. The runner requires an explicitly named disposable verification database and cleans up its synthetic owner/content. It creates no HTTP listener or authentication shortcut.
-- The owner has verified the existing desktop workflows and manually confirmed the new PDF reading-order check on single-column and double-column CVs, including disabled suggested fixes for a locked CV. Physical iPhone Safari sign-in and the CV list were confirmed; further Safari acceptance, cross-device verification and deployment are deferred to final release readiness after all functional milestones. They do not block Milestone 4 completion.
+- The owner has verified the existing desktop workflows and manually confirmed the new PDF reading-order check on single-column and double-column CVs, including disabled suggested fixes for a locked CV. Physical iPhone Safari sign-in and the CV list were confirmed; deployment and further Safari and cross-device acceptance are scheduled for Milestones 10–11. They do not block Milestone 4 completion.
 
 - Live Groq checks on synthetic weak and strong CVs during the 2.1 calibration initially scored 65 and 100. After criterion-weight and review-boundary corrections, the repeated check scored 52 and 100. The final weak fixture received three supported AI ratings of 0–2/5 and five attention findings; one unsupported AI judgment was excluded. The strong fixture passed the assessed checks. Both temporary CVs and test sessions were removed after each run. These smoke checks are not a broad statistical calibration or a claim that a 100 score proves a perfect CV.
 
@@ -105,10 +153,6 @@ Implemented in engine 3.2. The PDF.js 5.7.284 capability spike confirmed text co
 - **Application Tracker** is the second tab. A saved job contributes to application counts only once the user records progress beyond Saved. Archive active applications directly from the collapsed row. Restore or permanently delete archived applications.
 - Verification covered a public posting, synthetic desktop Chromium and mobile WebKit interactions with mocked responses, disposable PostgreSQL history and conflict tests, and short and long letter PDF extraction. Four live synthetic provider requests covered ranking two CVs, tailoring, letter generation and scoped refinement. These small checks establish workflow behavior. Broader scoring calibration, production deployment, cross-device checks and physical iPhone acceptance remain release work.
 
-## Future authentication
-
-- The current private release uses Google sign-in for the owner account. In a later milestone, integrate Clerk for email and password sign-in, password reset, and email one-time passwords (OTP). Link the existing Google identity to the same Ogma owner record so the owner keeps access to their saved resumes when switching sign-in methods.
-
 ## Shared foundations and follow-ups
 
 ### Animation and loading-state polish — advanced during Milestone 5
@@ -118,14 +162,12 @@ Implemented in engine 3.2. The PDF.js 5.7.284 capability spike confirmed text co
 - Loading skeletons cover responsive application rows and outcomes, resume lists, review/report reads, checkpoint history, Library sections, deferred text/template controls, editor routes and initial editor document previews. Saved dashboard thumbnails instead stay tucked away until ready, then peek out without a skeleton. Match loaded layout geometry and preserve cached content during background refreshes. Template miniatures are static illustrations rather than loading indicators.
 - Verification: desktop Chrome and mobile WebKit checks with synthetic data cover synchronized disclosure layout, rapid reversal, modal and dropdown exits, close/reopen, stable reviewed content during exit, nested dialogs, deferred editor cleanup, template browsing, list continuity, disabled feedback, keyboard/touch controls, reduced motion and representative skeleton geometry. Web lint, type-check, production build, repository formatting and Tailwind IntelliSense diagnostics pass. Physical iPhone gestures, deployed cross-device behavior and final release acceptance remain unverified release work.
 
-### Completed shared client caching follow-up
+### Existing client caching baseline
 
 - Use TanStack Query for reusable reads across the dashboard, Library, editor catalog, history, saved page counts, and saved thumbnails. Centralize policies and invalidation; preserve unsaved editing and ordered writes. Hydrate server-loaded lists, retain memory across internal navigation, clear it on sign-out, and keep private data out of persistent caches.
 - Keep formatting centralized and render Last edited consistently across hydration with timezone-aware relative labels and a live client clock.
 
-## Future milestone: multi-user access and AI allowances
-
-After the private builder release, add Clerk authentication for multiple users and configurable weekly allowances on AI Resume Check runs. Enforce the allowance on the server with concurrency-safe accounting and show the remaining runs and reset time clearly. Give the owner a server-assigned superuser exemption from the product quota. Provider rate limits still apply. Until this milestone, the private owner has no weekly usage allowance. Do not restrict resume coverage to a fixed number of text selections; review all supported writing in paced batches.
+## Completed Resume Check improvements
 
 ### Resume Check reliability and revision visibility
 
