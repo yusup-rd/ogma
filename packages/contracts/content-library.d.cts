@@ -1,6 +1,19 @@
 import type { PhotoCrop } from "./resume-content-schema.cjs";
 import type { z } from "zod";
-import type { RichText, Skill, WorkProject } from "./resume-content";
+import type {
+  RichText,
+  Skill,
+  WorkProject,
+  AwardEntry,
+  CertificationEntry,
+  ContactInformation,
+  EducationEntry,
+  ProjectEntry,
+  PublicationEntry,
+  SkillCategory,
+  VolunteerEntry,
+  WorkEntry,
+} from "./resume-content";
 
 export type LibraryKind =
   | "personal"
@@ -74,3 +87,37 @@ export const deleteLibraryEntrySchema: z.ZodType<{
   expectedRevision: number;
   expectedArchiveToken: string;
 }>;
+
+export type LinkFields = Pick<
+  ContactInformation,
+  "linkedin" | "github" | "website"
+>;
+export type PersonalFields = Omit<ContactInformation, keyof LinkFields> & {
+  targetTitle: string;
+  photo?: string;
+  photoCrop?: PhotoCrop;
+};
+
+export type LibraryValue =
+  | { kind: "personal"; value: PersonalFields }
+  | {
+      kind: "links";
+      value: LinkFields;
+      originalFields?: Record<string, string>;
+      legacyUrlField?: "linkedin" | "github" | "website";
+    }
+  | { kind: "summary"; value: { summary: string } }
+  | { kind: "experience"; value: WorkEntry }
+  | { kind: "education"; value: EducationEntry }
+  | { kind: "projects"; value: ProjectEntry }
+  | { kind: "skills"; value: SkillCategory; legacySingle?: boolean }
+  | { kind: "languages"; value: Skill }
+  | { kind: "certifications"; value: CertificationEntry }
+  | { kind: "awards"; value: AwardEntry }
+  | { kind: "volunteering"; value: VolunteerEntry }
+  | { kind: "publications"; value: PublicationEntry };
+
+export function libraryValue(
+  id: string,
+  content: LibraryEntryContent,
+): LibraryValue;
