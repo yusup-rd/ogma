@@ -1,5 +1,6 @@
 export const queryKeys = {
   jobs: ["jobs"] as const,
+  jobTools: ["jobs", "tools"] as const,
   jobList: (archived: boolean | "all") => ["jobs", "list", archived] as const,
   resumes: ["resumes"] as const,
   resumeLists: ["resumes", "list"] as const,
