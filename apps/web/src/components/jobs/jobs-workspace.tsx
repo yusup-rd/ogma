@@ -122,6 +122,13 @@ export const JobsWorkspace = () => {
   const filters = useRef<HTMLDivElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const dialogTrigger = useRef<HTMLElement | null>(null);
+  const savedFocus = useRef<string | null>(null);
+  const selectedJob = params.get("job");
+  useEffect(() => {
+    if (!selectedJob || savedFocus.current !== selectedJob || !match) return;
+    savedFocus.current = null;
+    document.getElementById("job-match-details")?.focus();
+  }, [selectedJob, match]);
   const setParams = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(window.location.search);
     if (!("page" in updates) && !("tab" in updates) && !("job" in updates))
@@ -235,7 +242,8 @@ export const JobsWorkspace = () => {
             key={params.get("job") ?? "new"}
             jobs={all}
             selected={params.get("job") ?? ""}
-            onSelect={(job, choice) => {
+            onSelect={(job, choice, created) => {
+              savedFocus.current = created ? job : null;
               setSelection({ id: job, choice });
               setParams({ job });
             }}

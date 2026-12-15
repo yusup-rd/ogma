@@ -74,21 +74,24 @@ export const ApplicationResumeField = ({
         </SkeletonRegion>
       ) : (
         <DropdownSelect
-          ariaLabel="Application resume"
+          ariaLabel="CV to use (optional)"
           value={value}
           triggerClassName="min-h-11 text-base md:text-sm"
           disabled={disabled || resumes.isPending}
           options={[
-            ...(current
-              ? [{ value: "attached", label: `Keep ${current.resumeTitle}` }]
-              : [
+            ...(forTailoring || !current
+              ? [
                   {
                     value: "",
                     label: forTailoring
                       ? "Choose automatically"
                       : "Choose later",
                   },
-                ]),
+                ]
+              : []),
+            ...(current
+              ? [{ value: "attached", label: `Keep ${current.resumeTitle}` }]
+              : []),
             ...choices.map((resume) => ({
               value: resume.id,
               label: resume.title,
@@ -115,7 +118,7 @@ export const ApplicationResumeField = ({
               winner.title
             : suggested
               ? "Refresh your CVs to review the match."
-              : "No saved CV meets all the recommendation criteria."}
+              : "No recommendation from this comparison."}
         </p>
       )}
       {!compared && (

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   jobDetailsSchema,
@@ -11,9 +11,16 @@ import { ActionButton } from "@/components/ui/action-button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { Skeleton, SkeletonRegion } from "@/components/skeletons/skeleton";
-import { cacheJob, jobToolsQuery } from "@/lib/queries/job-queries";
+import {
+  cacheJob,
+  jobListQuery,
+  jobToolsQuery,
+} from "@/lib/queries/job-queries";
+import { queryKeys } from "@/lib/queries/query-keys";
+import { conflictingJobFields, mergeJobDraft } from "@/lib/jobs/job-conflicts";
+import { JobConflictDialog } from "./job-conflict-dialog";
 import { bestMatch } from "@/lib/jobs/fit-guidance";
-import { saveJob, jobFailure } from "@/lib/jobs/job-api";
+import { saveJob, jobFailure, JobRequestError } from "@/lib/jobs/job-api";
 import { notify } from "@/lib/notifications/notify";
 import { ApplicationResumeField } from "./application-resume-field";
 import { JobDetailsFields } from "./job-details-fields";
@@ -23,7 +30,7 @@ interface JobMatchWorkspaceProps {
   initialChoice?: ResumeAttachment;
   jobs: Job[];
   selected: string;
-  onSelect: (id: string, choice?: ResumeAttachment) => void;
+  onSelect: (id: string, choice?: ResumeAttachment, created?: boolean) => void;
   onProtected: (value: boolean) => void;
   loading: boolean;
   failed: boolean;
@@ -60,6 +67,12 @@ export const JobMatchWorkspace = ({
   const [working, setWorking] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [choice, setChoice] = useState(initialChoice);
+  const [automatic, setAutomatic] = useState(false);
+  const [review, setReview] = useState<Job>();
+  const [recovery, setRecovery] = useState(false);
+  const [notice, setNotice] = useState("");
+  const recoveryButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const [selectionKey, setSelectionKey] = useState(0);
   const [error, setError] = useState("");
   const tools = useQuery(jobToolsQuery(job?.id ?? "", job?.revision ?? 0));
@@ -79,15 +92,77 @@ export const JobMatchWorkspace = ({
   const details =
     editing?.details ?? (job ? jobDetailsSchema.parse(job) : blank);
   const attached = job?.submissions[0];
+  const attachOnly = Boolean(job && !editing && choice);
+  const useAttachment = attached && !automatic;
   const reset = () => {
     setEditing(undefined);
+    setAutomatic(false);
+    setRecovery(false);
+    setReview(undefined);
+    setNotice("");
     setChoice(undefined);
     setError("");
   };
+  const applyLatest = (latest: Job, useSaved = false) => {
+    if (editing?.base) {
+      setEditing({
+        ...editing,
+        base: latest,
+        details: mergeJobDraft(editing.base, editing.details, latest, useSaved),
+      });
+    }
+    setReview(undefined);
+    setRecovery(false);
+    setError("");
+    setNotice(
+      "Latest saved changes loaded. Review the application, then save.",
+    );
+    requestAnimationFrame(() => saveButton.current?.focus());
+  };
+  const reviewLatest = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await client.cancelQueries({ queryKey: queryKeys.jobs });
+      const rows = await client.fetchQuery({
+        ...jobListQuery("all"),
+        staleTime: 0,
+        retry: false,
+      });
+      const latest = rows.find((row) => row.id === selected);
+      if (!latest || latest.archived) {
+        setError(
+          latest
+            ? "This application was archived. Restore it to continue."
+            : "This application was deleted. Copy your edits before cancelling.",
+        );
+      } else if (
+        editing?.base &&
+        conflictingJobFields(editing.base, details, latest).length
+      ) {
+        setReview(latest);
+      } else applyLatest(latest);
+    } catch (failure) {
+      setError(
+        failure instanceof JobRequestError && failure.status === 401
+          ? await jobFailure(failure, client)
+          : "Couldn’t load the latest application. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
-    if (locked || job?.archived) return;
+    if (
+      locked ||
+      recovery ||
+      job?.archived ||
+      (selected && !job) ||
+      (job && !editing && !attachOnly)
+    )
+      return;
     const parsed = jobDetailsSchema.safeParse(details);
-    if (!parsed.success || !parsed.data.description) {
+    if (!parsed.success || (!attachOnly && !parsed.data.description)) {
       setError(
         "Enter a company, role and job description. Check the posting link if you added one.",
       );
@@ -96,6 +171,7 @@ export const JobMatchWorkspace = ({
     const base = editing?.base ?? job;
     const id = editing?.id ?? base?.id ?? crypto.randomUUID();
     setBusy(true);
+    setNotice("");
     setError("");
     try {
       const saved = await saveJob(
@@ -105,7 +181,7 @@ export const JobMatchWorkspace = ({
           id: base ? undefined : id,
           expectedRevision: base?.revision,
           archived: false,
-          resume: editing ? undefined : choice,
+          resume: attachOnly ? choice : undefined,
         },
         Boolean(base),
       );
@@ -113,10 +189,19 @@ export const JobMatchWorkspace = ({
       reset();
       const selectedCV = editing ? choice : undefined;
       setChoice(selectedCV);
-      onSelect(saved.id, selectedCV);
+      if (editing) setAutomatic(automatic);
+      onSelect(saved.id, selectedCV, !base);
       notify.success(base ? "Application updated" : "Job saved");
     } catch (e) {
       setError(await jobFailure(e, client));
+      setRecovery(
+        Boolean(
+          base &&
+          e instanceof JobRequestError &&
+          e.status === 409 &&
+          e.reason !== "resume_revision",
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -166,7 +251,13 @@ export const JobMatchWorkspace = ({
               void save();
             }}
           >
-            <h2 className="text-lg font-semibold">Job details</h2>
+            <h2
+              id="job-match-details"
+              tabIndex={-1}
+              className="text-lg font-semibold"
+            >
+              Job details
+            </h2>
             <fieldset
               disabled={locked || job?.archived}
               className="flex min-w-0 flex-col gap-4"
@@ -178,7 +269,8 @@ export const JobMatchWorkspace = ({
                 idPrefix={prefix}
                 onBlur={() => {}}
                 onChange={(next) => {
-                  setError("");
+                  if (!recovery) setError("");
+                  setNotice("");
                   setEditing({
                     base: editing?.base ?? job,
                     id: editing?.id ?? job?.id ?? crypto.randomUUID(),
@@ -192,9 +284,10 @@ export const JobMatchWorkspace = ({
                     compared={!!report}
                     suggested={winner}
                     disabled={locked || !!job?.archived}
-                    value={choice?.id ?? (attached ? "attached" : "")}
+                    value={choice?.id ?? (useAttachment ? "attached" : "")}
                     current={attached}
-                    onChange={(_, resume) => {
+                    onChange={(value, resume) => {
+                      setAutomatic(value === "");
                       setChoice(resume);
                       setSelectionKey((k) => k + 1);
                     }}
@@ -203,6 +296,29 @@ export const JobMatchWorkspace = ({
               />
             </fieldset>
             {error && <InlineAlert>{error}</InlineAlert>}
+            {notice && <p role="status">{notice}</p>}
+            {recovery && (
+              <ActionButton
+                type="button"
+                ref={recoveryButton}
+                disabled={busy}
+                onClick={() => void reviewLatest()}
+              >
+                Review latest application
+              </ActionButton>
+            )}
+            {review && editing?.base && (
+              <JobConflictDialog
+                baseline={editing.base}
+                draft={details}
+                latest={review}
+                onResolve={(useSaved) => applyLatest(review, useSaved)}
+                onCancel={() => {
+                  setReview(undefined);
+                  requestAnimationFrame(() => recoveryButton.current?.focus());
+                }}
+              />
+            )}
             {job?.archived ? (
               <p>Restore this job in Application Tracker to make changes.</p>
             ) : (
@@ -215,9 +331,11 @@ export const JobMatchWorkspace = ({
                 )}
                 {(!job || editing || choice) && (
                   <ActionButton
+                    ref={saveButton}
                     type="submit"
+                    formNoValidate={attachOnly}
                     variant="primary"
-                    disabled={locked}
+                    disabled={locked || recovery || Boolean(selected && !job)}
                   >
                     {busy
                       ? "Saving…"
@@ -226,12 +344,12 @@ export const JobMatchWorkspace = ({
                         : "Attach selected CV"}
                   </ActionButton>
                 )}
-                {editing && (
-                  <ActionButton type="button" disabled={locked} onClick={reset}>
-                    Cancel changes
-                  </ActionButton>
-                )}
               </>
+            )}
+            {(editing || recovery) && (
+              <ActionButton type="button" disabled={locked} onClick={reset}>
+                Cancel changes
+              </ActionButton>
             )}
           </form>
           <div className="min-w-0 rounded-2xl border border-line bg-paper p-5">
@@ -247,7 +365,7 @@ export const JobMatchWorkspace = ({
                     expectedRevision: candidate.revision,
                   })
                 }
-                choice={choice?.id ?? attached?.id}
+                choice={choice?.id ?? (useAttachment ? attached.id : undefined)}
                 onDirty={setDirty}
                 onBusy={setWorking}
                 onAttached={() => {
