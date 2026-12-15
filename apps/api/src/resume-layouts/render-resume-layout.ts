@@ -408,7 +408,7 @@ const bundledFaces = {
   ],
 };
 
-function fontStyles(font: LayoutDraft["style"]["font"]) {
+export function fontStyles(font: LayoutDraft["style"]["font"]) {
   if (font !== "inter" && font !== "poppins") return "";
   const cached = fontSources.get(font);
   if (cached) return cached;
