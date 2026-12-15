@@ -522,10 +522,9 @@ export class RewriteNeedsDetailsError extends Error {
   }
 }
 
+const numberPattern = /[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu;
 const numbers = (text: string) =>
-  text
-    .normalize("NFKC")
-    .match(/[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu) ?? [];
+  text.normalize("NFKC").match(numberPattern) ?? [];
 
 const contains = (haystack: string[], needles: string[]) => {
   const remaining = [...haystack];
@@ -559,27 +558,179 @@ const words = (text: string) =>
   (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
     stem(word.replace(/^[.-]+|[.-]+$/g, "")),
   );
+const tailoringClauses = (text: string) =>
+  text
+    .split(
+      /\r?\n|[;!?。！？；]|\.(?=\s|$)|(?<!\p{Nd}),|,(?!\p{Nd})|\s+[—·]\s+/u,
+    )
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+
+// Contraction stems below are intentional regex fragments.
+// cspell:ignore didn doesn wasn weren
+const negation =
+  /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
+const isNegativeClause = (clause: string) => clause.search(negation) >= 0;
+const summaryClauses = (text: string) =>
+  tailoringClauses(text).flatMap((clause) =>
+    clause.split(/\b(?:but|while)\b/iu).flatMap((part) => {
+      const parts = part.split(/\s+and\s+/iu);
+      // A new negation starts a separate claim. Keep the scope of an
+      // existing negation across coordinated objects and actions.
+      const boundary = parts.findIndex(isNegativeClause);
+      return boundary > 0
+        ? [
+            parts.slice(0, boundary).join(" and "),
+            parts.slice(boundary).join(" and "),
+          ]
+        : [part];
+    }),
+  );
+
+const tailoringGrammar = new Set(
+  words("a an the this that I my did do does was were is are"),
+);
+const creationVerbs = new Set(words("build built create created creating"));
+const tailoringTerm = (word: string) =>
+  creationVerbs.has(word) ? "build" : word;
+
+const metricActions = new Set(
+  words(
+    "build built create created developed maintained improved implemented authored reduced increased decreased cut raised lowered saved generated supported delivered managed led processed handled trained",
+  ).map(tailoringTerm),
+);
+const quantifiedSummaryClaims = (signature: string) => {
+  const [first, ...rest] = signature.split(/\s+(?:and|while)\s+/u);
+  const sharedAction = first.match(/^(\S+) \p{Nd}+ (?=\p{L})/u)?.[1];
+  if (!numbers(first).length) return [signature];
+  const claims = rest.map((part) => {
+    if (!numbers(part).length) return null;
+    if (metricActions.has(part.split(" ")[0])) return part;
+    // “Built 3 tools and 7 dashboards” shares the opening action.
+    if (
+      sharedAction &&
+      metricActions.has(sharedAction) &&
+      /^\p{Nd}+ \p{L}/u.test(part)
+    )
+      return `${sharedAction} ${part}`;
+    return null;
+  });
+  return claims.every((claim) => claim !== null)
+    ? [first, ...claims]
+    : [signature];
+};
+
+const preservesTailoringMetrics = (
+  before: string,
+  after: string,
+  summary: boolean,
+) => {
+  if (!numbers(after).length) return true;
+  const tokens = new RegExp(
+    `${numberPattern.source}|[\\p{L}][\\p{L}\\p{N}+#.-]*`,
+    "gu",
+  );
+  const clauses = summary ? summaryClauses : tailoringClauses;
+  const signatures = (text: string) =>
+    clauses(text.normalize("NFKC"))
+      .filter((clause) => numbers(clause).length)
+      .flatMap((clause) => {
+        const signature = [...clause.matchAll(tokens)]
+          .flatMap(([token]) =>
+            numbers(token)[0] === token
+              ? [token]
+              : words(token).map(tailoringTerm),
+          )
+          .filter((term) => !tailoringGrammar.has(term))
+          .join(" ");
+        return summary ? quantifiedSummaryClaims(signature) : [signature];
+      });
+  const remaining = signatures(before);
+  const modifiers = words("with using");
+  return signatures(after).every((proposed) => {
+    let match = remaining.indexOf(proposed);
+    if (match < 0 && summary)
+      match = remaining.findIndex(
+        (source) =>
+          numbers(source).length === numbers(proposed).length &&
+          modifiers.some((connector) =>
+            proposed.startsWith(`${source} ${connector} `),
+          ),
+      );
+    if (match < 0) return false;
+    remaining.splice(match, 1);
+    return true;
+  });
+};
+
 export function validateRewriteVocabulary(
   before: string,
   detail: string,
   after: string,
+  tailoring?: "passage" | "summary",
 ) {
   const neutral = words(
     "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
   );
-  // Contraction stems below are intentional regex fragments.
-  // cspell:ignore didn doesn wasn weren
-  const negation =
-    /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
+  const clauses = (text: string) =>
+    tailoring === "summary"
+      ? summaryClauses(text)
+      : text.split(/[,;!?]|\.(?=\s|$)/u);
   const negativeClaims = (text: string) =>
-    text
-      .split(/[,;!?]|\.(?=\s|$)/u)
-      .filter((clause) => {
-        negation.lastIndex = 0;
-        return negation.test(clause);
-      })
+    clauses(text)
+      .filter(isNegativeClause)
       .map((clause) => words(clause).join(" "));
-  if (negativeClaims(before).join("|") !== negativeClaims(after).join("|"))
+  const originalNegative = negativeClaims(before);
+  const proposedNegative = negativeClaims(after);
+  const promotedNegative =
+    tailoring === "summary" &&
+    originalNegative.length > 0 &&
+    (() => {
+      const terms = (clause: string) =>
+        words(clause.replace(negation, ""))
+          .filter((word) => !tailoringGrammar.has(word))
+          .map(tailoringTerm);
+      const sourceNegative = clauses(before)
+        .filter(isNegativeClause)
+        .flatMap((clause) => clause.split(/\b(?:and|or)\b/iu).map(terms));
+      const sourcePositive = clauses(before)
+        .filter((clause) => !isNegativeClause(clause))
+        .map(terms);
+      const positiveClaims = new Set(
+        sourcePositive.map((source) => source.join(" ")),
+      );
+      const supportedTerms = new Set([
+        ...sourcePositive.flat(),
+        ...terms(detail),
+        ...neutral.map(tailoringTerm),
+      ]);
+      const restrictedTerms = new Set(
+        sourceNegative.flat().filter((term) => !supportedTerms.has(term)),
+      );
+      return clauses(after)
+        .filter((clause) => !isNegativeClause(clause))
+        .some((clause) => {
+          if (positiveClaims.has(terms(clause).join(" "))) return false;
+          return clause.split(/\b(?:and|while)\b/iu).some((part) => {
+            const proposed = terms(part);
+            return (
+              proposed.length > 0 &&
+              (proposed.some((term) => restrictedTerms.has(term)) ||
+                sourceNegative.some(
+                  (source) =>
+                    contains(source, proposed) ||
+                    (source.length > 0 && contains(proposed, source)),
+                ))
+            );
+          });
+        });
+    })();
+  if (
+    promotedNegative ||
+    (tailoring === "summary"
+      ? !contains(originalNegative, proposedNegative)
+      : originalNegative.join("|") !== proposedNegative.join("|"))
+  )
     throw new RewriteNeedsDetailsError(
       "The suggestion changes a negative statement. Please confirm what you did or did not do.",
       "negative-claim",
@@ -589,6 +740,14 @@ export function validateRewriteVocabulary(
     throw new RewriteNeedsDetailsError(
       "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
       "unsupported-wording",
+    );
+  if (
+    tailoring &&
+    !preservesTailoringMetrics(before, after, tailoring === "summary")
+  )
+    throw new RewriteNeedsDetailsError(
+      "Please confirm which result each number describes so AI can keep the facts correct.",
+      "metric-association",
     );
 }
 

@@ -159,6 +159,7 @@ export function checkTailoring(
       source,
       summary ? "skills include experience" : "",
       proposal,
+      summary ? "summary" : "passage",
     );
   } catch {
     throw new BadRequestException(

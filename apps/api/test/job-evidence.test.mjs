@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evidence, tailored } from "../dist/jobs/job-evidence.js";
+import {
+  checkTailoring,
+  evidence,
+  tailored,
+} from "../dist/jobs/job-evidence.js";
 import { prepareProfile } from "../dist/jobs/job-profile.js";
 import { blankDocument } from "../dist/resumes/resumes.service.js";
 
@@ -87,12 +91,97 @@ test("profile summaries may omit numbers but cannot invent metrics or borrow uns
     prepare("Built 7 tools with React.").document.content.summary,
     "Built 7 tools with React.",
   );
+  assert.equal(
+    prepare("Created 7 tools using React.").document.content.summary,
+    "Created 7 tools using React.",
+  );
   assert.throws(
     () => prepare("Built 12 tools with React."),
     /selected evidence/,
   );
   assert.throws(
     () => prepare("Built 7 tools with Python."),
+    /selected evidence/,
+  );
+});
+
+test("summaries may omit negative claims while preserving the polarity of retained claims", () => {
+  const source = "Built dashboards. Did not manage deployments.";
+  assert.doesNotThrow(() => checkTailoring(source, "Built dashboards.", true));
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 dashboards and did not manage deployments.",
+      "Created 3 dashboards.",
+      true,
+    ),
+  );
+  assert.throws(
+    () => checkTailoring(source, "Built dashboards."),
+    /selected evidence/,
+  );
+  assert.throws(
+    () => checkTailoring(source, "Managed deployments.", true),
+    /selected evidence/,
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        "Did not manage deployments or monitor servers. Used React.",
+        "Monitored servers with React.",
+        true,
+      ),
+    /selected evidence/,
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        "Built dashboards. Did not build APIs.",
+        "Did not build dashboards.",
+        true,
+      ),
+    /selected evidence/,
+  );
+  const skill = "No experience with React. Built dashboards.";
+  assert.doesNotThrow(() => checkTailoring(skill, "Built dashboards.", true));
+  assert.throws(
+    () => checkTailoring(skill, "Built dashboards with React.", true),
+    /selected evidence/,
+  );
+});
+
+test("tailoring keeps metrics attached to their outcomes", () => {
+  const source = "Built 3 tools and 7 dashboards.";
+  assert.doesNotThrow(() =>
+    checkTailoring(source, "Created 3 tools and 7 dashboards."),
+  );
+  assert.doesNotThrow(() => checkTailoring(source, "Created 3 tools.", true));
+  assert.doesNotThrow(() =>
+    checkTailoring(source, "Built 7 dashboards.", true),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Reduced errors by 20% and improved speed by 30%.",
+      "Improved speed by 30%.",
+      true,
+    ),
+  );
+  assert.throws(
+    () => checkTailoring(source, "Built 7 tools.", true),
+    /selected evidence/,
+  );
+  for (const summary of [false, true])
+    assert.throws(
+      () =>
+        checkTailoring(source, "Created 7 tools and 3 dashboards.", summary),
+      /selected evidence/,
+    );
+  assert.throws(
+    () =>
+      checkTailoring(
+        "Reduced errors by 20%. Improved speed by 30%.",
+        "Improved speed by 20%.",
+        true,
+      ),
     /selected evidence/,
   );
 });
