@@ -33,6 +33,13 @@ export interface WorkspaceNavigationProps {
   onLeave?: (href: string) => void;
 }
 
+interface MobileWorkspaceMenuProps extends Omit<
+  WorkspaceNavigationProps,
+  "onLeave"
+> {
+  onLeave?: (href: string, preserveFocus: () => void) => void;
+}
+
 export const WorkspaceNavigation = ({
   active,
   beforeSignOut,
@@ -72,16 +79,16 @@ export const MobileWorkspaceMenu = ({
   active,
   beforeSignOut,
   onLeave,
-}: WorkspaceNavigationProps) => {
+}: MobileWorkspaceMenuProps) => {
   const [open, setOpen] = useState(false);
-  const leavingEditor = useRef(false);
+  const focusHandled = useRef(false);
   const control =
     "pressable-action inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-canvas active:bg-accent-soft";
   return (
     <Dialog.Root
       open={open}
       onOpenChange={(next) => {
-        leavingEditor.current = false;
+        focusHandled.current = false;
         setOpen(next);
       }}
     >
@@ -99,7 +106,7 @@ export const MobileWorkspaceMenu = ({
         contentProps={{
           "aria-describedby": undefined,
           onCloseAutoFocus: (event) => {
-            if (leavingEditor.current) event.preventDefault();
+            if (focusHandled.current) event.preventDefault();
           },
           style: { transformOrigin: "top right" },
         }}
@@ -113,11 +120,15 @@ export const MobileWorkspaceMenu = ({
         <WorkspaceNavigation
           active={active}
           beforeSignOut={beforeSignOut}
-          onSelectPage={() => {
-            leavingEditor.current = !!onLeave;
-            setOpen(false);
-          }}
-          onLeave={onLeave}
+          onSelectPage={() => setOpen(false)}
+          onLeave={
+            onLeave
+              ? (href) =>
+                  onLeave(href, () => {
+                    focusHandled.current = true;
+                  })
+              : undefined
+          }
         />
       </DialogFrame>
     </Dialog.Root>

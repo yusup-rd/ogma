@@ -127,6 +127,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
   const [leaveAfterPreview, setLeaveAfterPreview] = useState(false);
   const [previewReset, setPreviewReset] = useState(0);
   const draftNotice = useRef<HTMLParagraphElement>(null);
+  const retrySave = useRef<HTMLButtonElement>(null);
   const leaveDestination = useRef<() => void>(() => router.push("/"));
   const requireSavedSections = async () => {
     if (
@@ -165,17 +166,22 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     }
     return requireSavedSections();
   };
-  const leaveEditor = async (navigate = () => router.push("/")) => {
+  const leaveEditor = async (
+    navigate = () => router.push("/"),
+    preserveFocus?: () => void,
+  ) => {
     leaveDestination.current = navigate;
     if (
       autosave.locked &&
       (autosave.previewChanged || sectionDraftsRef.current.size > 0)
     ) {
+      preserveFocus?.();
       setLeaveAfterPreview(true);
       autosave.setLockPromptOpen(true);
       return;
     }
     if (sectionDraftsRef.current.size > 0) {
+      preserveFocus?.();
       setScreen("Content");
       setMobileView("Edit");
       requestAnimationFrame(() => draftNotice.current?.focus());
@@ -185,6 +191,8 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     const savedRevision = await requireSavedSections();
     if (savedRevision === null) {
       setLeaving(false);
+      if (sectionDraftsRef.current.size > 0) preserveFocus?.();
+      else requestAnimationFrame(() => retrySave.current?.focus());
       return;
     }
     navigate();
@@ -259,6 +267,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             </p>
             {autosave.phase === "error" && (
               <button
+                ref={retrySave}
                 type="button"
                 className="font-semibold text-accent underline"
                 onClick={() => void autosave.flush()}
@@ -323,7 +332,9 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
           <MobileWorkspaceMenu
             active="resumes"
             beforeSignOut={beforeSignOut}
-            onLeave={(href) => void leaveEditor(() => router.push(href))}
+            onLeave={(href, preserveFocus) =>
+              void leaveEditor(() => router.push(href), preserveFocus)
+            }
           />
           <div className="hidden md:block">
             <SignOutDialog beforeSignOut={beforeSignOut} />
