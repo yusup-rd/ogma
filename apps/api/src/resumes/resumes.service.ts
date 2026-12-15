@@ -21,7 +21,7 @@ import { paginateResume } from "../resume-layouts/paginate-resume";
 import { renderResumeLayout } from "../resume-layouts/render-resume-layout";
 import { assertResumeUnlocked } from "./resume-lock";
 
-const blankDocument: ResumeDocument = {
+export const blankDocument: ResumeDocument = {
   schemaVersion: 1,
   layoutId: "classic",
   settings: {},
