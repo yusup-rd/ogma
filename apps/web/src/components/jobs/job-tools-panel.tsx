@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   jobBrief,
@@ -25,6 +25,7 @@ import { queryKeys } from "@/lib/queries/query-keys";
 import { formatNumber } from "@/lib/formatUtil";
 import { FitActions } from "./fit-actions";
 import { FitResults } from "./fit-results";
+import { useLetterPdfQueue } from "./letter-pdf";
 import { LetterReview } from "./letter-review";
 
 interface JobToolsPanelProps {
@@ -36,6 +37,14 @@ interface JobToolsPanelProps {
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
   onAttached: () => void;
+}
+interface LetterState {
+  title: string;
+  text: string;
+  saved: boolean;
+  id?: string;
+  source: string;
+  previous?: Omit<LetterState, "previous">;
 }
 const letterSchema = z.object({ text: z.string() });
 const changesSchema = z.object({
@@ -61,6 +70,8 @@ function toolFailure(error: unknown, action: string) {
           : " Try again shortly.")
       );
     }
+    if (error.issue?.code === "input-limit" && action === "compare")
+      return "This comparison is too large. Select fewer CVs or shorten the job description and try again.";
     if (error.issue?.code === "input-limit")
       return "This request is too large. Shorten the job description to the key requirements or trim the CV text and try again.";
     if (error.status === 409)
@@ -93,21 +104,16 @@ export const JobToolsPanel = ({
   const running = useRef(false);
   const [draft, setDraft] = useState("");
   const [consent, setConsent] = useState("");
+  const [excluded, setExcluded] = useState<string[]>([]);
   const [changes, setChanges] = useState<JobChange[]>([]);
   const [proposal, setProposal] = useState<
     Pick<z.infer<typeof changesSchema>, "included" | "selected">
   >({});
   const [instructions, setInstructions] = useState("");
-  const [letter, setLetter] = useState<{
-    title: string;
-    text: string;
-    previous: string;
-    saved: boolean;
-    id?: string;
-    source: string;
-  }>();
+  const [letter, setLetter] = useState<LetterState>();
   const [pinned, setPinned] = useState("");
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState<string>();
+  const queue = useLetterPdfQueue();
   const [historyId, setHistoryId] = useState("");
   const path = "/" + job.id + "/tools";
 
@@ -149,13 +155,21 @@ export const JobToolsPanel = ({
     [letter?.id, letter?.source, file],
   );
   const dirty =
-    manual || changes.length > 0 || Boolean(letter && !letter.saved);
-  const letterDirty = useCallback(
-    (value: boolean) => {
-      setManual(value);
-      onDirty(value || changes.length > 0);
+    manual !== undefined ||
+    changes.length > 0 ||
+    Boolean(letter && !letter.saved);
+  useEffect(() => {
+    onDirty(dirty);
+  }, [dirty, onDirty]);
+  useEffect(() => {
+    onBusy(!!busy);
+  }, [busy, onBusy]);
+  useEffect(
+    () => () => {
+      onDirty(false);
+      onBusy(false);
     },
-    [onDirty, changes.length],
+    [onDirty, onBusy],
   );
   if (!data)
     return (
@@ -197,8 +211,19 @@ export const JobToolsPanel = ({
   const result = reviewed?.find(
     (c) => c.id === current?.id && c.revision === current.revision,
   );
-  const comparing = !source && !match && active.length > 0;
-  const consentSources = comparing ? active : current ? [current] : [];
+  const comparing =
+    consent === "compare" || (!source && !match && active.length > 0);
+  const consentSources = comparing
+    ? active.filter((c) => !excluded.includes(c.id))
+    : current
+      ? [current]
+      : [];
+  const discardChanges = () => {
+    setChanges([]);
+    setProposal({});
+    setInstructions("");
+    setPinned("");
+  };
   const ready = (candidate?: Candidate) =>
     candidate?.fit?.suitable &&
     !candidate.fit.findings.some((f) => f.proof && f.improvement.trim());
@@ -235,9 +260,8 @@ export const JobToolsPanel = ({
     );
   };
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (running.current || disabled) return;
+    if (running.current || disabled || job.archived) return;
     running.current = true;
-    onBusy(true);
     setBusy(action);
     setStatus("");
     let stage = action;
@@ -247,12 +271,19 @@ export const JobToolsPanel = ({
     };
     let title = documentTitle;
     try {
-      if (comparing && (action === "letter" || action === "tailor")) {
+      if (
+        comparing &&
+        (action === "letter" || action === "tailor" || action === "compare")
+      ) {
         stage = "compare";
         setBusy(stage);
         const saved = await requestJobs(path, materialSchema, {
           method: "POST",
-          body: { action: "compare", token },
+          body: {
+            action: "compare",
+            token,
+            comparisonIds: consentSources.map((c) => c.id),
+          },
         });
         const refreshed = await query.refetch({ throwOnError: true });
         const latest = refreshed.data;
@@ -267,6 +298,11 @@ export const JobToolsPanel = ({
         const winner = saved.candidates?.find(
           (c) => c.recommended && c.fit?.suitable,
         );
+        if (action === "compare") {
+          setPinned("");
+          setConsent("");
+          return;
+        }
         setPinned(latest.token);
         if (!winner) {
           if (!latest.profile) {
@@ -292,24 +328,32 @@ export const JobToolsPanel = ({
       }
       if (action === "letter") {
         const result = await requestJobs(path, letterSchema, mutation);
+        setManual(undefined);
         setLetter({
           title:
             typeof extra.source === "string" && letter ? letter.title : title,
           text: result.text,
-          previous: typeof extra.text === "string" ? extra.text : "",
+          previous:
+            typeof extra.text === "string" && letter
+              ? {
+                  title: letter.title,
+                  id: letter.id,
+                  source: letter.source,
+                  text: extra.text,
+                  saved: letter.saved && extra.text === letter.text,
+                }
+              : undefined,
           saved: false,
           source:
             typeof extra.source === "string"
               ? extra.source
               : (mutation.body.source ?? ""),
         });
-        onDirty(true);
       } else if (action === "tailor") {
         const result = await requestJobs(path, changesSchema, mutation);
         if (result.changes.length) {
           setProposal({ selected: result.selected, included: result.included });
           setChanges(result.changes);
-          onDirty(true);
         } else {
           if (!changes.length) setPinned("");
           setStatus(
@@ -336,19 +380,17 @@ export const JobToolsPanel = ({
           setLetter({
             title: saved.title,
             text: saved.text ?? "",
-            previous: "",
             saved: true,
             id: saved.id,
             source: saved.source,
           });
-          onDirty(false);
+          setManual(undefined);
         }
         if (action === "saveTailor") {
           setDraft(saved.id);
           setChanges([]);
           setInstructions("");
           setPinned("");
-          onDirty(false);
         }
         setStatus(
           action === "saveTailor"
@@ -367,7 +409,6 @@ export const JobToolsPanel = ({
     } finally {
       running.current = false;
       setBusy("");
-      onBusy(false);
     }
   };
   const download = async (id: string, revision = token) => {
@@ -404,6 +445,26 @@ export const JobToolsPanel = ({
       )}
       {!job.description && (
         <p>Add a job description to compare CVs or generate a letter.</p>
+      )}
+      {match?.totalCandidates && reviewed && (
+        <p role="status">
+          Comparison covers only {formatNumber(reviewed.length)} of{" "}
+          {formatNumber(match.totalCandidates)} active CVs. Recommendations
+          apply only to those selected.
+        </p>
+      )}
+      {!!reviewed?.[0]?.fit?.unassessed?.length && (
+        <p>
+          Some mandatory requirements weren’t assessed. No CV is recommended.
+        </p>
+      )}
+      {consent && !comparing && reviewed && source === "profile" && (
+        <FitResults candidates={reviewed} />
+      )}
+      {(job.archived || !job.description) && changes.length > 0 && (
+        <ActionButton type="button" disabled={!!busy} onClick={discardChanges}>
+          Discard
+        </ActionButton>
       )}
       {job.archived && reviewed && (
         <FitResults candidates={reviewed} selected={source} />
@@ -467,6 +528,20 @@ export const JobToolsPanel = ({
           {!dirty && !consent && reviewed && !draft && (
             <FitResults candidates={reviewed} selected={source} />
           )}
+          {!dirty && !consent && match?.totalCandidates && (
+            <ActionButton
+              type="button"
+              disabled={!!busy}
+              onClick={() => {
+                setExcluded([]);
+                setStatus("");
+                setPinned(data.token);
+                setConsent("compare");
+              }}
+            >
+              Change CVs to compare
+            </ActionButton>
+          )}
           {consent && (
             <div
               tabIndex={-1}
@@ -474,25 +549,60 @@ export const JobToolsPanel = ({
               className="motion-content flex flex-col gap-2 rounded-xl bg-canvas p-3"
             >
               <p>
-                {comparing
-                  ? `Check your saved CVs against this job and use the best match to ${consent === "letter" ? "write your cover letter" : "prepare your resume"}? If none qualifies, you can review your saved experience before continuing.`
-                  : source === "profile"
-                    ? consent === "letter"
-                      ? "No saved CV qualifies. Use the CV and Library evidence shown below to write a cover letter without creating a resume?"
-                      : "No saved CV qualifies. Ogma will draft a new resume using the CV and Library evidence shown below. You’ll review it before saving."
-                    : consent === "letter"
-                      ? "Use this CV and the job details to write your cover letter?"
-                      : "Check this CV for useful changes and prepare them for review?"}
+                {consent === "compare"
+                  ? "Compare the selected CVs with this job?"
+                  : comparing
+                    ? `Check the selected CVs against this job and use the best match to ${consent === "letter" ? "write your cover letter" : "prepare your resume"}? If none qualifies, you can review your saved experience before continuing.`
+                    : source === "profile"
+                      ? consent === "letter"
+                        ? "No CV was recommended. Use the CV and Library evidence shown below to write a cover letter without creating a resume?"
+                        : "No CV was recommended. Ogma will draft a new resume using the CV and Library evidence shown below. You’ll review it before saving."
+                      : consent === "letter"
+                        ? "Use this CV and the job details to write your cover letter?"
+                        : "Check this CV for useful changes and prepare them for review?"}
               </p>
-              <ul className="list-inside list-disc wrap-anywhere">
-                {consentSources.map((c) => (
-                  <li key={c.id}>
-                    {c.id === "profile"
-                      ? "Saved experience for " + job.role
-                      : c.title}
-                  </li>
-                ))}
-              </ul>
+              {comparing && active.length > 1 ? (
+                <fieldset disabled={!!busy} className="min-w-0">
+                  <legend className="font-medium">
+                    CVs to compare · {formatNumber(consentSources.length)} of{" "}
+                    {formatNumber(active.length)}
+                  </legend>
+                  <div className="max-h-60 overflow-y-auto">
+                    {active.map((c) => (
+                      <label
+                        key={c.id}
+                        className="flex min-h-11 items-center gap-2 wrap-anywhere"
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 shrink-0"
+                          checked={!excluded.includes(c.id)}
+                          onChange={() => {
+                            setStatus("");
+                            setExcluded((ids) =>
+                              ids.includes(c.id)
+                                ? ids.filter((id) => id !== c.id)
+                                : [...ids, c.id],
+                            );
+                          }}
+                        />
+                        {c.title}
+                      </label>
+                    ))}
+                  </div>
+                  {!consentSources.length && <p>Choose at least one CV.</p>}
+                </fieldset>
+              ) : (
+                <ul className="list-inside list-disc wrap-anywhere">
+                  {consentSources.map((c) => (
+                    <li key={c.id}>
+                      {c.id === "profile"
+                        ? "Saved experience for " + job.role
+                        : c.title}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <Disclosure title="View text being sent">
                 <div className="max-h-60 overflow-auto wrap-anywhere whitespace-pre-wrap">
                   {[
@@ -508,7 +618,9 @@ export const JobToolsPanel = ({
               <div className="flex gap-2">
                 <ActionButton
                   type="button"
-                  disabled={!!busy || token !== data.token}
+                  disabled={
+                    !!busy || token !== data.token || !consentSources.length
+                  }
                   variant="primary"
                   onClick={() => void run(consent)}
                 >
@@ -596,12 +708,7 @@ export const JobToolsPanel = ({
                 <ActionButton
                   type="button"
                   disabled={!!busy}
-                  onClick={() => {
-                    setChanges([]);
-                    setInstructions("");
-                    setPinned("");
-                    onDirty(false);
-                  }}
+                  onClick={discardChanges}
                 >
                   Discard
                 </ActionButton>
@@ -645,7 +752,17 @@ export const JobToolsPanel = ({
               setLetter(undefined);
             }}
           />
-          {past?.candidates && <FitResults candidates={past.candidates} />}
+          {past?.candidates && (
+            <>
+              {past.totalCandidates && (
+                <p>
+                  Only {formatNumber(past.candidates.length)} of{" "}
+                  {formatNumber(past.totalCandidates)} CVs were compared.
+                </p>
+              )}
+              <FitResults candidates={past.candidates} />
+            </>
+          )}
           {past?.kind === "tailor" && (
             <ActionButton type="button" onClick={() => void download(past.id)}>
               Download CV
@@ -658,7 +775,6 @@ export const JobToolsPanel = ({
                 setLetter({
                   title: past.title,
                   text: past.text ?? "",
-                  previous: "",
                   saved: true,
                   id: past.id,
                   source: past.source,
@@ -675,10 +791,10 @@ export const JobToolsPanel = ({
           key={letter.source}
           title={letter.title}
           text={letter.text}
-          previous={letter.previous}
+          previous={letter.previous?.text ?? ""}
           saved={letter.saved}
-          busy={
-            !!busy ||
+          busy={!!busy}
+          readOnly={
             job.archived ||
             Boolean(letter.id && history.find((m) => m.id === letter.id)?.stale)
           }
@@ -696,15 +812,18 @@ export const JobToolsPanel = ({
           }
           onDiscard={() => {
             if (letter.previous) {
-              setLetter({ ...letter, text: letter.previous, previous: "" });
+              setLetter(letter.previous);
+              setManual(undefined);
+              if (letter.previous.saved) setPinned("");
               return;
             }
             setLetter(undefined);
             setPinned("");
-            setManual(false);
-            onDirty(false);
+            setManual(undefined);
           }}
-          onDirtyChange={letterDirty}
+          queue={queue}
+          manual={manual}
+          onManualChange={setManual}
         />
       )}
     </fieldset>

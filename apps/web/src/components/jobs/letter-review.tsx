@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LuSparkles } from "react-icons/lu";
 import { ActionButton } from "@/components/ui/action-button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { ResizableTextarea } from "@/components/ui/form-fields";
 import { formatNumber } from "@/lib/formatUtil";
-import { LetterPdf } from "./letter-pdf";
+import { LetterPdf, type useLetterPdfQueue } from "./letter-pdf";
 
 interface LetterReviewProps {
   title: string;
   text: string;
   previous: string;
   busy: boolean;
+  readOnly: boolean;
   saved: boolean;
   onSave: (text: string) => void;
   onAdjust: (
@@ -23,7 +24,9 @@ interface LetterReviewProps {
   ) => void;
   pdf: (text: string) => Promise<Blob>;
   onDiscard: () => void;
-  onDirtyChange: (dirty: boolean) => void;
+  queue: ReturnType<typeof useLetterPdfQueue>;
+  manual?: string;
+  onManualChange: (text?: string) => void;
 }
 
 export const LetterReview = ({
@@ -31,29 +34,31 @@ export const LetterReview = ({
   text,
   previous,
   busy,
+  readOnly,
   saved,
   onSave,
   onAdjust,
   pdf,
   onDiscard,
-  onDirtyChange,
+  manual,
+  onManualChange,
+  queue,
 }: LetterReviewProps) => {
+  const locked = busy || readOnly;
   const [source, setSource] = useState(text);
-  const [draft, setDraft] = useState(text);
+  const draft = manual ?? text;
   const [preview, setPreview] = useState(text);
   const [instructions, setInstructions] = useState("");
   const [scope, setScope] = useState("all");
   if (source !== text) {
     setSource(text);
-    setDraft(text);
+
     setPreview(text);
     setScope("all");
   }
   const edited = draft !== text;
   const dirty = edited || !saved;
-  useEffect(() => {
-    onDirtyChange(dirty);
-  }, [dirty, onDirtyChange]);
+
   const paragraphs = draft.trim().split(/\n\s*\n/u);
   const selected = scope === "all" ? null : Number(scope);
   const before = previous;
@@ -72,7 +77,13 @@ export const LetterReview = ({
         </span>
       </div>
       {preview === draft ? (
-        <LetterPdf key={preview} title={title} text={preview} pdf={pdf} />
+        <LetterPdf
+          key={preview}
+          title={title}
+          text={preview}
+          pdf={pdf}
+          queue={queue}
+        />
       ) : (
         <div className="flex flex-col gap-1">
           <div className="aspect-210/297 max-h-[60dvh] w-full overflow-y-auto rounded-lg border border-line bg-paper p-4 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
@@ -80,7 +91,7 @@ export const LetterReview = ({
           </div>
           <ActionButton
             type="button"
-            disabled={!valid || busy}
+            disabled={!valid || locked}
             onClick={() => setPreview(draft)}
           >
             Preview edited PDF
@@ -100,7 +111,7 @@ export const LetterReview = ({
           <DropdownSelect
             ariaLabel="Part to adjust"
             value={scope}
-            disabled={busy || !valid}
+            disabled={locked || !valid}
             onValueChange={setScope}
             options={[
               { value: "all", label: "Whole letter" },
@@ -124,7 +135,7 @@ export const LetterReview = ({
             <ResizableTextarea
               className="text-base md:text-sm"
               maxLength={1200}
-              disabled={busy}
+              disabled={locked}
               value={instructions}
               placeholder="Make the opening warmer and more concise."
               onChange={(event) => setInstructions(event.target.value)}
@@ -136,7 +147,7 @@ export const LetterReview = ({
           </p>
           <ActionButton
             type="button"
-            disabled={busy || !valid || !instructions.trim()}
+            disabled={locked || !valid || !instructions.trim()}
             onClick={() =>
               onAdjust(draft.trim(), instructions.trim(), selected)
             }
@@ -152,11 +163,13 @@ export const LetterReview = ({
           <ResizableTextarea
             value={draft}
             maxLength={6000}
-            disabled={busy}
+            disabled={locked}
             rows={10}
             className="text-base md:text-sm"
             onChange={(event) => {
-              setDraft(event.target.value);
+              onManualChange(
+                event.target.value === text ? undefined : event.target.value,
+              );
               setScope("all");
             }}
           />
@@ -172,7 +185,8 @@ export const LetterReview = ({
             disabled={busy}
             onClick={() => {
               if (edited) {
-                setDraft(text);
+                onManualChange(undefined);
+
                 setPreview(text);
                 setScope("all");
               } else onDiscard();
@@ -187,7 +201,7 @@ export const LetterReview = ({
           <ActionButton
             type="button"
             variant="primary"
-            disabled={busy || !valid}
+            disabled={locked || !valid}
             onClick={() => onSave(draft.trim())}
           >
             Approve and save

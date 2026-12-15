@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { LuDownload, LuExternalLink } from "react-icons/lu";
 import { jobPdfName } from "@ogma/contracts/jobs";
 import { DocumentPaperSkeleton } from "@/components/skeletons/document-paper-skeleton";
@@ -11,10 +11,20 @@ interface LetterPdfProps {
   title: string;
   text: string;
   pdf: (text: string) => Promise<Blob>;
+  queue: ReturnType<typeof useLetterPdfQueue>;
+}
+
+// The review outlives the keyed preview. Unmounting a preview can drop
+// queued work, but cannot free a render already running on the server.
+export function useLetterPdfQueue() {
+  const queue = useRef<{ running: boolean; pending?: () => Promise<void> }>({
+    running: false,
+  });
+  return queue;
 }
 
 // A fresh instance owns each revision. Never offer an old download during a render.
-export const LetterPdf = ({ title, text, pdf }: LetterPdfProps) => {
+export const LetterPdf = ({ title, text, pdf, queue }: LetterPdfProps) => {
   const [url, setUrl] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -22,25 +32,42 @@ export const LetterPdf = ({ title, text, pdf }: LetterPdfProps) => {
   useEffect(() => {
     let active = true;
     let objectUrl = "";
+    const state = queue.current;
+    const request = async () => {
+      try {
+        const blob = await render();
+        if (!active) return;
+        if (!blob.size || blob.type.split(";")[0] !== "application/pdf")
+          throw new Error();
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      } catch {
+        if (active) setFailed(true);
+      }
+    };
     const frame = requestAnimationFrame(() => {
-      void render()
-        .then((blob) => {
-          if (!active) return;
-          if (!blob.size || blob.type.split(";")[0] !== "application/pdf")
-            throw new Error();
-          objectUrl = URL.createObjectURL(blob);
-          setUrl(objectUrl);
-        })
-        .catch(() => {
-          if (active) setFailed(true);
-        });
+      state.pending = request;
+      if (state.running) return;
+      state.running = true;
+      void (async () => {
+        try {
+          while (state.pending) {
+            const next = state.pending;
+            state.pending = undefined;
+            await next();
+          }
+        } finally {
+          state.running = false;
+        }
+      })();
     });
     return () => {
       active = false;
+      if (state.pending === request) state.pending = undefined;
       cancelAnimationFrame(frame);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [attempt]);
+  }, [attempt, queue]);
   if (failed)
     return (
       <div className="flex flex-wrap items-center gap-2">
