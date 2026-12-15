@@ -58,6 +58,8 @@ export const PostingImport = ({
     onPendingChange(true);
     return () => onPendingChange(false);
   }, [busy, url, onPendingChange]);
+  // Invalidate responses as soon as the draft is replaced or unmounted.
+  useLayoutEffect(() => () => request.current?.abort(), []);
   const apply = (data: z.infer<typeof schema>, replace: boolean) => {
     const next = { ...details };
     let conflict = false;

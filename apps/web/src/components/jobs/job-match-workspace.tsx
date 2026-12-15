@@ -64,6 +64,8 @@ export const JobMatchWorkspace = ({
     id: string;
   }>();
   const [busy, setBusy] = useState(false);
+  const [importPending, setImportPending] = useState(false);
+  const [importKey, setImportKey] = useState(0);
   const [working, setWorking] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [choice, setChoice] = useState(initialChoice);
@@ -80,8 +82,8 @@ export const JobMatchWorkspace = ({
     ? tools.data?.history.find((m) => m.kind === "match" && !m.stale)
     : undefined;
   const winner = bestMatch(report?.candidates ?? []);
-  const locked = working || dirty || busy;
-  const pending = locked || Boolean(editing);
+  const locked = working || dirty || busy || Boolean(review);
+  const pending = locked || importPending || Boolean(editing);
   useEffect(() => {
     onProtected(pending);
     if (!pending) return;
@@ -95,6 +97,7 @@ export const JobMatchWorkspace = ({
   const attachOnly = Boolean(job && !editing && choice);
   const useAttachment = attached && !automatic;
   const reset = () => {
+    setImportKey((key) => key + 1);
     setEditing(undefined);
     setAutomatic(false);
     setRecovery(false);
@@ -120,7 +123,7 @@ export const JobMatchWorkspace = ({
     requestAnimationFrame(() => saveButton.current?.focus());
   };
   const reviewLatest = async () => {
-    if (busy) return;
+    if (locked || importPending) return;
     setBusy(true);
     try {
       await client.cancelQueries({ queryKey: queryKeys.jobs });
@@ -155,6 +158,7 @@ export const JobMatchWorkspace = ({
   const save = async () => {
     if (
       locked ||
+      importPending ||
       recovery ||
       job?.archived ||
       (selected && !job) ||
@@ -264,10 +268,12 @@ export const JobMatchWorkspace = ({
             >
               <JobDetailsFields
                 matchOnly
+                importKey={importKey}
                 details={details}
                 errors={{}}
                 idPrefix={prefix}
                 onBlur={() => {}}
+                onImportPendingChange={setImportPending}
                 onChange={(next) => {
                   if (!recovery) setError("");
                   setNotice("");
@@ -301,7 +307,7 @@ export const JobMatchWorkspace = ({
               <ActionButton
                 type="button"
                 ref={recoveryButton}
-                disabled={busy}
+                disabled={locked || importPending}
                 onClick={() => void reviewLatest()}
               >
                 Review latest application
@@ -335,7 +341,12 @@ export const JobMatchWorkspace = ({
                     type="submit"
                     formNoValidate={attachOnly}
                     variant="primary"
-                    disabled={locked || recovery || Boolean(selected && !job)}
+                    disabled={
+                      locked ||
+                      importPending ||
+                      recovery ||
+                      Boolean(selected && !job)
+                    }
                   >
                     {busy
                       ? "Saving…"

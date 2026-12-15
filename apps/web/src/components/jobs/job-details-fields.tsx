@@ -11,6 +11,7 @@ interface JobDetailsFieldsProps {
   details: JobDetails;
   errors: Partial<Record<keyof JobDetails, string>>;
   idPrefix: string;
+  importKey?: number;
   onChange: (details: JobDetails) => void;
   onImportPendingChange?: (pending: boolean) => void;
   onBlur: (field: keyof JobDetails) => void;
@@ -22,12 +23,16 @@ export const JobDetailsFields = ({
   details,
   errors,
   idPrefix,
+  importKey = 0,
   onChange,
   onImportPendingChange,
   onBlur,
   resumeField,
 }: JobDetailsFieldsProps) => {
-  const [enteredLink, setEnteredLink] = useState("");
+  const [enteredLink, setEnteredLink] = useState<{
+    url: string;
+    key: number;
+  }>();
   const textInput = (
     key: "company" | "role" | "postingUrl",
     label: string,
@@ -57,7 +62,8 @@ export const JobDetailsFields = ({
         aria-describedby={errors[key] ? `${idPrefix}-${key}-error` : undefined}
         onBlur={() => onBlur(key)}
         onChange={(event) => {
-          if (key === "postingUrl") setEnteredLink(event.target.value);
+          if (key === "postingUrl")
+            setEnteredLink({ url: event.target.value, key: importKey });
           onChange({ ...details, [key]: event.target.value });
         }}
         className={twMerge(
@@ -67,9 +73,13 @@ export const JobDetailsFields = ({
       />
       {key === "postingUrl" && (
         <PostingImport
-          key={`posting:${details.postingUrl}`}
+          key={`posting:${importKey}:${details.postingUrl}`}
           details={details}
-          automatic={Boolean(enteredLink) && enteredLink === details.postingUrl}
+          automatic={
+            Boolean(details.postingUrl) &&
+            enteredLink?.key === importKey &&
+            enteredLink.url === details.postingUrl
+          }
           onChange={onChange}
           onPendingChange={onImportPendingChange}
         />
