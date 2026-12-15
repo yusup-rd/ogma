@@ -77,6 +77,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
   >({});
   const [discardOpen, setDiscardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [importPending, setImportPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [recoveryNeeded, setRecoveryNeeded] = useState(false);
@@ -93,6 +94,13 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
   const formId = useId();
   const client = useQueryClient();
   const locked = busy || refreshing || Boolean(base?.archived);
+  const saveDisabled = locked || recoveryNeeded || importPending;
+  const focusResume = () =>
+    requestAnimationFrame(() =>
+      form.current
+        ?.querySelector<HTMLElement>('[aria-label="CV to use (optional)"]')
+        ?.focus(),
+    );
   useEffect(() => {
     active.current = true;
     return () => {
@@ -190,11 +198,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
           "Review the selected resume’s latest saved version, then try again. Your edits are still here.",
         );
         setRecoveryNeeded(false);
-        requestAnimationFrame(() =>
-          form.current
-            ?.querySelector<HTMLElement>('[aria-label="Application resume"]')
-            ?.focus(),
-        );
+        focusResume();
       } else {
         applyLatest(latest);
       }
@@ -257,12 +261,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
           aria-busy={busy}
           onSubmit={async (event) => {
             event.preventDefault();
-            if (
-              pending.current ||
-              recoveryPending.current ||
-              base?.archived ||
-              recoveryNeeded
-            )
+            if (pending.current || recoveryPending.current || saveDisabled)
               return;
             const match = Boolean(matchId.current);
             matchId.current = undefined;
@@ -327,13 +326,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
                 failure instanceof JobRequestError &&
                 failure.reason === "resume_revision"
               )
-                requestAnimationFrame(() =>
-                  form.current
-                    ?.querySelector<HTMLElement>(
-                      '[aria-label="Application resume"]',
-                    )
-                    ?.focus(),
-                );
+                focusResume();
             } finally {
               pending.current = false;
               setBusy(false);
@@ -367,6 +360,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
                 }
                 idPrefix={formId}
                 onChange={setDetails}
+                onImportPendingChange={setImportPending}
                 onBlur={(key) =>
                   setTouched((previous) => ({ ...previous, [key]: true }))
                 }
@@ -379,7 +373,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
                   matchId.current = id;
                   form.current?.requestSubmit(saveButton.current ?? undefined);
                 }}
-                disabled={locked || recoveryNeeded}
+                disabled={saveDisabled}
                 className="mt-4 w-full"
               >
                 {base && !dirty
@@ -445,7 +439,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
               <ActionButton
                 ref={saveButton}
                 type="submit"
-                disabled={locked || recoveryNeeded}
+                disabled={saveDisabled}
                 variant="primary"
               >
                 {busy ? (

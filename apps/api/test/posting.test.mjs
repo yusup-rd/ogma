@@ -18,6 +18,7 @@ test("posting redirects validate the new socket and keep only bounded readable c
     "Build accessible mobile software and support the team with TypeScript reviews.";
   let redirect = "/description";
   let body = text;
+  let contentType = "text/plain; charset=UTF-8";
   const visited = [];
   t.mock.method(dns, "lookup", (name, _, done) => {
     done(null, name === "jobs.example" ? "8.8.8.8" : "10.0.0.1", 4);
@@ -32,7 +33,7 @@ test("posting redirects validate the new socket and keep only bounded readable c
         response.statusCode = url.pathname === "/" ? 302 : 200;
         response.headers = {
           location: redirect,
-          "content-type": "text/plain; charset=UTF-8",
+          "content-type": contentType,
         };
         done(response);
       }),
@@ -48,11 +49,59 @@ test("posting redirects validate the new socket and keep only bounded readable c
     BadRequestException,
   );
   assert.deepEqual(visited, ["8.8.8.8", "8.8.8.8", "8.8.8.8"]);
-  body = "x".repeat(2000001);
+  contentType = "text/html";
+  const html = `<p>${text}</p><script></script>`;
+  const padded = (bytes) =>
+    html.replace(
+      "</script>",
+      "x".repeat(bytes - Buffer.byteLength(html)) + "</script>",
+    );
+  body = padded(1999999);
+  assert.deepEqual(await fetchPosting("https://jobs.example/description"), {
+    description: text,
+  });
+  body = padded(2000001);
   await assert.rejects(
     fetchPosting("https://jobs.example/description"),
     BadRequestException,
   );
+});
+
+test("posting decoding honors the declared charset and defaults to UTF-8", async (t) => {
+  const description =
+    "Développer une expérience accessible pour toute l’équipe des produits.";
+  let body = Buffer.from(description);
+  let type = "text/plain";
+  t.mock.method(https, "get", (_, __, done) => {
+    const response = Readable.from([body]);
+    response.statusCode = 200;
+    response.headers = { "content-type": type };
+    done(response);
+    return response;
+  });
+  const url = "https://jobs.example/engineer";
+  assert.deepEqual(await fetchPosting(url), { description });
+  type = 'text/html; CHARSET="windows-1252"';
+  body = Buffer.from(`<p>\0${description.replace("’", "\x92")}</p>`, "latin1");
+  assert.deepEqual(await fetchPosting(url), { description });
+});
+
+test("an incomplete dedicated description never imports unrelated page text", () => {
+  const page =
+    "<title>Engineer at Example</title><p>" +
+    "Unrelated content. ".repeat(10) +
+    "</p>";
+  for (const source of [
+    '<div class="job__description"></div>',
+    '<section class="job__description"><p>Details coming soon</p></section>',
+    '<script type="application/ld+json">{"@type":"JobPosting","description":"Pending"}</script>',
+  ]) {
+    assert.deepEqual(postingDetails(page + source), {
+      role: "Engineer",
+      company: "Example",
+      description: "",
+    });
+  }
 });
 
 test("retry a dropped public connection once, without retrying a rejected page", async (t) => {

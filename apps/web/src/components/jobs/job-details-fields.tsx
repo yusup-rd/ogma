@@ -12,6 +12,7 @@ interface JobDetailsFieldsProps {
   errors: Partial<Record<keyof JobDetails, string>>;
   idPrefix: string;
   onChange: (details: JobDetails) => void;
+  onImportPendingChange?: (pending: boolean) => void;
   onBlur: (field: keyof JobDetails) => void;
   resumeField: ReactNode;
 }
@@ -22,6 +23,7 @@ export const JobDetailsFields = ({
   errors,
   idPrefix,
   onChange,
+  onImportPendingChange,
   onBlur,
   resumeField,
 }: JobDetailsFieldsProps) => {
@@ -69,6 +71,7 @@ export const JobDetailsFields = ({
           details={details}
           automatic={Boolean(enteredLink) && enteredLink === details.postingUrl}
           onChange={onChange}
+          onPendingChange={onImportPendingChange}
         />
       )}
       {errors[key] && (

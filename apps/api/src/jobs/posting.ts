@@ -78,6 +78,7 @@ export function postingDetails(html: string, readMetadata = true) {
     heading = "",
     inTitle = false,
     inHeading = false,
+    hasDescription = false,
     bodyDepth = 0,
     body = "";
   const parser = new Parser({
@@ -102,9 +103,11 @@ export function postingDetails(html: string, readMetadata = true) {
       if (name === "h1" && !skip && !heading) inHeading = true;
       if (
         bodyDepth ||
-        attributes.class?.split(/\s+/u).includes("job__description")
-      )
+        (!skip && attributes.class?.split(/\s+/u).includes("job__description"))
+      ) {
+        hasDescription = true;
         bodyDepth++;
+      }
       if (
         readMetadata &&
         name === "script" &&
@@ -157,13 +160,18 @@ export function postingDetails(html: string, readMetadata = true) {
   const extracted = markup?.description
     ? postingText(markup.description, false)
     : "";
-  const description = (
-    extracted.length >= 60 ? extracted : body.trim().length >= 60 ? body : text
-  )
+  const dedicated = hasDescription || markup?.description != null;
+  const content = (dedicated ? body : text)
     .split("\n")
     .map((line) => line.replace(/\s+/gu, " ").trim())
     .filter(Boolean)
     .join("\n");
+  const description =
+    extracted.length >= 60
+      ? extracted
+      : dedicated && content.length < 60
+        ? ""
+        : content;
   return {
     ...(company ? { company } : {}),
     ...(role ? { role } : {}),
@@ -226,10 +234,8 @@ async function readPosting(raw: string, signal: AbortSignal) {
       url = new URL(response.headers.location, url);
       continue;
     }
-    const type = response.headers["content-type"]
-      ?.split(";")[0]
-      .trim()
-      .toLowerCase();
+    const contentType = response.headers["content-type"];
+    const type = contentType?.split(";")[0].trim().toLowerCase();
     if (code !== 200 || !type || !["text/html", "text/plain"].includes(type)) {
       response.destroy();
       break;
@@ -242,7 +248,12 @@ async function readPosting(raw: string, signal: AbortSignal) {
       if (size > 2000000) throw new Error();
       chunks.push(chunk);
     }
-    const body = Buffer.concat(chunks).toString().replaceAll("\0", "");
+    const charset = contentType?.match(
+      /;\s*charset\s*=\s*["']?([^;"'\s]+)/iu,
+    )?.[1];
+    const body = new TextDecoder(charset)
+      .decode(Buffer.concat(chunks))
+      .replaceAll("\0", "");
     const result =
       type === "text/plain"
         ? { description: body.trim() }

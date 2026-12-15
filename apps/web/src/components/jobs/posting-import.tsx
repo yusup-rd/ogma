@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import type { JobDetails } from "@ogma/contracts/jobs";
@@ -11,6 +17,7 @@ interface PostingImportProps {
   details: JobDetails;
   automatic: boolean;
   onChange: (next: JobDetails) => void;
+  onPendingChange?: (pending: boolean) => void;
 }
 const schema = z.object({
   company: z.string().max(200).optional(),
@@ -27,6 +34,7 @@ export const PostingImport = ({
   details,
   automatic,
   onChange,
+  onPendingChange,
 }: PostingImportProps) => {
   const client = useQueryClient();
   const [busy, setBusy] = useState(automatic);
@@ -44,6 +52,12 @@ export const PostingImport = ({
   const [replacement, setReplacement] = useState<z.infer<typeof schema>>();
   const request = useRef<AbortController | null>(null);
   const url = details.postingUrl.trim();
+  // Block submission during the debounce as well as the request itself.
+  useLayoutEffect(() => {
+    if (!busy || !url || !onPendingChange) return;
+    onPendingChange(true);
+    return () => onPendingChange(false);
+  }, [busy, url, onPendingChange]);
   const apply = (data: z.infer<typeof schema>, replace: boolean) => {
     const next = { ...details };
     let conflict = false;
