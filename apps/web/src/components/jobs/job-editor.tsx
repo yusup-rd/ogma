@@ -32,7 +32,8 @@ import { JobConflictDialog } from "./job-conflict-dialog";
 
 interface JobEditorProps {
   job?: Job;
-  onClose: () => void;
+  canMatch: boolean;
+  onClose: (matchId?: string) => void;
 }
 
 const fieldMessages: Record<keyof JobDetails, string> = {
@@ -45,8 +46,9 @@ const fieldMessages: Record<keyof JobDetails, string> = {
   interviewRound: "Enter an interview round from 1 to 20.",
 };
 
-export const JobEditor = ({ job, onClose }: JobEditorProps) => {
+export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
   const [open, setOpen] = useState(true);
+  const matchId = useRef<string | undefined>(undefined);
   const close = () => setOpen(false);
   const [base, setBase] = useState(job);
   const [id] = useState(() => job?.id ?? crypto.randomUUID());
@@ -222,7 +224,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
         contentProps={{
           onCloseAutoFocus: (event) => {
             event.preventDefault();
-            onClose();
+            onClose(matchId.current);
           },
         }}
         responsivePadding={false}
@@ -262,6 +264,13 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
               recoveryNeeded
             )
               return;
+            const match = Boolean(matchId.current);
+            matchId.current = undefined;
+            if (match && base && !dirty) {
+              matchId.current = base.id;
+              close();
+              return;
+            }
             const parsed = jobDetailsSchema.safeParse(details);
             if (!parsed.success || invalidFields.size) {
               setTouched({
@@ -299,6 +308,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
                 Boolean(base),
               );
               await cacheJob(client, saved);
+              if (match) matchId.current = saved.id;
               notify.success(
                 base ? "Application updated" : "Application added",
               );
@@ -362,6 +372,21 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
                 }
               />
             </fieldset>
+            {canMatch && !base?.archived && (
+              <ActionButton
+                type="button"
+                onClick={() => {
+                  matchId.current = id;
+                  form.current?.requestSubmit(saveButton.current ?? undefined);
+                }}
+                disabled={locked || recoveryNeeded}
+                className="mt-4 w-full"
+              >
+                {base && !dirty
+                  ? "Tailor CV & Cover Letter"
+                  : "Save and tailor documents"}
+              </ActionButton>
+            )}
           </div>
           <footer className="flex shrink-0 flex-col gap-3 border-t border-line px-5 py-4 sm:px-6">
             {error && <InlineAlert>{error}</InlineAlert>}
