@@ -24,7 +24,12 @@ async function fetchResume(
   signal?: AbortSignal,
 ) {
   const timeout = AbortSignal.timeout(
-    path.includes("/analysis/") ? 70000 : 25000,
+    // Suggestions may wait 15s for a refill before a 20s provider call.
+    path.includes("/analysis/")
+      ? 70000
+      : /\/analysis-runs\/[^/]+\/(?:suggestions|opening-verbs)$/.test(path)
+        ? 45000
+        : 25000,
   );
   const response = await fetch(`/api/resumes${path}`, {
     method: options?.method,
