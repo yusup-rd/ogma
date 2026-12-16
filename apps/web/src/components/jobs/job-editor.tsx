@@ -165,7 +165,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
     requestAnimationFrame(() => saveButton.current?.focus());
   };
   const reviewLatest = async () => {
-    if (pending.current || recoveryPending.current) return;
+    if (pending.current || recoveryPending.current || importPending) return;
     recoveryPending.current = true;
     recoveryCancelled.current = false;
     setRefreshing(true);
@@ -421,7 +421,7 @@ export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
               <ActionButton
                 ref={recoveryButton}
                 type="button"
-                disabled={locked}
+                disabled={locked || importPending}
                 className="self-start"
                 onClick={() => void reviewLatest()}
               >
