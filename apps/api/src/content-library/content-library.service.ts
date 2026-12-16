@@ -11,6 +11,7 @@ import {
   type LibraryEntryContent,
 } from "@ogma/contracts/content-library";
 import { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import {
   Prisma,
   type LibraryEntry as StoredEntry,
@@ -65,16 +66,19 @@ export class ContentLibraryService {
 
   async create(ownerId: string, id: string, content: LibraryEntryContent) {
     try {
-      const entry = await this.database.libraryEntry.create({
-        data: {
-          id,
-          ownerId,
-          kind: content.kind,
-          revisions: {
-            create: { revision: 1, content: revisionContent(content) },
+      const entry = await this.database.$transaction(async (transaction) => {
+        await lockEvidenceWrites(transaction, ownerId, "library");
+        return transaction.libraryEntry.create({
+          data: {
+            id,
+            ownerId,
+            kind: content.kind,
+            revisions: {
+              create: { revision: 1, content: revisionContent(content) },
+            },
           },
-        },
-        include: latestRevision,
+          include: latestRevision,
+        });
       });
       return present(entry);
     } catch (error) {
@@ -117,6 +121,7 @@ export class ContentLibraryService {
     content: LibraryEntryContent,
   ) {
     return this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "library");
       // Serialize entry changes so repeated saves cannot create duplicate revisions.
       await transaction.$queryRaw`SELECT id FROM library_entries WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       const existing = await transaction.libraryEntry.findUnique({
@@ -168,6 +173,7 @@ export class ContentLibraryService {
   ) {
     return this.database
       .$transaction(async (transaction) => {
+        await lockEvidenceWrites(transaction, ownerId, "library");
         await transaction.$queryRaw`SELECT id FROM library_entries WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
         const entry = await transaction.libraryEntry.findUnique({
           where: { id, ownerId },
@@ -220,6 +226,7 @@ export class ContentLibraryService {
     expectedArchiveToken: string,
   ) {
     return this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "library");
       await transaction.$queryRaw`SELECT id FROM library_entries WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
       const entry = await transaction.libraryEntry.findUnique({
         where: { id, ownerId },

@@ -7,6 +7,7 @@ import {
 } from "@ogma/contracts/jobs";
 import { z } from "zod";
 import type { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import type { Prisma } from "../generated/database-client/client";
 import { evidence } from "./job-evidence";
 import { jobFitVersion } from "./job-fit";
@@ -154,6 +155,7 @@ export async function workspace(
   const version = history[0]?.version ?? 0;
   const storedSourceToken = hash([
     job.revision,
+    job.creationId,
     id,
     engine,
     version,
@@ -195,115 +197,128 @@ export async function record(
   view: Omit<JobMaterial, "id" | "version" | "stale">,
 ) {
   const { job, engine, fingerprint, posting } = w;
-  return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM jobs WHERE id=${job.id}::uuid FOR UPDATE`;
-    // Material versions and submission IDs identify immutable snapshots.
-    // Client-assigned CV and Library IDs can be reused after deletion.
-    const latest = await tx.job.findUnique({
-      where: { id: job.id, ownerId: job.ownerId },
-      select: {
-        revision: true,
-        archived: true,
-        materials: {
-          orderBy: { version: "desc" },
-          take: 1,
-          select: { version: true },
-        },
-        submissions: {
-          orderBy: [
-            { jobRevision: { sort: "desc", nulls: "last" } },
-            { createdAt: "desc" },
-          ],
-          take: 1,
-          select: { id: true },
-        },
-      },
-    });
-    if (
-      !latest ||
-      latest.archived ||
-      latest.revision !== job.revision ||
-      (latest.materials[0]?.version ?? 0) !== w.view.version ||
-      latest.submissions[0]?.id !== job.submissions[0]?.id ||
-      hash([jobFitVersion, config]) !== engine
-    )
-      throw new ConflictException();
-    const active = await tx.resume.findMany({
-      where: { ownerId: job.ownerId, archivedAt: null },
-      orderBy: { id: "asc" },
-      select: {
-        id: true,
-        title: true,
-        draftRevision: true,
-        createdAt: true,
-        document: true,
-      },
-    });
-    if (
-      active.length !== w.activeCount ||
-      active.some((r, i) => {
-        const expected = w.view.candidates[i];
-        const snapshot = w.activeSnapshots[i];
-        return (
-          r.id !== expected.id ||
-          r.title !== expected.title ||
-          r.draftRevision !== expected.revision ||
-          r.createdAt.getTime() !== snapshot.createdAt.getTime() ||
-          hash(r.document) !== snapshot.fingerprint
-        );
-      })
-    )
-      throw new ConflictException();
-    if (
-      view.source === "profile" &&
-      w.profileSnapshot &&
-      hash(await profileRows(tx, job.ownerId, w.profileSnapshot.base)) !==
-        hash(w.profileSnapshot.rows)
-    )
-      throw new ConflictException();
-    const version = w.view.version + 1,
-      id = randomUUID();
-    const copyId = randomUUID();
-    if (view.kind === "tailor") {
-      await tx.resume.create({
-        data: {
-          id: copyId,
-          ownerId: job.ownerId,
-          title: view.title,
-          document: jsonObject(document),
+  return db.$transaction(
+    async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM jobs
+      WHERE id = ${job.id}::uuid AND owner_id = ${job.ownerId}::uuid FOR UPDATE
+    `;
+      if (!locked.length) throw new ConflictException();
+      // Material versions and submission IDs identify immutable snapshots.
+      // Client-assigned CV and Library IDs can be reused after deletion.
+      const latest = await tx.job.findUnique({
+        where: { id: job.id, ownerId: job.ownerId },
+        select: {
+          revision: true,
+          creationId: true,
+          archived: true,
+          materials: {
+            orderBy: { version: "desc" },
+            take: 1,
+            select: { version: true },
+          },
+          submissions: {
+            orderBy: [
+              { jobRevision: { sort: "desc", nulls: "last" } },
+              { createdAt: "desc" },
+            ],
+            take: 1,
+            select: { id: true },
+          },
         },
       });
-    }
-    const material = materialSchema.parse({
-      ...view,
-      resumeId: view.kind === "tailor" ? copyId : undefined,
-      id,
-      version,
-      stale: false,
-    });
-    await tx.jobMaterial.create({
-      data: {
+      if (
+        !latest ||
+        latest.archived ||
+        latest.revision !== job.revision ||
+        latest.creationId !== job.creationId ||
+        (latest.materials[0]?.version ?? 0) !== w.view.version ||
+        latest.submissions[0]?.id !== job.submissions[0]?.id ||
+        hash([jobFitVersion, config]) !== engine
+      )
+        throw new ConflictException();
+      const profileSnapshot =
+        view.source === "profile" ? w.profileSnapshot : undefined;
+      await lockEvidenceWrites(tx, job.ownerId, "resumes", "exclusive");
+      if (profileSnapshot)
+        await lockEvidenceWrites(tx, job.ownerId, "library", "exclusive");
+      const active = await tx.resume.findMany({
+        where: { ownerId: job.ownerId, archivedAt: null },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          title: true,
+          draftRevision: true,
+          createdAt: true,
+          document: true,
+        },
+      });
+      if (
+        active.length !== w.activeCount ||
+        active.some((r, i) => {
+          const expected = w.view.candidates[i];
+          const snapshot = w.activeSnapshots[i];
+          return (
+            r.id !== expected.id ||
+            r.title !== expected.title ||
+            r.draftRevision !== expected.revision ||
+            r.createdAt.getTime() !== snapshot.createdAt.getTime() ||
+            hash(r.document) !== snapshot.fingerprint
+          );
+        })
+      )
+        throw new ConflictException();
+      if (
+        profileSnapshot &&
+        hash(await profileRows(tx, job.ownerId, profileSnapshot.base)) !==
+          hash(profileSnapshot.rows)
+      )
+        throw new ConflictException();
+      const version = w.view.version + 1,
+        id = randomUUID();
+      const copyId = randomUUID();
+      if (view.kind === "tailor") {
+        await tx.resume.create({
+          data: {
+            id: copyId,
+            ownerId: job.ownerId,
+            title: view.title,
+            document: jsonObject(document),
+          },
+        });
+      }
+      const material = materialSchema.parse({
+        ...view,
+        resumeId: view.kind === "tailor" ? copyId : undefined,
         id,
-        jobId: job.id,
         version,
-        kind: view.kind,
-        payload: jsonObject({
-          view: material,
-          activeFingerprint: view.totalCandidates
-            ? hash(w.view.candidates.slice(0, w.activeCount))
-            : undefined,
-          copyId,
-          templateVersion: 1,
-          sourceRevision: w.view.candidates
-            .slice(0, w.activeCount)
-            .find((c) => c.id === view.source)?.revision,
-          document,
-          ...posting,
-          fingerprint,
-          engine: view.kind === "match" ? engine : w.documentEngine,
-        }),
-      },
-    });
-    return material;
-  });
+        stale: false,
+      });
+      await tx.jobMaterial.create({
+        data: {
+          id,
+          jobId: job.id,
+          version,
+          kind: view.kind,
+          payload: jsonObject({
+            view: material,
+            activeFingerprint: view.totalCandidates
+              ? hash(w.view.candidates.slice(0, w.activeCount))
+              : undefined,
+            copyId,
+            templateVersion: 1,
+            sourceRevision: w.view.candidates
+              .slice(0, w.activeCount)
+              .find((c) => c.id === view.source)?.revision,
+            document,
+            ...posting,
+            fingerprint,
+            engine: view.kind === "match" ? engine : w.documentEngine,
+          }),
+        },
+      });
+      return material;
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
 }

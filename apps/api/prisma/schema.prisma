@@ -145,6 +145,7 @@ model Job {
   appliedOn           DateTime?       @map("applied_on") @db.Date
   interviewRound      Int             @default(0) @map("interview_round")
   statusHistory       Json            @default("[]") @map("status_history") @db.JsonB
+  creationId          String          @default(dbgenerated("gen_random_uuid()")) @map("creation_id") @db.Uuid
   creationFingerprint String?         @map("creation_fingerprint") @db.Char(64)
   revision            Int             @default(1)
   archived            Boolean         @default(false)

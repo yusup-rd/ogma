@@ -13,6 +13,7 @@ import {
   type ResumeSummary,
 } from "@ogma/contracts/resume-workspace";
 import { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
 import type { Prisma, Resume } from "../generated/database-client/client";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
@@ -177,6 +178,7 @@ export class ResumesService {
     document: ResumeDocument,
   ) {
     validateLayouts(document);
+    await lockEvidenceWrites(database, ownerId, "resumes");
     await database.resume.createMany({
       data: {
         id,
@@ -233,20 +235,23 @@ export class ResumesService {
     document: ResumeDocument,
   ) {
     validateLayouts(document);
-    const [updated] = await this.database.resume.updateManyAndReturn({
-      where: {
-        id,
-        ownerId,
-        archivedAt: null,
-        locked: false,
-        draftRevision: expectedRevision,
-      },
-      data: {
-        title,
-        document: JSON.parse(JSON.stringify(document)),
-        draftRevision: { increment: 1 },
-        pageCount: null,
-      },
+    const [updated] = await this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "resumes");
+      return transaction.resume.updateManyAndReturn({
+        where: {
+          id,
+          ownerId,
+          archivedAt: null,
+          locked: false,
+          draftRevision: expectedRevision,
+        },
+        data: {
+          title,
+          document: JSON.parse(JSON.stringify(document)),
+          draftRevision: { increment: 1 },
+          pageCount: null,
+        },
+      });
     });
     if (updated) return summary(updated, document);
 
@@ -268,25 +273,28 @@ export class ResumesService {
     changes?: { title: string; document: ResumeDocument },
   ) {
     if (changes) validateLayouts(changes.document);
-    const [updated] = await this.database.resume.updateManyAndReturn({
-      where: {
-        id,
-        ownerId,
-        archivedAt: null,
-        draftRevision: expectedRevision,
-        locked: !locked,
-      },
-      data: {
-        locked,
-        draftRevision: { increment: 1 },
-        ...(changes
-          ? {
-              title: changes.title,
-              document: JSON.parse(JSON.stringify(changes.document)),
-              pageCount: null,
-            }
-          : {}),
-      },
+    const [updated] = await this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "resumes");
+      return transaction.resume.updateManyAndReturn({
+        where: {
+          id,
+          ownerId,
+          archivedAt: null,
+          draftRevision: expectedRevision,
+          locked: !locked,
+        },
+        data: {
+          locked,
+          draftRevision: { increment: 1 },
+          ...(changes
+            ? {
+                title: changes.title,
+                document: JSON.parse(JSON.stringify(changes.document)),
+                pageCount: null,
+              }
+            : {}),
+        },
+      });
     });
     if (updated)
       return summary(updated, resumeDocumentSchema.parse(updated.document));
@@ -313,6 +321,7 @@ export class ResumesService {
     expectedRevision?: number,
   ) {
     return this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "resumes");
       const result = await transaction.resume.updateMany({
         where: {
           id,

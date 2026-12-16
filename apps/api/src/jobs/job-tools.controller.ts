@@ -24,6 +24,7 @@ import {
 } from "@ogma/contracts/jobs";
 import type { OwnerRequest } from "../owner-auth/owner-auth.guard";
 import { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
 import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { aiFailure } from "../resumes/ai/resume-ai-errors";
@@ -352,18 +353,20 @@ export class JobToolsController {
       }
       if (previous?.view.kind !== "tailor") throw new BadRequestException();
       if (action === "copy") {
-        const resume = await this.db.resume.upsert({
-          where: { id: previous.copyId, ownerId },
-          create: {
-            id: previous.copyId,
-            ownerId,
-            title: title.slice(0, 80),
-            document: jsonObject(cv.document),
-          },
-          update: {},
-          select: { id: true },
+        return await this.db.$transaction(async (tx) => {
+          await lockEvidenceWrites(tx, ownerId, "resumes");
+          return tx.resume.upsert({
+            where: { id: previous.copyId, ownerId },
+            create: {
+              id: previous.copyId,
+              ownerId,
+              title: title.slice(0, 80),
+              document: jsonObject(cv.document),
+            },
+            update: {},
+            select: { id: true },
+          });
         });
-        return resume;
       }
       if (action === "attach") {
         return await this.db.$transaction(async (tx) => {

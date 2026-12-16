@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 import {
   jobDetailsSchema,
@@ -613,6 +614,142 @@ test(
         text: "Updated from the stored CV.",
       });
       assert.equal(updated.text, "Updated from the stored CV.");
+    });
+  },
+);
+
+test(
+  "material validation rejects a job recreated with the same details and revision",
+  { skip: !database },
+  async () => {
+    const { workspace, record } = await import("../dist/jobs/job-materials.js");
+    await fixture(async ({ db, id, ownerId, source, ai }) => {
+      const config = ai.configuration();
+      const snapshot = await workspace(db, ownerId, id, config);
+      const original = await db.job.findUniqueOrThrow({ where: { id } });
+      const { creationId, ...data } = original;
+      const document = snapshot.sources.get(source).document;
+      const letter = { kind: "letter", source, title: "Letter", text: "Draft" };
+      await db.job.delete({ where: { id } });
+      const replacement = await db.job.create({ data });
+      assert.notEqual(replacement.creationId, creationId);
+      const current = await workspace(db, ownerId, id, config);
+      assert.notEqual(current.view.token, snapshot.view.token);
+      await assert.rejects(
+        record(db, snapshot, config, document, letter),
+        status(409),
+      );
+      assert.equal(
+        (await record(db, current, config, document, letter)).version,
+        1,
+      );
+    });
+  },
+);
+
+async function waitForEvidenceWriters(db, count) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const [locks] = await db.$queryRaw`
+      SELECT count(*)::int AS waiting FROM pg_locks
+      WHERE locktype = 'advisory' AND NOT granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+    `;
+    if (locks.waiting === count) return;
+    await delay(20);
+  }
+  assert.fail(`Expected ${count} transactions waiting on evidence locks`);
+}
+
+test(
+  "material commits serialize with active CV and Library writes",
+  { skip: !database, timeout: 20000 },
+  async () => {
+    const { workspace, record } = await import("../dist/jobs/job-materials.js");
+    const { ContentLibraryService } =
+      await import("../dist/content-library/content-library.service.js");
+    await fixture(async ({ db, id, ownerId, source, ai, resumes }) => {
+      const config = ai.configuration();
+      const library = new ContentLibraryService(db);
+      const snapshot = () => workspace(db, ownerId, id, config);
+      await db.resume.delete({ where: { id: source } });
+      const entryId = randomUUID();
+      const skills = (name) => ({
+        kind: "skills",
+        fields: { category: "Tools" },
+        skills: [{ id: randomUUID(), name, level: "" }],
+      });
+      await library.create(ownerId, entryId, skills("React"));
+      const before = await snapshot();
+      const letter = {
+        kind: "letter",
+        source: "profile",
+        title: "Letter",
+        text: "Draft",
+      };
+      const reachedWrite = Promise.withResolvers();
+      const releaseWrite = Promise.withResolvers();
+      const paused = db.$extends({
+        query: {
+          jobMaterial: {
+            async create({ args, query }) {
+              reachedWrite.resolve();
+              await releaseWrite.promise;
+              return query(args);
+            },
+          },
+        },
+      });
+      const save = record(
+        paused,
+        before,
+        config,
+        before.sources.get("profile").document,
+        letter,
+      );
+      await Promise.race([reachedWrite.promise, save]);
+      const edit = library.update(ownerId, entryId, 1, skills("Vue"));
+      const add = resumes.create(ownerId, randomUUID(), "New CV");
+      const writes = Promise.all([save, edit, add]);
+      try {
+        await waitForEvidenceWriters(db, 2);
+      } finally {
+        releaseWrite.resolve();
+        await writes;
+      }
+
+      const cv = await add;
+      const active = await snapshot();
+      const editStarted = Promise.withResolvers();
+      const releaseEdit = Promise.withResolvers();
+      const pausedResume = db.$extends({
+        query: {
+          resume: {
+            async updateManyAndReturn({ args, query }) {
+              editStarted.resolve();
+              await releaseEdit.promise;
+              return query(args);
+            },
+          },
+        },
+      });
+      const editing = new resumes.constructor(pausedResume).save(
+        ownerId,
+        cv.id,
+        cv.draftRevision,
+        "Edited CV",
+        cv.document,
+      );
+      await Promise.race([editStarted.promise, editing]);
+      const rejected = assert.rejects(
+        record(db, active, config, cv.document, { ...letter, source: cv.id }),
+        status(409),
+      );
+      try {
+        await waitForEvidenceWriters(db, 1);
+      } finally {
+        releaseEdit.resolve();
+        await Promise.all([editing, rejected]);
+      }
     });
   },
 );
