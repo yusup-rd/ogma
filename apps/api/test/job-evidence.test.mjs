@@ -147,6 +147,33 @@ test("summaries may omit negative claims while preserving the polarity of retain
     () => checkTailoring(skill, "Built dashboards with React.", true),
     /selected evidence/,
   );
+  const list =
+    "No experience with React, Vue, or Angular, but built dashboards.";
+  assert.doesNotThrow(() => checkTailoring(list, "Built dashboards.", true));
+  assert.throws(
+    () => checkTailoring(list, "Built dashboards with Vue.", true),
+    /selected evidence/,
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        list,
+        "No experience with React, used Vue, or Angular, but built dashboards.",
+      ),
+    /selected evidence/,
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "I did not use Python, but I regularly used SQL.",
+      "I did not use Python. I regularly used SQL.",
+    ),
+  );
+  const platforms = "I did not use AWS — I used Azure.";
+  assert.doesNotThrow(() => checkTailoring(platforms, platforms));
+  assert.throws(
+    () => checkTailoring(platforms, "I did not use AWS — I used AWS."),
+    /selected evidence/,
+  );
 });
 
 test("tailoring keeps metrics attached to their outcomes", () => {
@@ -155,8 +182,36 @@ test("tailoring keeps metrics attached to their outcomes", () => {
     checkTailoring(source, "Created 3 tools and 7 dashboards."),
   );
   assert.doesNotThrow(() => checkTailoring(source, "Created 3 tools.", true));
+  for (const combined of [
+    "Maintained dashboards and built 3 tools.",
+    "Built 3 tools and maintained dashboards.",
+  ]) {
+    assert.doesNotThrow(() =>
+      checkTailoring("Built 3 tools. Maintained dashboards.", combined, true),
+    );
+    assert.doesNotThrow(() =>
+      checkTailoring(combined, "Created 3 tools.", true),
+    );
+    assert.throws(
+      () => checkTailoring(combined, "Built 3 dashboards.", true),
+      /selected evidence/,
+    );
+  }
   assert.doesNotThrow(() =>
     checkTailoring(source, "Built 7 dashboards.", true),
+  );
+  const releases = "Tested 3 releases and deployed none.";
+  assert.doesNotThrow(() =>
+    checkTailoring(releases, "Tested 3 releases.", true),
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        releases,
+        "Tested 3 releases and deployed the releases.",
+        true,
+      ),
+    /selected evidence/,
   );
   assert.doesNotThrow(() =>
     checkTailoring(

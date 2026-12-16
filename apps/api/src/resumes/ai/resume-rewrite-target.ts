@@ -560,20 +560,36 @@ const words = (text: string) =>
   );
 const tailoringClauses = (text: string) =>
   text
-    .split(
-      /\r?\n|[;!?。！？；]|\.(?=\s|$)|(?<!\p{Nd}),|,(?!\p{Nd})|\s+[—·]\s+/u,
-    )
-    .map((clause) => clause.trim())
-    .filter(Boolean);
+    .split(/\r?\n|[;!?。！？；]|\.(?=\s|$)|\s+[—·]\s+|\bbut\b/iu)
+    .flatMap((sentence) => {
+      const clauses: string[] = [];
+      for (const part of sentence.split(/(?<!\p{Nd}),|,(?!\p{Nd})/u)) {
+        const clause = part.trim();
+        if (!clause) continue;
+        const prior = clauses.at(-1);
+        const [action] = words(
+          clause.replace(/^(?:(?:and|while)\s+)?(?:(?:I|we|they)\s+)?/iu, ""),
+        );
+        if (
+          prior &&
+          isNegativeClause(prior) &&
+          !isNegativeClause(clause) &&
+          !claimActions.has(tailoringTerm(action ?? ""))
+        )
+          clauses[clauses.length - 1] = prior + ", " + clause;
+        else clauses.push(clause);
+      }
+      return clauses;
+    });
 
 // Contraction stems below are intentional regex fragments.
 // cspell:ignore didn doesn wasn weren
 const negation =
-  /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
+  /(?<!\p{L})(?:no|none|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
 const isNegativeClause = (clause: string) => clause.search(negation) >= 0;
 const summaryClauses = (text: string) =>
   tailoringClauses(text).flatMap((clause) =>
-    clause.split(/\b(?:but|while)\b/iu).flatMap((part) => {
+    clause.split(/\bwhile\b/iu).flatMap((part) => {
       const parts = part.split(/\s+and\s+/iu);
       // A new negation starts a separate claim. Keep the scope of an
       // existing negation across coordinated objects and actions.
@@ -594,29 +610,27 @@ const creationVerbs = new Set(words("build built create created creating"));
 const tailoringTerm = (word: string) =>
   creationVerbs.has(word) ? "build" : word;
 
-const metricActions = new Set(
+const claimActions = new Set(
   words(
-    "build built create created developed maintained improved implemented authored reduced increased decreased cut raised lowered saved generated supported delivered managed led processed handled trained",
+    "build built create created developed maintained improved implemented authored reduced increased decreased cut raised lowered saved generated supported delivered managed lead led processed handled trained used worked monitored wrote designed tested deployed",
   ).map(tailoringTerm),
 );
 const quantifiedSummaryClaims = (signature: string) => {
   const [first, ...rest] = signature.split(/\s+(?:and|while)\s+/u);
   const sharedAction = first.match(/^(\S+) \p{Nd}+ (?=\p{L})/u)?.[1];
-  if (!numbers(first).length) return [signature];
   const claims = rest.map((part) => {
-    if (!numbers(part).length) return null;
-    if (metricActions.has(part.split(" ")[0])) return part;
+    if (claimActions.has(part.split(" ")[0])) return part;
     // “Built 3 tools and 7 dashboards” shares the opening action.
     if (
       sharedAction &&
-      metricActions.has(sharedAction) &&
+      claimActions.has(sharedAction) &&
       /^\p{Nd}+ \p{L}/u.test(part)
     )
       return `${sharedAction} ${part}`;
     return null;
   });
   return claims.every((claim) => claim !== null)
-    ? [first, ...claims]
+    ? [first, ...claims].filter((claim) => numbers(claim).length)
     : [signature];
 };
 
@@ -675,7 +689,9 @@ export function validateRewriteVocabulary(
   const clauses = (text: string) =>
     tailoring === "summary"
       ? summaryClauses(text)
-      : text.split(/[,;!?]|\.(?=\s|$)/u);
+      : tailoring === "passage"
+        ? tailoringClauses(text)
+        : text.split(/[,;!?]|\.(?=\s|$)/u);
   const negativeClaims = (text: string) =>
     clauses(text)
       .filter(isNegativeClause)
@@ -683,7 +699,7 @@ export function validateRewriteVocabulary(
   const originalNegative = negativeClaims(before);
   const proposedNegative = negativeClaims(after);
   const promotedNegative =
-    tailoring === "summary" &&
+    tailoring !== undefined &&
     originalNegative.length > 0 &&
     (() => {
       const terms = (clause: string) =>
