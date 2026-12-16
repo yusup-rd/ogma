@@ -41,7 +41,7 @@ export async function generate<T>(
 }
 
 // Bump when changing the prompt, evidence rules, weights or thresholds.
-export const jobFitVersion = 6;
+export const jobFitVersion = 7;
 const rubric = {
   mandatoryWeight: 2,
   preferredWeight: 1,

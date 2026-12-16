@@ -19,6 +19,18 @@ test("generic qualification subheadings inherit a preferred section", () => {
     "Knowledge of PostgreSQL.",
   ].join("\n");
   assert.deepEqual(jobMandates(description), ["Knowledge of PostgreSQL."]);
+  const markdown = [
+    "## Preferred qualifications",
+    "### Bonus points",
+    "Open source contributions.",
+    "### Qualifications",
+    "Knowledge of React.",
+    "Experience:",
+    "Building websites.",
+    "## Qualifications",
+    "Knowledge of PostgreSQL.",
+  ].join("\n");
+  assert.deepEqual(jobMandates(markdown), ["Knowledge of PostgreSQL."]);
 });
 
 const posting = "Build REST APIs and maintain PostgreSQL. React preferred.";

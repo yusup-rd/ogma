@@ -188,12 +188,26 @@ function postingSections(description) {
   const retained = new Set();
   const mandates = new Set();
   let section = "",
+    preferredLevel,
     ambiguous = false;
   for (const line of lines) {
     const heading = headingText(line);
-    if (preferredHeading.test(heading)) section = "preferred";
-    else if (requiredHeading.test(heading)) {
-      if (section !== "preferred" || !qualificationSubheading.test(heading))
+    const level = line.match(/^(#{1,6})\s/u)?.[1].length;
+    if (preferredHeading.test(heading)) {
+      if (
+        section !== "preferred" ||
+        preferredLevel === undefined ||
+        (level !== undefined && level < preferredLevel)
+      )
+        preferredLevel = level;
+      section = "preferred";
+    } else if (requiredHeading.test(heading)) {
+      if (
+        section !== "preferred" ||
+        !qualificationSubheading.test(heading) ||
+        (level !== undefined &&
+          (preferredLevel === undefined || level <= preferredLevel))
+      )
         section = "required";
     } else if (otherHeading.test(heading)) section = "";
     else {
