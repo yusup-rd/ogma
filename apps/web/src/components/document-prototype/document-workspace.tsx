@@ -191,8 +191,9 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     const savedRevision = await requireSavedSections();
     if (savedRevision === null) {
       setLeaving(false);
-      if (sectionDraftsRef.current.size > 0) preserveFocus?.();
-      else requestAnimationFrame(() => retrySave.current?.focus());
+      preserveFocus?.();
+      if (sectionDraftsRef.current.size === 0)
+        requestAnimationFrame(() => retrySave.current?.focus());
       return;
     }
     navigate();
