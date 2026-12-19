@@ -200,6 +200,22 @@ test("tailoring keeps metrics attached to their outcomes", () => {
   assert.doesNotThrow(() =>
     checkTailoring(source, "Built 7 dashboards.", true),
   );
+  const testTools = "Built 3 test tools and 7 dashboards.";
+  assert.doesNotThrow(() =>
+    checkTailoring(testTools, "Built 3 test tools.", true),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(testTools, "Built 7 dashboards.", true),
+  );
+  const testToolsAndReports =
+    "Built 3 test tools and maintained 5 reports and 7 dashboards.";
+  assert.doesNotThrow(() =>
+    checkTailoring(testToolsAndReports, "Built 3 test tools.", true),
+  );
+  assert.throws(
+    () => checkTailoring(testToolsAndReports, "Built 7 dashboards.", true),
+    /selected evidence/,
+  );
   const mixed = "Built 3 tools and maintained 5 reports and 7 dashboards.";
   assert.doesNotThrow(() =>
     checkTailoring(mixed, "Maintained 7 dashboards.", true),
@@ -211,6 +227,7 @@ test("tailoring keeps metrics attached to their outcomes", () => {
   for (const ambiguous of [
     "Built 3 tools and maintained reports and 7 dashboards.",
     "Built 3 tools while 7 dashboards were maintained.",
+    "Built 3 tools that tested 7 dashboards and 8 portals.",
   ]) {
     assert.doesNotThrow(() => checkTailoring(ambiguous, ambiguous, true));
     assert.throws(
@@ -218,6 +235,15 @@ test("tailoring keeps metrics attached to their outcomes", () => {
       /selected evidence/,
     );
   }
+  assert.throws(
+    () =>
+      checkTailoring(
+        "Built 3 tools that tested 7 dashboards and 8 portals.",
+        "Built 8 portals.",
+        true,
+      ),
+    /selected evidence/,
+  );
   const releases = "Tested 3 releases and deployed none.";
   assert.doesNotThrow(() =>
     checkTailoring(releases, "Tested 3 releases.", true),

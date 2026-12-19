@@ -619,10 +619,12 @@ const quantifiedSummaryClaims = (signature: string) => {
   const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
   const claims = [first];
   const quantifiedAction = (part: string) => {
-    const [action, ...terms] = part.split(" ");
+    const [action, , ...object] = part.split(" ");
+    // The first word of a counted noun phrase can be a modifier, as in "test tools".
+    const modifier = /^\p{L}/u.test(object[1] ?? "") ? 1 : 0;
     return claimActions.has(action) &&
       /^\S+ \p{Nd}+ \p{L}/u.test(part) &&
-      !terms.some((term) => claimActions.has(term))
+      !object.slice(modifier).some((term) => claimActions.has(term))
       ? action
       : undefined;
   };
