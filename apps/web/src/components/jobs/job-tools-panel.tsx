@@ -102,7 +102,8 @@ export const JobToolsPanel = ({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
   const running = useRef(false);
-  const [selectedDraft, setDraft] = useState("");
+  // An empty selection uses the application's CV selection.
+  const [selectedDraft, setDraft] = useState<string>();
   const [consent, setConsent] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
   const [changes, setChanges] = useState<JobChange[]>([]);
@@ -189,6 +190,7 @@ export const JobToolsPanel = ({
   const match = history.find((m) => m.kind === "match" && !m.stale);
   const drafts = history.filter((m) => m.kind === "tailor" && !m.stale);
   const draft = drafts.find((m) => m.id === selectedDraft)?.id;
+  if (selectedDraft && !draft) setDraft("");
   const active = candidates.filter(
     (c) =>
       !history.some((m) => m.kind === "tailor" && m.id === c.id) &&
@@ -196,7 +198,8 @@ export const JobToolsPanel = ({
   );
   const reviewed = match?.candidates;
   const recommended = reviewed?.find((c) => c.recommended && c.fit?.suitable);
-  const automaticDraft = !choice && !draft ? drafts[0]?.id : undefined;
+  const automaticDraft =
+    !choice && selectedDraft === undefined ? drafts[0]?.id : undefined;
   const source =
     draft || choice || automaticDraft || recommended?.id || data.profile?.id;
   const current =
