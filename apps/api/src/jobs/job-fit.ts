@@ -41,7 +41,7 @@ export async function generate<T>(
 }
 
 // Bump when changing the prompt, evidence rules, weights or thresholds.
-export const jobFitVersion = 7;
+export const jobFitVersion = 8;
 const rubric = {
   mandatoryWeight: 2,
   preferredWeight: 1,
@@ -219,10 +219,15 @@ export function scoreFit(
 }
 
 // Preserve caller order on ties, including an already selected equivalent CV.
-export function recommended(fits: ReturnType<typeof scoreFit>): number {
+export function recommended(
+  fits: ReturnType<typeof scoreFit>,
+  eligible: (index: number) => boolean = () => true,
+): number {
   return fits.reduce(
     (best, fit, i) =>
-      fit.suitable && (best < 0 || fit.score > fits[best].score) ? i : best,
+      fit.suitable && eligible(i) && (best < 0 || fit.score > fits[best].score)
+        ? i
+        : best,
     -1,
   );
 }

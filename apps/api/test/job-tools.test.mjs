@@ -809,11 +809,90 @@ test(
 );
 
 test(
+  "legacy copies serialize with application archive or replacement",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ ai, db, id, ownerId, read, run, source, tools }) => {
+      const approval = await run("saveTailor", {
+        source,
+        changes: [{ index: 0, before: summary, after }],
+      });
+      const modern = await db.jobMaterial.findUniqueOrThrow({
+        where: { id: approval.id },
+      });
+      const legacyId = randomUUID();
+      const copyId = randomUUID();
+      const legacyView = { ...modern.payload.view };
+      delete legacyView.resumeId;
+      await db.jobMaterial.create({
+        data: {
+          id: legacyId,
+          jobId: id,
+          version: 2,
+          kind: "tailor",
+          payload: {
+            ...modern.payload,
+            view: { ...legacyView, id: legacyId, version: 2 },
+            copyId,
+          },
+        },
+      });
+      assert.equal((await run("copy", { source: legacyId })).id, copyId);
+      await db.resume.delete({ where: { id: copyId } });
+
+      for (const replace of [false, true]) {
+        const token = (await read()).token;
+        const paused = db.$extends({
+          query: {
+            job: {
+              async findUnique({ args, query }) {
+                const found = await query(args);
+                if (args.include?.materials) {
+                  if (replace) {
+                    const job = await db.job.delete({ where: { id } });
+                    const replacement = await db.job.create({
+                      data: { ...job, creationId: randomUUID() },
+                    });
+                    assert.notEqual(replacement.creationId, job.creationId);
+                  } else {
+                    await db.job.update({
+                      where: { id },
+                      data: { archived: true },
+                    });
+                  }
+                }
+                return found;
+              },
+            },
+          },
+        });
+        const controller = new tools.constructor(paused, ai, tools.documents);
+        await assert.rejects(
+          controller.run({ ownerId }, id, {
+            action: "copy",
+            source: legacyId,
+            token,
+          }),
+          status(409),
+        );
+        assert.equal(await db.resume.count({ where: { id: copyId } }), 0);
+        if (!replace)
+          await db.job.update({ where: { id }, data: { archived: false } });
+      }
+    });
+  },
+);
+
+test(
   "attachment rechecks CV evidence inherited through saved letters",
   { skip: !database },
   async () => {
     await fixture(
       async ({ db, id, ownerId, source, ai, tools, run, read, resumes }) => {
+        await db.job.update({
+          where: { id },
+          data: { description: details.description + " Document API changes." },
+        });
         const letter = await run("saveLetter", {
           source,
           text: "First letter.",
@@ -857,6 +936,36 @@ test(
             line.includes(neighbor),
           ),
         );
+        const order = (await read()).comparisonCandidates.map((c) => c.id);
+        ai.structuredResponse = async (_, input, ___, name) => {
+          assert.equal(name, "job_fit");
+          return {
+            requirements: [0, 1, 2].map((passage) => ({
+              passage,
+              required: passage < 2,
+              results: Object.fromEntries(
+                order.map((id, i) => [
+                  `cv${i + 1}`,
+                  id === source && passage === 2
+                    ? "-"
+                    : `M${input.candidates[i].lines[0].split(" ")[0]}`,
+                ]),
+              ),
+            })),
+            edits: [],
+          };
+        };
+        const results = await run("compare");
+        assert.equal(results.candidates.length, 2);
+        assert.equal(
+          results.candidates.find((c) => c.id === unrelated.id).fit.suitable,
+          true,
+        );
+        assert.ok(
+          results.candidates.find((c) => c.id === unrelated.id).fit.score >
+            results.candidates.find((c) => c.id === source).fit.score,
+        );
+        assert.equal(results.candidates.find((c) => c.recommended).id, source);
         const draft = await run("saveTailor", {
           source: revised.id,
           changes: [{ index: 0, before: summary, after }],
@@ -953,6 +1062,28 @@ test(
         );
         assert.equal(
           (await read()).history.find((m) => m.id === draft.id).stale,
+          true,
+        );
+        const resumeCount = await db.resume.count({ where: { ownerId } });
+        const historyCount = (await read()).history.length;
+        await assert.rejects(
+          run("saveTailor", {
+            source: revised.id,
+            changes: [{ index: 0, before: summary, after }],
+          }),
+          status(409),
+        );
+        assert.equal(
+          await db.resume.count({ where: { ownerId } }),
+          resumeCount,
+        );
+        assert.equal((await read()).history.length, historyCount);
+        const edit = await run("saveLetter", {
+          source: revised.id,
+          text: "Historical edit.",
+        });
+        assert.equal(
+          (await read()).history.find((m) => m.id === edit.id).stale,
           true,
         );
       },

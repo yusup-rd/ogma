@@ -29,7 +29,8 @@ import { DocumentPrototypeService } from "../document-prototype/document-prototy
 import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { aiFailure } from "../resumes/ai/resume-ai-errors";
 import {
-  assertCurrentAttachmentSource,
+  assertCurrentMaterialSource,
+  lockJobForMaterialWrite,
   workspace,
   record,
   jsonObject,
@@ -176,7 +177,10 @@ export class JobToolsController {
           job.description,
           active.map((c) => c.lines),
         );
-        const winner = recommended(fits);
+        const winner = recommended(
+          fits,
+          (index) => !w.reservedSourceIds.has(active[index].id),
+        );
         return await write(null, {
           kind: "match",
           source: "",
@@ -188,7 +192,7 @@ export class JobToolsController {
           candidates: active.map((c, i) => ({
             ...c,
             fit: fits[i],
-            recommended: i === winner && !w.reservedSourceIds.has(c.id),
+            recommended: i === winner,
           })),
         });
       }
@@ -361,14 +365,35 @@ export class JobToolsController {
       if (previous?.view.kind !== "tailor") throw new BadRequestException();
       if (action === "copy") {
         return await this.db.$transaction(async (tx) => {
+          await lockJobForMaterialWrite(tx, job);
+          const current = await tx.job.findUnique({
+            where: {
+              id,
+              ownerId,
+              revision: job.revision,
+              creationId: job.creationId,
+              archived: false,
+              materials: { some: { id: previous.view.id, kind: "tailor" } },
+            },
+            select: { id: true },
+          });
+          if (!current) throw new ConflictException();
           await lockEvidenceWrites(tx, ownerId, "resumes");
+          if (previous.view.resumeId) {
+            const copy = await tx.resume.findUnique({
+              where: { id: previous.view.resumeId, ownerId },
+              select: { id: true },
+            });
+            if (!copy) throw new ConflictException();
+            return copy;
+          }
           return tx.resume.upsert({
             where: { id: previous.copyId, ownerId },
             create: {
               id: previous.copyId,
               ownerId,
               title: title.slice(0, 80),
-              document: jsonObject(cv.document),
+              document: jsonObject(previous.document),
             },
             update: {},
             select: { id: true },
@@ -391,7 +416,7 @@ export class JobToolsController {
               data: { revision: { increment: 1 } },
             });
             if (!updated.count) throw new ConflictException();
-            await assertCurrentAttachmentSource(tx, ownerId, previous, saved);
+            await assertCurrentMaterialSource(tx, ownerId, previous, saved);
             return tx.jobSubmission.create({
               data: {
                 id: randomUUID(),

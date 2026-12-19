@@ -86,7 +86,7 @@ async function hasCurrentSource(
   );
 }
 
-export async function assertCurrentAttachmentSource(
+export async function assertCurrentMaterialSource(
   tx: Prisma.TransactionClient,
   ownerId: string,
   material: z.infer<typeof stored>,
@@ -135,6 +135,17 @@ export async function assertCurrentAttachmentSource(
     )
       throw new ConflictException();
   }
+}
+
+export async function lockJobForMaterialWrite(
+  tx: Prisma.TransactionClient,
+  job: { id: string; ownerId: string },
+) {
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM jobs
+    WHERE id = ${job.id}::uuid AND owner_id = ${job.ownerId}::uuid FOR UPDATE
+  `;
+  if (!locked.length) throw new ConflictException();
 }
 
 export async function workspace(
@@ -364,11 +375,7 @@ export async function record(
   const { job, engine, fingerprint, posting } = w;
   return db.$transaction(
     async (tx) => {
-      const locked = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM jobs
-      WHERE id = ${job.id}::uuid AND owner_id = ${job.ownerId}::uuid FOR UPDATE
-    `;
-      if (!locked.length) throw new ConflictException();
+      await lockJobForMaterialWrite(tx, job);
       // Material versions and submission IDs identify immutable snapshots.
       // Client-assigned CV and Library IDs can be reused after deletion.
       const latest = await tx.job.findUnique({
@@ -442,6 +449,14 @@ export async function record(
         id = randomUUID();
       const copyId = randomUUID();
       if (view.kind === "tailor") {
+        const letter = w.saved.find(
+          (m) => m.view.kind === "letter" && m.view.id === view.source,
+        );
+        if (letter) {
+          if (!w.view.history.some((m) => m.id === letter.view.id && !m.stale))
+            throw new ConflictException();
+          await assertCurrentMaterialSource(tx, job.ownerId, letter, w.saved);
+        }
         await tx.resume.create({
           data: {
             id: copyId,

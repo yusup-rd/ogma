@@ -103,7 +103,8 @@ export const JobToolsPanel = ({
   onAttached,
 }: JobToolsPanelProps) => {
   const client = useQueryClient();
-  const query = useQuery(jobToolsQuery(job.id, job.revision));
+  const toolsQuery = jobToolsQuery(job.id, job.revision);
+  const query = useQuery(toolsQuery);
   const data = query.data;
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
@@ -115,10 +116,8 @@ export const JobToolsPanel = ({
   const [draftSelection, setDraftSelection] = useState<{
     id: string;
     automatic: boolean;
+    pending?: { revision: number; count: number; updatedAt: number };
   }>();
-  const [invalidatedAutomaticDrafts, setInvalidatedAutomaticDrafts] = useState<
-    string[]
-  >([]);
   const [consent, setConsent] = useState("");
   const [consentSource, setConsentSource] = useState<string>();
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -207,17 +206,23 @@ export const JobToolsPanel = ({
   const { history, candidates } = data;
   const match = history.find((m) => m.kind === "match" && !m.stale);
   const drafts = history.filter((m) => m.kind === "tailor" && !m.stale);
-  const selectedDraft = drafts.find((m) => m.id === draftSelection?.id);
-  if (draftSelection?.id && !selectedDraft) {
-    if (draftSelection.automatic) {
-      setInvalidatedAutomaticDrafts([
-        ...invalidatedAutomaticDrafts,
-        draftSelection.id,
-      ]);
-      setDraftSelection(undefined);
-    } else setDraftSelection({ id: "", automatic: false });
+  const cachedTools = () => client.getQueryState(toolsQuery.queryKey);
+  const pending = draftSelection?.pending;
+  const draftPending =
+    pending &&
+    (query.isFetching ||
+      (pending.revision === job.revision
+        ? (cachedTools()?.dataUpdateCount ?? 0) <= pending.count
+        : query.dataUpdatedAt <= pending.updatedAt));
+  const selectedDraft = draftPending
+    ? undefined
+    : drafts.find((m) => m.id === draftSelection?.id);
+  if (draftSelection?.id && !draftPending) {
+    if (!selectedDraft) setDraftSelection({ id: "", automatic: false });
+    else if (pending)
+      setDraftSelection({ id: draftSelection.id, automatic: false });
   } else if (!draftSelection && !choice) {
-    const next = drafts.find((m) => !invalidatedAutomaticDrafts.includes(m.id));
+    const next = drafts[0];
     if (next) setDraftSelection({ id: next.id, automatic: true });
   }
   const draft =
@@ -257,6 +262,12 @@ export const JobToolsPanel = ({
       ? [current]
       : [];
   const reviewedSource = current && `${current.id}:${current.revision}`;
+  const approvalChanged =
+    changes.length > 0 &&
+    (proposal.source !== reviewedSource ||
+      (source === "profile"
+        ? token !== data.token
+        : token?.split(".")[0] !== data.token.split(".")[0]));
   const proposalChanged =
     changes.length > 0 &&
     (proposal.source !== reviewedSource || token !== data.token);
@@ -304,7 +315,11 @@ export const JobToolsPanel = ({
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     if (running.current || disabled || job.archived) return;
     if (action === consent && consentChanged) return;
-    if ((action === "tailor" || action === "saveTailor") && proposalChanged)
+    if (
+      (action === "tailor" && proposalChanged) ||
+      (action === "saveTailor" && approvalChanged) ||
+      (action === "attach" && !draft)
+    )
       return;
     running.current = true;
     setBusy(action);
@@ -433,8 +448,22 @@ export const JobToolsPanel = ({
         setStatus("Saved in Resumes.");
       } else {
         const saved = await requestJobs(path, materialSchema, mutation);
-        if (action === "saveTailor") await refreshCopies();
-        else await query.refetch();
+        if (action === "saveTailor") {
+          const cached = cachedTools();
+          setDraftSelection({
+            id: saved.id,
+            automatic: false,
+            pending: {
+              revision: job.revision,
+              count: cached?.dataUpdateCount ?? 0,
+              updatedAt: cached?.dataUpdatedAt ?? 0,
+            },
+          });
+          setChanges([]);
+          setInstructions("");
+          setPinned("");
+          await refreshCopies();
+        } else await query.refetch();
         if (action === "saveLetter") {
           setLetter({
             title: saved.title,
@@ -444,12 +473,6 @@ export const JobToolsPanel = ({
             source: saved.source,
           });
           setManual(undefined);
-        }
-        if (action === "saveTailor") {
-          setDraftSelection({ id: saved.id, automatic: false });
-          setChanges([]);
-          setInstructions("");
-          setPinned("");
         }
         setStatus(
           action === "saveTailor"
@@ -534,7 +557,7 @@ export const JobToolsPanel = ({
             <DropdownSelect
               ariaLabel="Document for this job"
               value={draft ?? ""}
-              disabled={dirty || !!busy || !!consent}
+              disabled={dirty || !!busy || !!consent || draftPending}
               options={[
                 { value: "", label: "Use application selection" },
                 ...drafts.map((d) => ({
@@ -758,7 +781,7 @@ export const JobToolsPanel = ({
                 <ActionButton
                   variant="primary"
                   type="button"
-                  disabled={!!busy || proposalChanged}
+                  disabled={!!busy || approvalChanged}
                   onClick={() =>
                     void run("saveTailor", {
                       changes,
@@ -768,10 +791,16 @@ export const JobToolsPanel = ({
                 >
                   Approve and save new CV
                 </ActionButton>
-                {proposalChanged && (
+                {approvalChanged && (
                   <p role="status">
                     Source changed. Discard these changes and review the current
                     CV.
+                  </p>
+                )}
+                {proposalChanged && !approvalChanged && (
+                  <p role="status">
+                    Evidence changed. You can save these edits or discard them
+                    and review the latest evidence before adjusting with AI.
                   </p>
                 )}
                 <ActionButton
