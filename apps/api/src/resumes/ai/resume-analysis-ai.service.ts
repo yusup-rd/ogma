@@ -98,14 +98,17 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
   private remainingTokens = Infinity;
   private tokensResetAt = 0;
   private providerRetryAt = 0;
-  constructor(private readonly config: ConfigService) {}
+  constructor(protected readonly config: ConfigService) {}
   onModuleDestroy() {
     this.shutdown.abort();
+  }
+  protected apiKey() {
+    return this.config.get<string>("AI_API_KEY")?.trim();
   }
   configuration() {
     const model = this.config.get<string>("AI_MODEL")?.trim() || null;
     const base = this.config.get<string>("AI_BASE_URL")?.trim();
-    const key = this.config.get<string>("AI_API_KEY")?.trim();
+    const key = this.apiKey();
     const provider = "AI";
     let endpoint: string | null = null;
     let valid = false;
@@ -527,7 +530,8 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     deadline = Date.now() + timeoutMs + 15_000,
   ): Promise<unknown> {
     const configuration = this.configuration();
-    if (!configuration.available || !configuration.endpoint)
+    const key = this.apiKey();
+    if (!configuration.available || !configuration.endpoint || !key)
       throw new ResumeAiError({ code: "configuration" });
     const budget = tokenBudget(instructions, input, schema, completion);
     if (!budget.fits) throw new ResumeAiError({ code: "input-limit" });
@@ -568,7 +572,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       signal: requestSignal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.config.getOrThrow<string>("AI_API_KEY").trim()}`,
+        Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
         model: this.configuration().model,
