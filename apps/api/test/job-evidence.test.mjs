@@ -77,7 +77,7 @@ test("tailoring reuses segmentation, retains metrics and rejects ambiguity after
 
 test("profile summaries may omit numbers but cannot invent metrics or borrow unselected evidence", () => {
   const document = globalThis.structuredClone(blankDocument);
-  document.content.summary = "Built 7 tools. Created 3 projects.";
+  document.content.summary = "Built 7 tools with React. Created 3 projects.";
   document.content.skills.push(
     ...["React", "Python"].map((name) => ({
       id: name,
@@ -91,9 +91,12 @@ test("profile summaries may omit numbers but cannot invent metrics or borrow uns
     prepare("Built 7 tools with React.").document.content.summary,
     "Built 7 tools with React.",
   );
-  assert.equal(
-    prepare("Created 7 tools using React.").document.content.summary,
-    "Created 7 tools using React.",
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 7 tools using React.",
+      "Created 7 tools using React.",
+      true,
+    ),
   );
   assert.throws(
     () => prepare("Built 12 tools with React."),
@@ -207,6 +210,159 @@ test("tailoring keeps metrics attached to their outcomes", () => {
   assert.doesNotThrow(() =>
     checkTailoring(testTools, "Built 7 dashboards.", true),
   );
+  const automated = "Built 3 automated test tools and 7 dashboards.";
+  for (const retained of [
+    "Built 3 automated test tools.",
+    "Built 7 dashboards.",
+  ])
+    assert.doesNotThrow(() => checkTailoring(automated, retained, true));
+  for (const object of [
+    "testing tools",
+    "automated testing tools",
+    "monitoring tools",
+  ])
+    assert.doesNotThrow(() =>
+      checkTailoring(
+        `Built 3 ${object} and 7 dashboards.`,
+        "Built 7 dashboards.",
+        true,
+      ),
+    );
+  const modified = "Built 3 tools and 7 dashboards with React.";
+  assert.doesNotThrow(() => checkTailoring(modified, modified, true));
+  assert.doesNotThrow(() => checkTailoring(modified, "Built 3 tools.", true));
+  const implicit = "Built 3 tools engineers use and 7 dashboards with React.";
+  const explicit =
+    "Built 3 tools that engineers use and 7 dashboards with React.";
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      `${implicit} ${explicit}`,
+      `${explicit} Built 3 tools engineers use.`,
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      modified + " Built 3 tools.",
+      "Built 3 tools. " + modified,
+      true,
+    ),
+  );
+  const mixedModifier =
+    "Built 3 tools and maintained 5 reports and 7 dashboards with React.";
+  assert.doesNotThrow(() =>
+    checkTailoring(mixedModifier, "Built 3 tools. Maintained 5 reports.", true),
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        mixedModifier,
+        mixedModifier + " Maintained 5 reports.",
+        true,
+      ),
+    /selected evidence/,
+  );
+  const teamOutcome =
+    "Managed 5 teams that designed 3 tools and tested 7 dashboards.";
+  assert.doesNotThrow(() => checkTailoring(teamOutcome, teamOutcome, true));
+  assert.throws(
+    () => checkTailoring(teamOutcome, "Tested 7 dashboards.", true),
+    /selected evidence/,
+  );
+  assert.throws(
+    () =>
+      checkTailoring(
+        "Built 3 tools if the team deployed 7 dashboards and I maintained 8 portals.",
+        "Maintained 8 portals.",
+        true,
+      ),
+    /selected evidence/,
+  );
+  for (const [source, unsupported] of [
+    ["Built 3 tools excluding dashboards and 7 reports.", "Built 7 reports."],
+    [
+      "Trained 5 engineers with disabilities.",
+      "Trained 5 engineers using disabilities.",
+    ],
+    ["Built 3 tools. Used React for reports.", "Built 3 tools with React."],
+    [
+      "Built 3 tools so other engineers could design reports and test 7 dashboards.",
+      "Tested 7 dashboards.",
+    ],
+    ["Built 1 tool supporting dashboards and 7 reports.", "Built 7 reports."],
+    [
+      "Trained 5 engineers maintaining reports and 7 dashboards.",
+      "Trained 7 dashboards.",
+    ],
+    ["Built 3 tools to test reports and 7 dashboards.", "Built 7 dashboards."],
+    [
+      "Built 3 tools after colleagues tested reports and 7 dashboards.",
+      "Built 7 dashboards.",
+    ],
+    [
+      "Built 3 tools for testing both reports and 7 dashboards.",
+      "Built 7 dashboards.",
+    ],
+    [
+      "Built 3 tools to test reports and maintain 7 dashboards.",
+      "Maintained 7 dashboards.",
+    ],
+  ]) {
+    assert.doesNotThrow(() => checkTailoring(source, source, true));
+    assert.throws(
+      () => checkTailoring(source, unsupported, true),
+      /selected evidence/,
+    );
+  }
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools and maintained 7 dashboards.",
+      "Maintained 7 dashboards.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools to test reports and maintained 7 dashboards.",
+      "Maintained 7 dashboards.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools to test reports and I maintained 7 dashboards.",
+      "Maintained 7 dashboards.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools to test reports and I cut 7 steps.",
+      "Cut 7 steps.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools that the team used and I maintained 7 dashboards.",
+      "Maintained 7 dashboards.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools that 7 teams used.",
+      "Built 3 tools 7 teams used.",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Reduced 3 queues to 1 and maintained 7 dashboards.",
+      "Maintained 7 dashboards.",
+      true,
+    ),
+  );
   const testToolsAndReports =
     "Built 3 test tools and maintained 5 reports and 7 dashboards.";
   assert.doesNotThrow(() =>
@@ -224,6 +380,23 @@ test("tailoring keeps metrics attached to their outcomes", () => {
     () => checkTailoring(mixed, "Built 7 dashboards.", true),
     /selected evidence/,
   );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Maintained 5 reports and 8 portals.",
+      "Maintained 8 portals.",
+      true,
+    ),
+  );
+  for (const nested of [
+    "Built 3 tools and maintained 5 reports with 7 dashboards and 8 portals.",
+    "Maintained 5 reports with dashboards and 8 portals.",
+  ]) {
+    assert.doesNotThrow(() => checkTailoring(nested, nested, true));
+    assert.throws(
+      () => checkTailoring(nested, "Maintained 8 portals.", true),
+      /selected evidence/,
+    );
+  }
   for (const ambiguous of [
     "Built 3 tools and maintained reports and 7 dashboards.",
     "Built 3 tools while 7 dashboards were maintained.",

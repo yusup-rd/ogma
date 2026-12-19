@@ -615,37 +615,105 @@ const claimActions = new Set(
     "build built create created developed maintained improved implemented authored reduced increased decreased cut raised lowered saved generated supported delivered managed lead led processed handled trained used worked monitored wrote designed tested deployed",
   ).map(tailoringTerm),
 );
-const quantifiedSummaryClaims = (signature: string) => {
+const claimModifiers = ["with", "using"];
+const relativeScope = new Set(words("that who whom whose which where when"));
+const conditionalScope = new Set(
+  words("if unless whether so exclude excluding except"),
+);
+const subordinateScope = new Set(
+  words(
+    "after although before because if once since unless until whereas whether",
+  ),
+);
+const objectBoundaries = new Set([
+  ...claimModifiers,
+  ...words(
+    "about across against among at between by during for from in of on over per through to under via within without",
+  ),
+]);
+const hasSubordinateScope = (part: string) =>
+  part
+    .split(" ")
+    .some(
+      (term) =>
+        relativeScope.has(term) ||
+        subordinateScope.has(term) ||
+        conditionalScope.has(term),
+    );
+const hasPurposeScope = (part: string) =>
+  part
+    .split(" ")
+    .some(
+      (term, index, terms) =>
+        (term === "to" || term === "for") &&
+        /^\p{L}/u.test(terms[index + 1] ?? ""),
+    );
+const hasParticipialScope = (part: string) =>
+  part
+    .split(/\s+/u)
+    .some(
+      (term, index, terms) =>
+        index > 1 &&
+        /^\p{L}+(?<!ed|ing)$/iu.test(terms[index - 1]) &&
+        /ing$/iu.test(term) &&
+        claimActions.has(
+          tailoringTerm(stem(term.toLowerCase().replace(/[^\p{L}]+$/u, ""))),
+        ),
+    );
+const quantifiedSummaryClaims = (signature: string, clause: string) => {
   const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
+  const rawParts = clause.split(/\s+(?:and|while)\s+/iu);
   const claims = [first];
-  const quantifiedAction = (part: string) => {
+  const counted = () => claims.filter((claim) => numbers(claim).length);
+  const whole = (retainClaims = false) => ({
+    complete: signature,
+    claims: retainClaims ? counted() : [],
+  });
+  const quantifiedAction = (part: string, raw: string) => {
     const [action, , ...object] = part.split(" ");
-    // The first word of a counted noun phrase can be a modifier, as in "test tools".
-    const modifier = /^\p{L}/u.test(object[1] ?? "") ? 1 : 0;
+    // Action-shaped words can modify the counted noun, as in "automated test tools".
     return claimActions.has(action) &&
       /^\S+ \p{Nd}+ \p{L}/u.test(part) &&
-      !object.slice(modifier).some((term) => claimActions.has(term))
+      numbers(part).length === 1 &&
+      !hasSubordinateScope(part) &&
+      !hasPurposeScope(part) &&
+      !hasParticipialScope(raw) &&
+      !object.some((term) => objectBoundaries.has(term))
       ? action
       : undefined;
   };
-  let sharedAction = quantifiedAction(first);
+  const firstAction = quantifiedAction(first, rawParts[0]);
+  let sharedAction = firstAction;
   for (let i = 0; i < rest.length; i += 2) {
     const connector = rest[i];
     const part = rest[i + 1];
+    const raw = rawParts[i / 2 + 1] ?? "";
     if (claimActions.has(part.split(" ")[0])) {
+      const prior = claims[claims.length - 1];
+      const startsPastAction =
+        /^(?:I\s+)?(?:\p{L}+ed|built|led|wrote)\b/iu.test(raw);
+      const explicitSubject = /^I\s+/iu.test(raw);
+      if (
+        prior.split(" ").some((term) => conditionalScope.has(term)) ||
+        (!explicitSubject &&
+          (hasSubordinateScope(prior) ||
+            hasParticipialScope(rawParts[i / 2] ?? ""))) ||
+        (!explicitSubject && hasPurposeScope(prior) && !startsPastAction)
+      )
+        return whole();
       claims.push(part);
-      sharedAction = quantifiedAction(part);
+      sharedAction = quantifiedAction(part, raw);
     } else if (
       connector === "and" &&
       sharedAction &&
       /^\p{Nd}+ \p{L}/u.test(part)
     ) {
       const claim = `${sharedAction} ${part}`;
-      if (!quantifiedAction(claim)) return [signature];
+      if (!quantifiedAction(claim, raw)) return whole(true);
       claims.push(claim);
-    } else return [signature];
+    } else return whole();
   }
-  return claims.filter((claim) => numbers(claim).length);
+  return { complete: undefined, claims: counted() };
 };
 
 const preservesTailoringMetrics = (
@@ -662,33 +730,84 @@ const preservesTailoringMetrics = (
   const signatures = (text: string) =>
     clauses(text.normalize("NFKC"))
       .filter((clause) => numbers(clause).length)
-      .flatMap((clause) => {
+      .map((clause) => {
         const signature = [...clause.matchAll(tokens)]
           .flatMap(([token]) =>
-            numbers(token)[0] === token
-              ? [token]
+            numbers(token)[0] === token ||
+            (summary && token.toLowerCase() === "using")
+              ? [token.toLowerCase()]
               : words(token).map(tailoringTerm),
           )
-          .filter((term) => !tailoringGrammar.has(term))
+          .filter(
+            (term) =>
+              !tailoringGrammar.has(term) ||
+              (summary && relativeScope.has(term)),
+          )
           .join(" ");
-        return summary ? quantifiedSummaryClaims(signature) : [signature];
+        if (!summary) return { complete: undefined, claims: [signature] };
+        const { complete, claims } = quantifiedSummaryClaims(signature, clause);
+        const matchSignature = (claim: string) =>
+          claim
+            .split(" ")
+            .filter((term) => term !== "that")
+            .join(" ");
+        return {
+          complete:
+            complete === undefined ? undefined : matchSignature(complete),
+          claims: claims.map(matchSignature),
+        };
       });
-  const remaining = signatures(before);
-  const modifiers = words("with using");
-  return signatures(after).every((proposed) => {
-    let match = remaining.indexOf(proposed);
-    if (match < 0 && summary)
-      match = remaining.findIndex(
-        (source) =>
-          numbers(source).length === numbers(proposed).length &&
-          modifiers.some((connector) =>
-            proposed.startsWith(`${source} ${connector} `),
-          ),
-      );
-    if (match < 0) return false;
-    remaining.splice(match, 1);
-    return true;
+  const evidenceGroups = signatures(before);
+  const proposals = signatures(after).flatMap(({ complete, claims }) =>
+    complete === undefined ? claims : [complete],
+  );
+  // Matching a whole clause consumes its component claims as well.
+  const unmatched = proposals.filter((proposed) => {
+    const completeOnly = evidenceGroups.findIndex(
+      (group) => group.complete === proposed && group.claims.length === 0,
+    );
+    const whole =
+      completeOnly >= 0
+        ? completeOnly
+        : evidenceGroups.findIndex((group) => group.complete === proposed);
+    if (whole < 0) return true;
+    evidenceGroups.splice(whole, 1);
+    return false;
   });
+  const evidenceClaims = evidenceGroups.flatMap(({ complete, claims }) =>
+    claims.length
+      ? claims.map((source) => ({ source, exact: complete !== undefined }))
+      : complete === undefined
+        ? []
+        : [{ source: complete, exact: false }],
+  );
+  const matches = unmatched.map((proposed) =>
+    evidenceClaims.flatMap(({ source, exact }, index) =>
+      source === proposed ||
+      (summary &&
+        !exact &&
+        numbers(source).length === numbers(proposed).length &&
+        claimModifiers.some((connector) =>
+          source.startsWith(`${proposed} ${connector} `),
+        ))
+        ? [index]
+        : [],
+    ),
+  );
+  const assigned = new Map<number, number>();
+  const assign = (proposal: number, visited: Set<number>): boolean => {
+    for (const index of matches[proposal]) {
+      if (visited.has(index)) continue;
+      visited.add(index);
+      const prior = assigned.get(index);
+      if (prior === undefined || assign(prior, visited)) {
+        assigned.set(index, proposal);
+        return true;
+      }
+    }
+    return false;
+  };
+  return matches.every((_, index) => assign(index, new Set()));
 };
 
 export function validateRewriteVocabulary(
