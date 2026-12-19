@@ -222,6 +222,25 @@ test("tailoring keeps metrics attached to their outcomes", () => {
     );
   }
   const external = "Built 3 tools (serving reports) and 7 dashboards.";
+  const internal = "Built 3 tools (serving reports and 7 dashboards).";
+  for (const summary of [false, true]) {
+    assert.throws(
+      () => checkTailoring(internal, external, summary),
+      /selected evidence/,
+    );
+    assert.throws(
+      () => checkTailoring(external, internal, summary),
+      /selected evidence/,
+    );
+  }
+  const withSupplement = "Built 3 tools with React (serving 7 dashboards).";
+  assert.doesNotThrow(() =>
+    checkTailoring(withSupplement, "Built 3 tools.", true),
+  );
+  assert.throws(
+    () => checkTailoring(withSupplement, "Built 7 dashboards.", true),
+    /selected evidence/,
+  );
   assert.doesNotThrow(() =>
     checkTailoring(external, "Built 7 dashboards.", true),
   );

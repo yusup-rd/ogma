@@ -582,12 +582,14 @@ const splitOutsideParentheses = (text: string, separator: RegExp) => {
     `[()]|(?:${separator.source})`,
     separator.flags + "g",
   );
-  for (const { 0: match, index } of text.matchAll(delimiters)) {
-    if (match === "(") depth++;
-    else if (match === ")") depth = Math.max(0, depth - 1);
+  for (const match of text.matchAll(delimiters)) {
+    const [textMatch, ...captured] = match;
+    const { index } = match;
+    if (textMatch === "(") depth++;
+    else if (textMatch === ")") depth = Math.max(0, depth - 1);
     else if (!depth) {
-      parts.push(text.slice(start, index));
-      start = index + match.length;
+      parts.push(text.slice(start, index), ...captured);
+      start = index + textMatch.length;
     }
   }
   return [...parts, text.slice(start)];
@@ -699,9 +701,13 @@ const hasParticipialScope = (part: string) =>
     );
 const hasParentheticalScope = (supplements: string[]) =>
   supplements.some((part) => /^\s*\p{L}+ing\b|\p{Nd}/iu.test(part));
-const quantifiedSummaryClaims = (signature: string, clause: string) => {
-  const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
-  const rawParts = clause.split(/\s+(?:and|while)\s+/iu);
+const quantifiedSummaryClaims = (
+  signature: string,
+  clause: string,
+  signatureOf: (text: string) => string,
+) => {
+  const rawParts = splitOutsideParentheses(clause, /\s+(and|while)\s+/iu);
+  const [first, ...rest] = rawParts.map(signatureOf);
   const claims = [first];
   const counted = () => claims.filter((claim) => numbers(claim).length);
   const whole = (retainClaims = false) => ({
@@ -726,7 +732,7 @@ const quantifiedSummaryClaims = (signature: string, clause: string) => {
   for (let i = 0; i < rest.length; i += 2) {
     const connector = rest[i];
     const part = rest[i + 1];
-    const raw = rawParts[i / 2 + 1] ?? "";
+    const raw = rawParts[i + 2] ?? "";
     if (claimActions.has(part.split(" ")[0])) {
       const prior = claims[claims.length - 1];
       const startsPastAction =
@@ -736,7 +742,7 @@ const quantifiedSummaryClaims = (signature: string, clause: string) => {
         prior.split(" ").some((term) => conditionalScope.has(term)) ||
         (!explicitSubject &&
           (hasSubordinateScope(prior) ||
-            hasParticipialScope(rawParts[i / 2] ?? ""))) ||
+            hasParticipialScope(rawParts[i] ?? ""))) ||
         (!explicitSubject && hasPurposeScope(prior) && !startsPastAction)
       )
         return whole();
@@ -762,13 +768,15 @@ const preservesTailoringMetrics = (
 ) => {
   if (!numbers(after).length) return true;
   const tokens = new RegExp(
-    `${numberPattern.source}|[\\p{L}][\\p{L}\\p{N}+#.-]*`,
+    `${numberPattern.source}|[()]|[\\p{L}][\\p{L}\\p{N}+#.-]*`,
     "gu",
   );
   const clauses = summary ? summaryClauses : tailoringClauses;
   const signatureOf = (clause: string) =>
     [...clause.matchAll(tokens)]
       .flatMap(([token]) =>
+        token === "(" ||
+        token === ")" ||
         numbers(token)[0] === token ||
         (summary && token.toLowerCase() === "using")
           ? [token.toLowerCase()]
@@ -784,14 +792,20 @@ const preservesTailoringMetrics = (
       .filter((clause) => numbers(clause).length)
       .map((clause) => {
         const signature = signatureOf(clause);
-        if (!summary) return { complete: undefined, claims: [signature] };
+        if (!summary)
+          return {
+            complete: undefined,
+            claims: [signature],
+            scoped: false,
+            strictClaims: true,
+          };
         const [main, ...supplements] = parentheticalParts(clause);
         const scoped = hasParentheticalScope(supplements);
         // The supplement matches only as part of the full text. The main
         // clause can also support independent claims outside the parentheses.
         const { complete, claims } = scoped
-          ? quantifiedSummaryClaims(signatureOf(main), main)
-          : quantifiedSummaryClaims(signature, clause);
+          ? quantifiedSummaryClaims(signatureOf(main), main, signatureOf)
+          : quantifiedSummaryClaims(signature, clause, signatureOf);
         const matchSignature = (claim: string) =>
           claim
             .split(" ")
@@ -804,6 +818,8 @@ const preservesTailoringMetrics = (
               ? undefined
               : matchSignature(complete),
           claims: claims.map(matchSignature),
+          scoped,
+          strictClaims: complete !== undefined,
         };
       });
   const evidenceGroups = signatures(before);
@@ -812,15 +828,19 @@ const preservesTailoringMetrics = (
   );
   const consumed = new Set<number>();
   const supportedByClaims = (pending: string[]) => {
-    const evidenceClaims = evidenceGroups.flatMap(({ complete, claims }, i) => {
-      if (consumed.has(i)) return [];
-      if (claims.length)
-        return claims.map((source) => ({
-          source,
-          exact: complete !== undefined,
-        }));
-      return complete === undefined ? [] : [{ source: complete, exact: false }];
-    });
+    const evidenceClaims = evidenceGroups.flatMap(
+      ({ complete, claims, scoped, strictClaims }, i) => {
+        if (consumed.has(i)) return [];
+        if (claims.length)
+          return claims.map((source) => ({
+            source,
+            exact: strictClaims,
+          }));
+        return complete === undefined
+          ? []
+          : [{ source: complete, exact: scoped }];
+      },
+    );
     const matches = pending.map((proposed) =>
       evidenceClaims.flatMap(({ source, exact }, index) =>
         source === proposed ||
@@ -870,7 +890,8 @@ const preservesTailoringMetrics = (
     const tried = new Set<string>();
     for (const group of groups) {
       if (consumed.has(group)) continue;
-      const signature = JSON.stringify(evidenceGroups[group].claims);
+      const { claims, strictClaims } = evidenceGroups[group];
+      const signature = JSON.stringify([claims, strictClaims]);
       if (tried.has(signature)) continue;
       tried.add(signature);
       consumed.add(group);
