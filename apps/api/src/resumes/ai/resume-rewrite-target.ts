@@ -558,6 +558,21 @@ const words = (text: string) =>
   (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
     stem(word.replace(/^[.-]+|[.-]+$/g, "")),
   );
+const parentheticalParts = (text: string) => {
+  if (!text.includes("(")) return [text];
+  const parts = [""];
+  const opened = [0];
+  let start = 0;
+  for (const { 0: bracket, index } of text.matchAll(/[()]/gu)) {
+    if (bracket === ")" && opened.length === 1) continue;
+    parts[opened[opened.length - 1]] += text.slice(start, index) + " ";
+    start = index + 1;
+    if (bracket === "(") opened.push(parts.push("") - 1);
+    else opened.pop();
+  }
+  parts[opened[opened.length - 1]] += text.slice(start);
+  return parts;
+};
 const splitOutsideParentheses = (text: string, separator: RegExp) => {
   if (!text.includes("(")) return text.split(separator);
   const parts: string[] = [];
@@ -609,7 +624,9 @@ const tailoringClauses = (text: string) =>
 // cspell:ignore didn doesn wasn weren
 const negation =
   /(?<!\p{L})(?:no|none|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
-const isNegativeClause = (clause: string) => clause.search(negation) >= 0;
+const hasNegation = (clause: string) => clause.search(negation) >= 0;
+const isNegativeClause = (clause: string) =>
+  hasNegation(parentheticalParts(clause)[0]);
 const summaryClauses = (text: string) =>
   tailoringClauses(text).flatMap((clause) =>
     splitOutsideParentheses(clause, /\bwhile\b/iu).flatMap((part) => {
@@ -680,20 +697,9 @@ const hasParticipialScope = (part: string) =>
         /^\p{L}+(?<!ed|ing)[^\p{L}]*$/iu.test(terms[index - 1]) &&
         /^\p{L}+ing[^\p{L}]*$/iu.test(term),
     );
-const hasParentheticalScope = (clause: string) => {
-  if (!clause.includes("(")) return false;
-  if (/\(\s*\p{L}+ing\b/iu.test(clause)) return true;
-  let depth = 0;
-  for (const [term] of clause.matchAll(/[()]|\p{Nd}+/gu)) {
-    if (term === "(") depth++;
-    else if (term === ")") depth = Math.max(0, depth - 1);
-    else if (depth) return true;
-  }
-  return false;
-};
+const hasParentheticalScope = (supplements: string[]) =>
+  supplements.some((part) => /^\s*\p{L}+ing\b|\p{Nd}/iu.test(part));
 const quantifiedSummaryClaims = (signature: string, clause: string) => {
-  // Splitting the normalized text would promote conjunctions inside a supplement.
-  if (hasParentheticalScope(clause)) return { complete: signature, claims: [] };
   const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
   const rawParts = clause.split(/\s+(?:and|while)\s+/iu);
   const claims = [first];
@@ -760,33 +766,43 @@ const preservesTailoringMetrics = (
     "gu",
   );
   const clauses = summary ? summaryClauses : tailoringClauses;
+  const signatureOf = (clause: string) =>
+    [...clause.matchAll(tokens)]
+      .flatMap(([token]) =>
+        numbers(token)[0] === token ||
+        (summary && token.toLowerCase() === "using")
+          ? [token.toLowerCase()]
+          : words(token).map(tailoringTerm),
+      )
+      .filter(
+        (term) =>
+          !tailoringGrammar.has(term) || (summary && relativeScope.has(term)),
+      )
+      .join(" ");
   const signatures = (text: string) =>
     clauses(text.normalize("NFKC"))
       .filter((clause) => numbers(clause).length)
       .map((clause) => {
-        const signature = [...clause.matchAll(tokens)]
-          .flatMap(([token]) =>
-            numbers(token)[0] === token ||
-            (summary && token.toLowerCase() === "using")
-              ? [token.toLowerCase()]
-              : words(token).map(tailoringTerm),
-          )
-          .filter(
-            (term) =>
-              !tailoringGrammar.has(term) ||
-              (summary && relativeScope.has(term)),
-          )
-          .join(" ");
+        const signature = signatureOf(clause);
         if (!summary) return { complete: undefined, claims: [signature] };
-        const { complete, claims } = quantifiedSummaryClaims(signature, clause);
+        const [main, ...supplements] = parentheticalParts(clause);
+        const scoped = hasParentheticalScope(supplements);
+        // The supplement matches only as part of the full text. The main
+        // clause can also support independent claims outside the parentheses.
+        const { complete, claims } = scoped
+          ? quantifiedSummaryClaims(signatureOf(main), main)
+          : quantifiedSummaryClaims(signature, clause);
         const matchSignature = (claim: string) =>
           claim
             .split(" ")
             .filter((term) => term !== "that")
             .join(" ");
         return {
-          complete:
-            complete === undefined ? undefined : matchSignature(complete),
+          complete: scoped
+            ? matchSignature(signature)
+            : complete === undefined
+              ? undefined
+              : matchSignature(complete),
           claims: claims.map(matchSignature),
         };
       });
@@ -881,9 +897,14 @@ export function validateRewriteVocabulary(
       : tailoring === "passage"
         ? tailoringClauses(text)
         : text.split(/[,;!?]|\.(?=\s|$)/u);
-  const negativeClaims = (text: string) =>
-    clauses(text)
-      .filter(isNegativeClause)
+  const polarityClauses = (text: string) =>
+    tailoring ? clauses(text).flatMap(parentheticalParts) : clauses(text);
+  const negativeClaims = (text: string, mainOnly = false) =>
+    (mainOnly
+      ? clauses(text).map((clause) => parentheticalParts(clause)[0])
+      : polarityClauses(text)
+    )
+      .filter(hasNegation)
       .map((clause) => words(clause).join(" "));
   const originalNegative = negativeClaims(before);
   const proposedNegative = negativeClaims(after);
@@ -895,11 +916,11 @@ export function validateRewriteVocabulary(
         words(clause.replace(negation, ""))
           .filter((word) => !tailoringGrammar.has(word))
           .map(tailoringTerm);
-      const sourceNegative = clauses(before)
-        .filter(isNegativeClause)
+      const sourceNegative = polarityClauses(before)
+        .filter(hasNegation)
         .flatMap((clause) => clause.split(/\b(?:and|or)\b/iu).map(terms));
-      const sourcePositive = clauses(before)
-        .filter((clause) => !isNegativeClause(clause))
+      const sourcePositive = polarityClauses(before)
+        .filter((clause) => !hasNegation(clause))
         .map(terms);
       const positiveClaims = new Set(
         sourcePositive.map((source) => source.join(" ")),
@@ -912,8 +933,8 @@ export function validateRewriteVocabulary(
       const restrictedTerms = new Set(
         sourceNegative.flat().filter((term) => !supportedTerms.has(term)),
       );
-      return clauses(after)
-        .filter((clause) => !isNegativeClause(clause))
+      return polarityClauses(after)
+        .filter((clause) => !hasNegation(clause))
         .some((clause) => {
           if (positiveClaims.has(terms(clause).join(" "))) return false;
           return clause.split(/\b(?:and|while)\b/iu).some((part) => {
@@ -930,12 +951,13 @@ export function validateRewriteVocabulary(
           });
         });
     })();
-  if (
-    promotedNegative ||
-    (tailoring === "summary"
-      ? !contains(originalNegative, proposedNegative)
-      : originalNegative.join("|") !== proposedNegative.join("|"))
-  )
+  const changesNegation = tailoring
+    ? !contains(originalNegative, proposedNegative) ||
+      (tailoring === "passage" &&
+        negativeClaims(before, true).join("|") !==
+          negativeClaims(after, true).join("|"))
+    : originalNegative.join("|") !== proposedNegative.join("|");
+  if (promotedNegative || changesNegation)
     throw new RewriteNeedsDetailsError(
       "The suggestion changes a negative statement. Please confirm what you did or did not do.",
       "negative-claim",
