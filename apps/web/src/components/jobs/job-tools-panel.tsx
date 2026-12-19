@@ -109,6 +109,7 @@ export const JobToolsPanel = ({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
   const running = useRef(false);
+  const pendingAttachments = useRef(new Map<string, string>());
   const liveChoice = useRef(choice);
   useLayoutEffect(() => {
     liveChoice.current = choice;
@@ -448,18 +449,39 @@ export const JobToolsPanel = ({
               : "No further supported changes found. Review the current CV.",
           );
         }
-      } else if (
-        action === "copy" ||
-        action === "recoverCopy" ||
-        action === "attach"
-      ) {
-        await requestJobs(path, identity, mutation);
-        if (action === "attach") {
-          await client.cancelQueries({ queryKey: queryKeys.jobs });
-          await client.invalidateQueries({ queryKey: queryKeys.jobs });
-          onAttached();
-          return;
+      } else if (action === "attach" && draft) {
+        const key = `ogma:attachment:${job.id}:${draft}`;
+        let attemptId = pendingAttachments.current.get(key);
+        try {
+          attemptId ??= identity.shape.id.safeParse(
+            sessionStorage.getItem(key),
+          ).data;
+        } catch {
+          // Keep the attempt in memory when session storage is unavailable.
         }
+        attemptId ??= crypto.randomUUID();
+        pendingAttachments.current.set(key, attemptId);
+        try {
+          sessionStorage.setItem(key, attemptId);
+        } catch {
+          /* In-memory retry remains available. */
+        }
+        await requestJobs(path, identity, {
+          ...mutation,
+          body: { ...mutation.body, attemptId },
+        });
+        pendingAttachments.current.delete(key);
+        try {
+          sessionStorage.removeItem(key);
+        } catch {
+          /* Storage is optional. */
+        }
+        await client.cancelQueries({ queryKey: queryKeys.jobs });
+        await client.invalidateQueries({ queryKey: queryKeys.jobs });
+        onAttached();
+        return;
+      } else if (action === "copy" || action === "recoverCopy") {
+        await requestJobs(path, identity, mutation);
         await refreshCopies();
         setStatus("Saved in Resumes.");
       } else {

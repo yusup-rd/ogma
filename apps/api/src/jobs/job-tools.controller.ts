@@ -14,12 +14,7 @@ import {
   StreamableFile,
   UnauthorizedException,
 } from "@nestjs/common";
-import {
-  createHmac,
-  randomBytes,
-  randomUUID,
-  timingSafeEqual,
-} from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { prepareProfile, profileEntries } from "./job-profile";
 import { z } from "zod";
 import {
@@ -33,12 +28,11 @@ import { DocumentPrototypeService } from "../document-prototype/document-prototy
 import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { aiFailure } from "../resumes/ai/resume-ai-errors";
 import {
-  assertCurrentMaterialSource,
-  assertCurrentTailoringLetter,
+  assertCurrentLetterSource,
+  attachTailoredResume,
   copyTailoredResume,
   workspace,
   record,
-  jsonObject,
 } from "./job-materials";
 import { compare, generate, recommended } from "./job-fit";
 import { evidence, tailored } from "./job-evidence";
@@ -67,7 +61,10 @@ const operation = z.object({
   selected: z.array(z.int().nonnegative()).max(453).default([]),
   comparisonIds: z.array(z.uuid()).min(1).optional(),
 });
-const input = operation.extend({ approval: z.string().max(80).optional() });
+const input = operation.extend({
+  approval: z.string().max(80).optional(),
+  attemptId: z.uuid().optional(),
+});
 const providerActions = new Set(["compare", "letter", "tailor"]);
 const localApprovalKey = randomBytes(32);
 const approvalLifetime = 5 * 60_000;
@@ -137,8 +134,8 @@ export class JobToolsController {
       ].includes(request.source)
     )
       throw new NotFoundException();
-    if (request.action === "tailor")
-      assertCurrentTailoringLetter(view, request.source);
+    if (request.action !== "compare")
+      assertCurrentLetterSource(view, request.source);
     const expiresAt = Date.now() + approvalLifetime;
     return {
       approval: `${expiresAt}.${approvalSignature(job.ownerId, id, request, expiresAt).toString("hex")}`,
@@ -152,7 +149,7 @@ export class JobToolsController {
   ) {
     const parsed = input.safeParse(body);
     if (!parsed.success) throw new BadRequestException();
-    const { approval, ...request } = parsed.data;
+    const { approval, attemptId, ...request } = parsed.data;
     const { action, source, token, text, instructions, passage, changes } =
       request;
     const w = await this.load(req, id);
@@ -164,11 +161,12 @@ export class JobToolsController {
       source &&
       source !== "profile";
     if (
-      (token !== view.token &&
+      action !== "attach" &&
+      ((token !== view.token &&
         !(
           usesIndependentSource && token.split(".")[0] === w.storedSourceToken
         )) ||
-      (job.archived && !["pdf", "resume"].includes(action))
+        (job.archived && !["pdf", "resume"].includes(action)))
     )
       throw new ConflictException();
     const config = this.ai.configuration();
@@ -217,11 +215,15 @@ export class JobToolsController {
         )
       )
         throw new ConflictException();
-      if (action === "tailor") assertCurrentTailoringLetter(view, source);
+      if (action !== "compare") assertCurrentLetterSource(view, source);
       if (this.running.has(ownerId)) throw new ConflictException();
       this.running.add(ownerId);
     }
     try {
+      if (action === "attach") {
+        if (!source || !attemptId) throw new BadRequestException();
+        return await attachTailoredResume(this.db, w, source, token, attemptId);
+      }
       if (action === "copy" || action === "recoverCopy") {
         if (previous?.view.kind !== "tailor") throw new BadRequestException();
         return await this.db.$transaction((tx) =>
@@ -449,44 +451,6 @@ export class JobToolsController {
           title,
           changes,
         });
-      }
-      if (previous?.view.kind !== "tailor") throw new BadRequestException();
-      if (action === "attach") {
-        if (!view.history.some((m) => m.id === previous.view.id && !m.stale))
-          throw new ConflictException();
-        return await this.db.$transaction(
-          async (tx) => {
-            const updated = await tx.job.updateMany({
-              where: {
-                id,
-                ownerId,
-                revision: job.revision,
-                creationId: job.creationId,
-                archived: false,
-              },
-              data: { revision: { increment: 1 } },
-            });
-            if (!updated.count) throw new ConflictException();
-            await assertCurrentMaterialSource(tx, ownerId, previous, saved);
-            return tx.jobSubmission.create({
-              data: {
-                id: randomUUID(),
-                jobId: id,
-                jobRevision: job.revision + 1,
-                checkpointName: title,
-                resumeTitle: title,
-                draftRevision: previous.view.version,
-                document: jsonObject(cv.document),
-                resolved: jsonObject(cv.resolved),
-                layoutVersion: 1,
-                ...posting,
-                postingUrl: job.postingUrl,
-              },
-              select: { id: true },
-            });
-          },
-          { isolationLevel: "ReadCommitted" },
-        );
       }
       throw new BadRequestException();
     } catch (error) {

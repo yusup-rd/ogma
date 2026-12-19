@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import {
   jobToolsSchema,
+  jobDocumentTitle,
   materialSchema,
   type Candidate,
   type JobMaterial,
@@ -406,7 +407,7 @@ export async function workspace(
 }
 export type Workspace = Awaited<ReturnType<typeof workspace>>;
 
-export function assertCurrentTailoringLetter(
+export function assertCurrentLetterSource(
   view: Workspace["view"],
   source?: string,
 ) {
@@ -414,6 +415,81 @@ export function assertCurrentTailoringLetter(
     view.history.some((m) => m.id === source && m.kind === "letter" && m.stale)
   )
     throw new ConflictException();
+}
+
+export async function attachTailoredResume(
+  db: DatabaseService,
+  w: Workspace,
+  source: string,
+  token: string,
+  attemptId: string,
+) {
+  const { job, view, saved, posting } = w;
+  return db.$transaction(
+    async (tx) => {
+      const acknowledge = async () => {
+        const previous = await tx.jobSubmission.findUnique({
+          where: {
+            jobId_attemptId: { jobId: job.id, attemptId },
+            job: { ownerId: job.ownerId, creationId: job.creationId },
+          },
+          select: { id: true, materialOriginId: true },
+        });
+        if (!previous) return;
+        if (previous.materialOriginId !== source) throw new ConflictException();
+        return { id: previous.id };
+      };
+      const acknowledged = await acknowledge();
+      if (acknowledged) return acknowledged;
+      const material = saved.find(
+        (m) => m.view.id === source && m.view.kind === "tailor",
+      );
+      if (
+        job.archived ||
+        token !== view.token ||
+        !material ||
+        !view.history.some((m) => m.id === source && !m.stale)
+      )
+        throw new ConflictException();
+      const updated = await tx.job.updateMany({
+        where: {
+          id: job.id,
+          ownerId: job.ownerId,
+          revision: job.revision,
+          creationId: job.creationId,
+          archived: false,
+        },
+        data: { revision: { increment: 1 } },
+      });
+      if (!updated.count) {
+        const committed = await acknowledge();
+        if (committed) return committed;
+        throw new ConflictException();
+      }
+      await assertCurrentMaterialSource(tx, job.ownerId, material, saved);
+      const cv = evidence(material.document);
+      const title = jobDocumentTitle(material.view.title, job.company);
+      return tx.jobSubmission.create({
+        data: {
+          id: randomUUID(),
+          jobId: job.id,
+          jobRevision: job.revision + 1,
+          materialOriginId: source,
+          attemptId,
+          checkpointName: title,
+          resumeTitle: title,
+          draftRevision: material.view.version,
+          document: jsonObject(cv.document),
+          resolved: jsonObject(cv.resolved),
+          layoutVersion: 1,
+          ...posting,
+          postingUrl: job.postingUrl,
+        },
+        select: { id: true },
+      });
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
 }
 
 export async function copyTailoredResume(
@@ -570,7 +646,7 @@ export async function record(
           (m) => m.view.kind === "letter" && m.view.id === view.source,
         );
         if (letter) {
-          assertCurrentTailoringLetter(w.view, letter.view.id);
+          assertCurrentLetterSource(w.view, letter.view.id);
           await assertCurrentMaterialSource(tx, job.ownerId, letter, w.saved);
         }
         const copy = await tx.resume.create({

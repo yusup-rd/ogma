@@ -178,6 +178,8 @@ model JobSubmission {
   jobRevision        Int?              @map("job_revision")
   checkpointId       String?           @map("checkpoint_id") @db.Uuid
   checkpointOriginId String?           @map("checkpoint_origin_id") @db.Uuid
+  materialOriginId   String?           @map("material_origin_id") @db.Uuid
+  attemptId          String?           @map("attachment_attempt_id") @db.Uuid
   resumeId           String?           @map("resume_id") @db.Uuid
   checkpointName     String            @map("checkpoint_name")
   resumeTitle        String            @map("resume_title")
@@ -195,6 +197,7 @@ model JobSubmission {
   resume             Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
 
   @@unique([jobId, jobRevision])
+  @@unique([jobId, attemptId])
   @@index([jobId, createdAt])
   @@index([checkpointId])
   @@index([resumeId])

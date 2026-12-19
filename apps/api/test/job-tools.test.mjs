@@ -87,6 +87,7 @@ async function fixture(work, initialSummary = summary) {
         ...(action === "compare" && {
           comparisonIds: current.comparisonCandidates.map((c) => c.id),
         }),
+        ...(action === "attach" && { attemptId: randomUUID() }),
         ...options,
       };
       const approval = ["compare", "letter", "tailor"].includes(action)
@@ -214,7 +215,7 @@ test(
 );
 
 test(
-  "tailoring rejects stale letter evidence before contacting the provider",
+  "tailoring and refinement reject stale letter evidence before contacting the provider",
   { skip: !database },
   async () => {
     const { ContentLibraryService } =
@@ -247,6 +248,13 @@ test(
         token: (await read()).token,
       };
       const approval = await tools.consent(request, id, body);
+      const refinement = {
+        ...body,
+        action: "letter",
+        text: letter.text,
+        instructions: "Make it concise.",
+      };
+      const refinementApproval = await tools.consent(request, id, refinement);
       let providerCalls = 0;
       ai.structuredResponse = async () => {
         providerCalls++;
@@ -259,12 +267,12 @@ test(
         tools.run(request, id, { ...body, ...approval }),
         status(409),
       );
-      assert.equal(providerCalls, 0);
-      assert.equal(
-        (await run("letter", { source: letter.id })).text,
-        "Revised letter.",
+      await assert.rejects(tools.consent(request, id, refinement), status(409));
+      await assert.rejects(
+        tools.run(request, id, { ...refinement, ...refinementApproval }),
+        status(409),
       );
-      assert.equal(providerCalls, 1);
+      assert.equal(providerCalls, 0);
     });
   },
 );
@@ -624,6 +632,7 @@ test(
         );
         const attachment = {
           action: "attach",
+          attemptId: randomUUID(),
           source: saved.id,
           token: hiddenProfile.token,
         };
@@ -940,12 +949,51 @@ test(
       await assert.rejects(
         controller.run({ ownerId }, id, {
           action: "attach",
+          attemptId: randomUUID(),
           source: draft.id,
           token: (await read()).token,
         }),
         status(409),
       );
       assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 0);
+    });
+  },
+);
+
+test(
+  "tailored attachment retries return the original submission",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ db, id, ownerId, read, run, source, tools }) => {
+      const proposal = {
+        source,
+        changes: [{ index: 0, before: summary, after }],
+      };
+      const draft = await run("saveTailor", proposal);
+      const other = await run("saveTailor", proposal);
+      const token = (await read()).token;
+      const request = { ownerId };
+      const attempt = {
+        action: "attach",
+        source: draft.id,
+        token,
+        attemptId: draft.id,
+      };
+      const [first, retry] = await Promise.all([
+        tools.run(request, id, attempt),
+        tools.run(request, id, attempt),
+      ]);
+      assert.notEqual(first.id, draft.id);
+      assert.deepEqual(retry, first);
+      assert.deepEqual(await tools.run(request, id, attempt), first);
+      await assert.rejects(
+        run("attach", { source: other.id, attemptId: attempt.attemptId }),
+        status(409),
+      );
+      assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 1);
+      const later = await run("attach", { source: draft.id });
+      assert.notEqual(later.id, first.id);
+      assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 2);
     });
   },
 );
@@ -1291,6 +1339,7 @@ test(
         await assert.rejects(
           controller.run({ ownerId }, id, {
             action: "attach",
+            attemptId: randomUUID(),
             source: draft.id,
             token,
           }),
@@ -1400,6 +1449,7 @@ test(
         const controller = new tools.constructor(paused, ai, tools.documents);
         const attach = controller.run({ ownerId }, id, {
           action: "attach",
+          attemptId: randomUUID(),
           source: draft.id,
           token,
         });
