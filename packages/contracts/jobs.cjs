@@ -109,6 +109,7 @@ const candidateSchema = z.object({
   title: z.string(),
   revision: z.int(),
   lines: z.array(z.string()),
+  sourceKind: z.enum(["live", "saved"]).optional(),
   fit: fitSchema.optional(),
   recommended: z.boolean().optional(),
 });
@@ -130,6 +131,7 @@ const jobToolsSchema = z.object({
   token: z.string(),
   version: z.int(),
   candidates: z.array(candidateSchema),
+  comparisonCandidates: z.array(candidateSchema).optional(),
   history: z.array(materialSchema),
 });
 // Keep both parts visible within the resume editor's 80-character limit.

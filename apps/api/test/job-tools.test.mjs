@@ -808,6 +808,158 @@ test(
   },
 );
 
+test(
+  "attachment rechecks CV evidence inherited through saved letters",
+  { skip: !database },
+  async () => {
+    await fixture(
+      async ({ db, id, ownerId, source, ai, tools, run, read, resumes }) => {
+        const letter = await run("saveLetter", {
+          source,
+          text: "First letter.",
+        });
+        const revised = await run("saveLetter", {
+          source: letter.id,
+          text: "Revised letter.",
+        });
+        let unrelated = await resumes.create(
+          ownerId,
+          revised.id,
+          "Unrelated CV",
+        );
+        unrelated = await resumes.save(
+          ownerId,
+          unrelated.id,
+          unrelated.draftRevision,
+          unrelated.title,
+          {
+            ...unrelated.document,
+            content: { ...unrelated.document.content, summary: neighbor },
+          },
+        );
+        ai.structuredResponse = async (_, __, ___, name) => {
+          assert.equal(name, "job_fit");
+          return {
+            requirements: [0, 1].map((passage) => ({
+              passage,
+              required: true,
+              results: { cv1: "-" },
+            })),
+            edits: [],
+          };
+        };
+        const comparison = await run("compare", {
+          comparisonIds: [unrelated.id],
+        });
+        assert.equal(comparison.candidates[0].id, unrelated.id);
+        assert.ok(
+          comparison.candidates[0].lines.some((line) =>
+            line.includes(neighbor),
+          ),
+        );
+        const draft = await run("saveTailor", {
+          source: revised.id,
+          changes: [{ index: 0, before: summary, after }],
+        });
+        await resumes.setArchived(
+          ownerId,
+          unrelated.id,
+          true,
+          unrelated.draftRevision,
+        );
+        assert.equal(
+          (await read()).history.find((m) => m.id === draft.id).stale,
+          false,
+        );
+        const attached = await run("attach", { source: draft.id });
+        assert.ok(attached.id);
+        const collision = await resumes.create(
+          ownerId,
+          draft.id,
+          "Another unrelated CV",
+        );
+        const workspace = await read();
+        const draftCandidates = workspace.candidates.filter(
+          (c) => c.id === draft.id,
+        );
+        assert.equal(draftCandidates.length, 1);
+        assert.ok(
+          workspace.comparisonCandidates.some(
+            (c) => c.id === draft.id && c.title === collision.title,
+          ),
+        );
+        assert.ok(
+          draftCandidates[0].lines.some((line) => line.includes(after)),
+        );
+        const draftLetter = await run("saveLetter", {
+          source: draft.id,
+          text: "Draft letter.",
+        });
+        await resumes.setArchived(
+          ownerId,
+          collision.id,
+          true,
+          collision.draftRevision,
+        );
+        assert.equal(
+          (await read()).history.find((m) => m.id === draftLetter.id).stale,
+          false,
+        );
+        const token = (await read()).token;
+        const cv = await resumes.get(ownerId, source);
+        const before = await db.job.findUniqueOrThrow({ where: { id } });
+        const changedDuringAttach = db.$extends({
+          query: {
+            job: {
+              async updateMany({ args, query }) {
+                await resumes.save(
+                  ownerId,
+                  source,
+                  cv.draftRevision,
+                  cv.title,
+                  {
+                    ...cv.document,
+                    content: { ...cv.document.content, summary: neighbor },
+                  },
+                );
+                return query(args);
+              },
+            },
+          },
+        });
+        const controller = new tools.constructor(
+          changedDuringAttach,
+          ai,
+          tools.documents,
+        );
+        await assert.rejects(
+          controller.run({ ownerId }, id, {
+            action: "attach",
+            source: draft.id,
+            token,
+          }),
+          status(409),
+        );
+        assert.deepEqual(
+          await db.jobSubmission.findMany({
+            where: { jobId: id },
+            select: { id: true },
+          }),
+          [attached],
+        );
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: { id } })).revision,
+          before.revision,
+        );
+        assert.equal(
+          (await read()).history.find((m) => m.id === draft.id).stale,
+          true,
+        );
+      },
+    );
+  },
+);
+
 async function waitForEvidenceWriters(db, count) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const [locks] = await db.$queryRaw`

@@ -146,9 +146,9 @@ export class JobToolsController {
     try {
       if (action === "compare") {
         const ids = parsed.data.comparisonIds;
-        const active = view.candidates
-          .slice(0, w.activeCount)
-          .filter((c) => !ids || ids.includes(c.id));
+        const active = w.comparisonCandidates.filter(
+          (c) => !ids || ids.includes(c.id),
+        );
         if (!active.length || (ids && ids.length !== active.length))
           throw new BadRequestException();
         const current = view.history.find(
@@ -182,11 +182,13 @@ export class JobToolsController {
           source: "",
           title: "Job Match",
           totalCandidates:
-            active.length < w.activeCount ? w.activeCount : undefined,
+            active.length < w.comparisonCandidates.length
+              ? w.comparisonCandidates.length
+              : undefined,
           candidates: active.map((c, i) => ({
             ...c,
             fit: fits[i],
-            recommended: i === winner,
+            recommended: i === winner && !w.reservedSourceIds.has(c.id),
           })),
         });
       }
@@ -389,7 +391,7 @@ export class JobToolsController {
               data: { revision: { increment: 1 } },
             });
             if (!updated.count) throw new ConflictException();
-            await assertCurrentAttachmentSource(tx, ownerId, previous);
+            await assertCurrentAttachmentSource(tx, ownerId, previous, saved);
             return tx.jobSubmission.create({
               data: {
                 id: randomUUID(),

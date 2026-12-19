@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from "@nestjs/common";
 import {
   jobToolsSchema,
   materialSchema,
+  type Candidate,
   type JobMaterial,
 } from "@ogma/contracts/jobs";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
@@ -42,6 +43,7 @@ const stored = z.object({
   description: z.string(),
   fingerprint: z.string(),
   activeFingerprint: z.string().optional(),
+  comparisonEligibility: z.string().optional(),
   engine: z.string(),
 });
 
@@ -88,33 +90,51 @@ export async function assertCurrentAttachmentSource(
   tx: Prisma.TransactionClient,
   ownerId: string,
   material: z.infer<typeof stored>,
+  saved: readonly z.infer<typeof stored>[],
 ) {
-  const baseId = (material.profileInputs?.base ?? material.sourceSnapshot)?.id;
-  if (baseId) await lockEvidenceWrites(tx, ownerId, "resumes", "exclusive");
-  if (material.view.source === "profile")
+  // Saved tailored CVs are independent snapshots. Letters inherit their source's freshness.
+  const letters = new Map(
+    saved.filter((m) => m.view.kind === "letter").map((m) => [m.view.id, m]),
+  );
+  const chain = [material];
+  for (let current = material; ;) {
+    const prior = letters.get(current.view.source);
+    if (!prior || prior.view.version >= current.view.version) break;
+    chain.push(prior);
+    current = prior;
+  }
+  const inputs = chain.map((m) => ({
+    material: m,
+    baseId: (m.profileInputs?.base ?? m.sourceSnapshot)?.id,
+  }));
+  if (inputs.some(({ baseId }) => baseId))
+    await lockEvidenceWrites(tx, ownerId, "resumes", "exclusive");
+  if (chain.some((m) => m.view.source === "profile"))
     await lockEvidenceWrites(tx, ownerId, "library", "exclusive");
-  const resume = baseId
-    ? await tx.resume.findUnique({
-        where: { id: baseId, ownerId, archivedAt: null },
-        select: {
-          id: true,
-          draftRevision: true,
-          createdAt: true,
-          document: true,
-        },
-      })
-    : undefined;
-  const current = resume ? snapshotResume(resume) : undefined;
-  if (
-    !(await hasCurrentSource(material, current, () =>
-      profileRows(
-        tx,
-        ownerId,
-        resume ? resumeDocumentSchema.parse(resume.document) : undefined,
-      ),
-    ))
-  )
-    throw new ConflictException();
+  for (const { material, baseId } of inputs) {
+    const resume = baseId
+      ? await tx.resume.findUnique({
+          where: { id: baseId, ownerId, archivedAt: null },
+          select: {
+            id: true,
+            draftRevision: true,
+            createdAt: true,
+            document: true,
+          },
+        })
+      : undefined;
+    const current = resume ? snapshotResume(resume) : undefined;
+    if (
+      !(await hasCurrentSource(material, current, () =>
+        profileRows(
+          tx,
+          ownerId,
+          resume ? resumeDocumentSchema.parse(resume.document) : undefined,
+        ),
+      ))
+    )
+      throw new ConflictException();
+  }
 }
 
 export async function workspace(
@@ -145,12 +165,23 @@ export async function workspace(
   const documentEngine = hash([2, configuration]);
   const fingerprint = hash(posting);
   const saved = job.materials.map((m) => stored.parse(m.payload));
+  const current = job.submissions[0];
+  const reservedSourceIds = new Set(
+    saved
+      .filter(
+        (m) =>
+          m.view.kind === "letter" ||
+          (m.view.kind === "tailor" && m.fingerprint === fingerprint),
+      )
+      .map((m) => m.view.id),
+  );
+  if (current) reservedSourceIds.add(current.id);
   const resumes = await db.resume.findMany({
     where: { ownerId, archivedAt: null },
     orderBy: { id: "asc" },
   });
   const sources = new Map<string, ReturnType<typeof evidence>>();
-  const candidates = resumes.map((r) => {
+  const comparisonCandidates = resumes.map((r) => {
     const source = evidence(r.document);
     sources.set(r.id, source);
     return {
@@ -160,8 +191,24 @@ export async function workspace(
       lines: source.lines,
     };
   });
-  const active = hash(candidates);
-  const activeSnapshots = resumes.map(snapshotResume);
+  const candidates = comparisonCandidates
+    .filter((candidate) => !reservedSourceIds.has(candidate.id))
+    .map<Candidate>((candidate) => ({
+      ...candidate,
+      sourceKind: "live",
+    }));
+  const activeCount = candidates.length;
+  const active = hash(comparisonCandidates);
+  const comparisonEligibility = hash(
+    comparisonCandidates
+      .filter((candidate) => reservedSourceIds.has(candidate.id))
+      .map((candidate) => candidate.id),
+  );
+  const activeSnapshots = resumes.map((r) => ({
+    ...snapshotResume(r),
+    title: r.title,
+  }));
+  const activeDocuments = new Map(resumes.map((r) => [r.id, r.document]));
   const activeById = new Map(activeSnapshots.map((s) => [s.id, s]));
   const libraryRows = new Map<
     string | undefined,
@@ -170,10 +217,11 @@ export async function workspace(
   const rowsForBase = (id?: string) => {
     let rows = libraryRows.get(id);
     if (!rows) {
+      const base = id ? activeDocuments.get(id) : undefined;
       rows = profileRows(
         db,
         ownerId,
-        id ? sources.get(id)?.document : undefined,
+        base ? resumeDocumentSchema.parse(base) : undefined,
       );
       libraryRows.set(id, rows);
     }
@@ -192,6 +240,8 @@ export async function workspace(
         rowsForBase,
       )) ||
       (prior?.kind === "letter" && prior.stale) ||
+      (m.view.kind === "match" &&
+        (m.comparisonEligibility ?? hash([])) !== comparisonEligibility) ||
       (m.view.kind === "match" &&
         (m.activeFingerprint ??
           hash(
@@ -213,7 +263,7 @@ export async function workspace(
   let profileSnapshot;
   if (
     !job.archived &&
-    (!resumes.length || (assessed && !assessed.some((c) => c.recommended)))
+    (!activeCount || (assessed && !assessed.some((c) => c.recommended)))
   ) {
     const best = assessed
       ?.slice()
@@ -241,7 +291,6 @@ export async function workspace(
       };
     }
   }
-  const current = job.submissions[0];
   if (current) {
     const source = evidence(current.document);
     sources.set(current.id, source);
@@ -250,6 +299,7 @@ export async function workspace(
       title: "Attached · " + current.resumeTitle,
       revision: current.draftRevision,
       lines: source.lines,
+      sourceKind: "saved",
     });
   }
   for (const m of saved)
@@ -261,6 +311,7 @@ export async function workspace(
         title: m.view.title,
         revision: m.view.version,
         lines: source.lines,
+        sourceKind: "saved",
       });
     }
   const version = history[0]?.version ?? 0;
@@ -283,8 +334,10 @@ export async function workspace(
     posting,
     saved,
     sources,
-    activeCount: resumes.length,
+    comparisonCandidates,
+    comparisonEligibility,
     activeSnapshots,
+    reservedSourceIds,
     storedSourceToken,
     profileSnapshot,
     engine,
@@ -295,6 +348,7 @@ export async function workspace(
       version,
       history,
       candidates,
+      comparisonCandidates,
       profile,
     }),
   };
@@ -365,14 +419,13 @@ export async function record(
         },
       });
       if (
-        active.length !== w.activeCount ||
+        active.length !== w.activeSnapshots.length ||
         active.some((r, i) => {
-          const expected = w.view.candidates[i];
           const snapshot = w.activeSnapshots[i];
           return (
-            r.id !== expected.id ||
-            r.title !== expected.title ||
-            r.draftRevision !== expected.revision ||
+            r.id !== snapshot.id ||
+            r.title !== snapshot.title ||
+            r.draftRevision !== snapshot.revision ||
             r.createdAt.toISOString() !== snapshot.createdAt ||
             hash(r.document) !== snapshot.fingerprint
           );
@@ -405,9 +458,10 @@ export async function record(
         version,
         stale: false,
       });
-      const sourceSnapshot = w.activeSnapshots.find(
-        (s) => s.id === view.source,
-      );
+      // These snapshots take precedence over a live CV with the same ID.
+      const sourceSnapshot = w.reservedSourceIds.has(view.source)
+        ? undefined
+        : w.activeSnapshots.find((s) => s.id === view.source);
       await tx.jobMaterial.create({
         data: {
           id,
@@ -417,8 +471,10 @@ export async function record(
           payload: jsonObject({
             view: material,
             activeFingerprint: view.totalCandidates
-              ? hash(w.view.candidates.slice(0, w.activeCount))
+              ? hash(w.comparisonCandidates)
               : undefined,
+            comparisonEligibility:
+              view.kind === "match" ? w.comparisonEligibility : undefined,
             copyId,
             templateVersion: 1,
             sourceRevision: sourceSnapshot?.revision,

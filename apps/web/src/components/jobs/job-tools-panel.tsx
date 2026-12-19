@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   jobBrief,
@@ -102,13 +108,25 @@ export const JobToolsPanel = ({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
   const running = useRef(false);
-  // An empty selection uses the application's CV selection.
-  const [selectedDraft, setDraft] = useState<string>();
+  const liveChoice = useRef(choice);
+  useLayoutEffect(() => {
+    liveChoice.current = choice;
+  }, [choice]);
+  const [draftSelection, setDraftSelection] = useState<{
+    id: string;
+    automatic: boolean;
+  }>();
+  const [invalidatedAutomaticDrafts, setInvalidatedAutomaticDrafts] = useState<
+    string[]
+  >([]);
   const [consent, setConsent] = useState("");
+  const [consentSource, setConsentSource] = useState<string>();
   const [excluded, setExcluded] = useState<string[]>([]);
   const [changes, setChanges] = useState<JobChange[]>([]);
   const [proposal, setProposal] = useState<
-    Pick<z.infer<typeof changesSchema>, "included" | "selected">
+    Pick<z.infer<typeof changesSchema>, "included" | "selected"> & {
+      source?: string;
+    }
   >({});
   const [instructions, setInstructions] = useState("");
   const [letter, setLetter] = useState<LetterState>();
@@ -189,19 +207,32 @@ export const JobToolsPanel = ({
   const { history, candidates } = data;
   const match = history.find((m) => m.kind === "match" && !m.stale);
   const drafts = history.filter((m) => m.kind === "tailor" && !m.stale);
-  const draft = drafts.find((m) => m.id === selectedDraft)?.id;
-  if (selectedDraft && !draft) setDraft("");
-  const active = candidates.filter(
+  const selectedDraft = drafts.find((m) => m.id === draftSelection?.id);
+  if (draftSelection?.id && !selectedDraft) {
+    if (draftSelection.automatic) {
+      setInvalidatedAutomaticDrafts([
+        ...invalidatedAutomaticDrafts,
+        draftSelection.id,
+      ]);
+      setDraftSelection(undefined);
+    } else setDraftSelection({ id: "", automatic: false });
+  } else if (!draftSelection && !choice) {
+    const next = drafts.find((m) => !invalidatedAutomaticDrafts.includes(m.id));
+    if (next) setDraftSelection({ id: next.id, automatic: true });
+  }
+  const draft =
+    draftSelection?.automatic && choice ? undefined : selectedDraft?.id;
+  const liveDocuments = candidates.filter(
     (c) =>
-      !history.some((m) => m.kind === "tailor" && m.id === c.id) &&
-      !job.submissions.some((s) => s.id === c.id),
+      c.sourceKind === "live" ||
+      (c.sourceKind === undefined &&
+        !history.some((m) => m.kind === "tailor" && m.id === c.id) &&
+        !job.submissions.some((s) => s.id === c.id)),
   );
+  const active = data.comparisonCandidates ?? liveDocuments;
   const reviewed = match?.candidates;
   const recommended = reviewed?.find((c) => c.recommended && c.fit?.suitable);
-  const automaticDraft =
-    !choice && selectedDraft === undefined ? drafts[0]?.id : undefined;
-  const source =
-    draft || choice || automaticDraft || recommended?.id || data.profile?.id;
+  const source = draft || choice || recommended?.id || data.profile?.id;
   const current =
     source === "profile"
       ? data.profile
@@ -210,10 +241,13 @@ export const JobToolsPanel = ({
             c.id === source &&
             (draft ||
               selectedRevision === undefined ||
-              selectedRevision === c.revision),
+              (selectedRevision === c.revision && liveDocuments.includes(c))),
         );
   const result = reviewed?.find(
-    (c) => c.id === current?.id && c.revision === current.revision,
+    (c) =>
+      c.id === current?.id &&
+      c.revision === current.revision &&
+      liveDocuments.some((document) => document.id === c.id),
   );
   const comparing =
     consent === "compare" || (!source && !match && active.length > 0);
@@ -222,6 +256,13 @@ export const JobToolsPanel = ({
     : current
       ? [current]
       : [];
+  const reviewedSource = current && `${current.id}:${current.revision}`;
+  const proposalChanged =
+    changes.length > 0 &&
+    (proposal.source !== reviewedSource || token !== data.token);
+  const consentChanged =
+    token !== data.token ||
+    (consent !== "compare" && consentSource !== reviewedSource);
   const discardChanges = () => {
     setChanges([]);
     setProposal({});
@@ -236,16 +277,13 @@ export const JobToolsPanel = ({
     setLetter(undefined);
     if (!choice && recommended && source === recommended.id)
       onPick(recommended);
-    if (
-      action === "tailor" &&
-      current &&
-      (ready(result) || draft || automaticDraft)
-    ) {
+    if (action === "tailor" && current && (ready(result) || draft)) {
       setStatus("Your resume is ready. You can use it without changes.");
       void download(current.id);
       return;
     }
     setPinned(data.token);
+    setConsentSource(reviewedSource);
     setConsent(action);
   };
   const past = history.find((m) => m.id === historyId);
@@ -265,6 +303,9 @@ export const JobToolsPanel = ({
   };
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     if (running.current || disabled || job.archived) return;
+    if (action === consent && consentChanged) return;
+    if ((action === "tailor" || action === "saveTailor") && proposalChanged)
+      return;
     running.current = true;
     setBusy(action);
     setStatus("");
@@ -274,6 +315,7 @@ export const JobToolsPanel = ({
       body: { source: source || undefined, action, token, ...extra },
     };
     let title = documentTitle;
+    let requestSource = reviewedSource;
     try {
       if (
         comparing &&
@@ -307,15 +349,24 @@ export const JobToolsPanel = ({
           setConsent("");
           return;
         }
+        if (liveChoice.current !== choice) {
+          setConsent("");
+          setPinned("");
+          setStatus("The selected CV changed. Review it before continuing.");
+          return;
+        }
         setPinned(latest.token);
         if (!winner) {
           if (!latest.profile) {
             setPinned("");
             setConsent("");
             setStatus("Add relevant work in Library before continuing.");
-          }
+          } else
+            setConsentSource(`${latest.profile.id}:${latest.profile.revision}`);
           return;
         }
+        setConsentSource(`${winner.id}:${winner.revision}`);
+        requestSource = `${winner.id}:${winner.revision}`;
         onPick(winner);
         if (action === "tailor" && ready(winner)) {
           setConsent("");
@@ -356,7 +407,11 @@ export const JobToolsPanel = ({
       } else if (action === "tailor") {
         const result = await requestJobs(path, changesSchema, mutation);
         if (result.changes.length) {
-          setProposal({ selected: result.selected, included: result.included });
+          setProposal({
+            selected: result.selected,
+            included: result.included,
+            source: requestSource,
+          });
           setChanges(result.changes);
         } else {
           if (!changes.length) setPinned("");
@@ -391,7 +446,7 @@ export const JobToolsPanel = ({
           setManual(undefined);
         }
         if (action === "saveTailor") {
-          setDraft(saved.id);
+          setDraftSelection({ id: saved.id, automatic: false });
           setChanges([]);
           setInstructions("");
           setPinned("");
@@ -488,7 +543,7 @@ export const JobToolsPanel = ({
                 })),
               ]}
               onValueChange={(v) => {
-                setDraft(v);
+                setDraftSelection({ id: v, automatic: false });
                 setConsent("");
                 setLetter(undefined);
               }}
@@ -532,20 +587,23 @@ export const JobToolsPanel = ({
           {!dirty && !consent && reviewed && !draft && (
             <FitResults candidates={reviewed} selected={source} />
           )}
-          {!dirty && !consent && match?.totalCandidates && (
-            <ActionButton
-              type="button"
-              disabled={!!busy}
-              onClick={() => {
-                setExcluded([]);
-                setStatus("");
-                setPinned(data.token);
-                setConsent("compare");
-              }}
-            >
-              Change CVs to compare
-            </ActionButton>
-          )}
+          {!dirty &&
+            !consent &&
+            (match?.totalCandidates ||
+              (!match && source === "profile" && active.length > 0)) && (
+              <ActionButton
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  setExcluded([]);
+                  setStatus("");
+                  setPinned(data.token);
+                  setConsent("compare");
+                }}
+              >
+                {match ? "Change CVs to compare" : "Compare CVs"}
+              </ActionButton>
+            )}
           {consent && (
             <div
               tabIndex={-1}
@@ -625,15 +683,13 @@ export const JobToolsPanel = ({
               <div className="flex gap-2">
                 <ActionButton
                   type="button"
-                  disabled={
-                    !!busy || token !== data.token || !consentSources.length
-                  }
+                  disabled={!!busy || consentChanged || !consentSources.length}
                   variant="primary"
                   onClick={() => void run(consent)}
                 >
                   Continue
                 </ActionButton>
-                {token !== data.token && (
+                {consentChanged && (
                   <span>
                     Source changed. Cancel and review the updated details.
                   </span>
@@ -694,7 +750,7 @@ export const JobToolsPanel = ({
               <div className="flex flex-wrap gap-2">
                 <ActionButton
                   type="button"
-                  disabled={!!busy || !instructions.trim()}
+                  disabled={!!busy || proposalChanged || !instructions.trim()}
                   onClick={() => void run("tailor", { changes, instructions })}
                 >
                   Adjust with AI
@@ -702,7 +758,7 @@ export const JobToolsPanel = ({
                 <ActionButton
                   variant="primary"
                   type="button"
-                  disabled={!!busy}
+                  disabled={!!busy || proposalChanged}
                   onClick={() =>
                     void run("saveTailor", {
                       changes,
@@ -712,6 +768,12 @@ export const JobToolsPanel = ({
                 >
                   Approve and save new CV
                 </ActionButton>
+                {proposalChanged && (
+                  <p role="status">
+                    Source changed. Discard these changes and review the current
+                    CV.
+                  </p>
+                )}
                 <ActionButton
                   type="button"
                   disabled={!!busy}

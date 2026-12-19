@@ -84,6 +84,7 @@ export interface Candidate {
   title: string;
   revision: number;
   lines: string[];
+  sourceKind?: "live" | "saved";
   recommended?: boolean;
   fit?: {
     score: number;
@@ -117,6 +118,7 @@ export interface JobTools {
   token: string;
   version: number;
   candidates: Candidate[];
+  comparisonCandidates?: Candidate[];
   history: JobMaterial[];
 }
 export const jobToolsSchema: z.ZodType<JobTools>;
