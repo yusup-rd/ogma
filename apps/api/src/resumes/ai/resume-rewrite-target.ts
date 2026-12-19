@@ -558,29 +558,52 @@ const words = (text: string) =>
   (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
     stem(word.replace(/^[.-]+|[.-]+$/g, "")),
   );
+const splitOutsideParentheses = (text: string, separator: RegExp) => {
+  if (!text.includes("(")) return text.split(separator);
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  const delimiters = new RegExp(
+    `[()]|(?:${separator.source})`,
+    separator.flags + "g",
+  );
+  for (const { 0: match, index } of text.matchAll(delimiters)) {
+    if (match === "(") depth++;
+    else if (match === ")") depth = Math.max(0, depth - 1);
+    else if (!depth) {
+      parts.push(text.slice(start, index));
+      start = index + match.length;
+    }
+  }
+  return [...parts, text.slice(start)];
+};
 const tailoringClauses = (text: string) =>
-  text
-    .split(/\r?\n|[;!?。！？；]|\.(?=\s|$)|\s+[—·]\s+|\bbut\b/iu)
-    .flatMap((sentence) => {
-      const clauses: string[] = [];
-      for (const part of sentence.split(/(?<!\p{Nd}),|,(?!\p{Nd})/u)) {
-        const clause = part.trim();
-        if (!clause) continue;
-        const prior = clauses.at(-1);
-        const [action] = words(
-          clause.replace(/^(?:(?:and|while)\s+)?(?:(?:I|we|they)\s+)?/iu, ""),
-        );
-        if (
-          prior &&
-          isNegativeClause(prior) &&
-          !isNegativeClause(clause) &&
-          !claimActions.has(tailoringTerm(action ?? ""))
-        )
-          clauses[clauses.length - 1] = prior + ", " + clause;
-        else clauses.push(clause);
-      }
-      return clauses;
-    });
+  splitOutsideParentheses(
+    text,
+    /\r?\n|[;!?。！？；]|\.(?=\s|$)|\s+[—·]\s+|\bbut\b/iu,
+  ).flatMap((sentence) => {
+    const clauses: string[] = [];
+    for (const part of splitOutsideParentheses(
+      sentence,
+      /(?<!\p{Nd}),|,(?!\p{Nd})/u,
+    )) {
+      const clause = part.trim();
+      if (!clause) continue;
+      const prior = clauses.at(-1);
+      const [action] = words(
+        clause.replace(/^(?:(?:and|while)\s+)?(?:(?:I|we|they)\s+)?/iu, ""),
+      );
+      if (
+        prior &&
+        isNegativeClause(prior) &&
+        !isNegativeClause(clause) &&
+        !claimActions.has(tailoringTerm(action ?? ""))
+      )
+        clauses[clauses.length - 1] = prior + ", " + clause;
+      else clauses.push(clause);
+    }
+    return clauses;
+  });
 
 // Contraction stems below are intentional regex fragments.
 // cspell:ignore didn doesn wasn weren
@@ -589,8 +612,8 @@ const negation =
 const isNegativeClause = (clause: string) => clause.search(negation) >= 0;
 const summaryClauses = (text: string) =>
   tailoringClauses(text).flatMap((clause) =>
-    clause.split(/\bwhile\b/iu).flatMap((part) => {
-      const parts = part.split(/\s+and\s+/iu);
+    splitOutsideParentheses(clause, /\bwhile\b/iu).flatMap((part) => {
+      const parts = splitOutsideParentheses(part, /\s+and\s+/iu);
       // A new negation starts a separate claim. Keep the scope of an
       // existing negation across coordinated objects and actions.
       const boundary = parts.findIndex(isNegativeClause);
@@ -657,7 +680,20 @@ const hasParticipialScope = (part: string) =>
         /^\p{L}+(?<!ed|ing)[^\p{L}]*$/iu.test(terms[index - 1]) &&
         /^\p{L}+ing[^\p{L}]*$/iu.test(term),
     );
+const hasParentheticalScope = (clause: string) => {
+  if (!clause.includes("(")) return false;
+  if (/\(\s*\p{L}+ing\b/iu.test(clause)) return true;
+  let depth = 0;
+  for (const [term] of clause.matchAll(/[()]|\p{Nd}+/gu)) {
+    if (term === "(") depth++;
+    else if (term === ")") depth = Math.max(0, depth - 1);
+    else if (depth) return true;
+  }
+  return false;
+};
 const quantifiedSummaryClaims = (signature: string, clause: string) => {
+  // Splitting the normalized text would promote conjunctions inside a supplement.
+  if (hasParentheticalScope(clause)) return { complete: signature, claims: [] };
   const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
   const rawParts = clause.split(/\s+(?:and|while)\s+/iu);
   const claims = [first];

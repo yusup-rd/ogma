@@ -203,6 +203,24 @@ test("tailoring keeps metrics attached to their outcomes", () => {
   assert.doesNotThrow(() =>
     checkTailoring(source, "Built 7 dashboards.", true),
   );
+  assert.doesNotThrow(() =>
+    checkTailoring(
+      "Built 3 tools (Python) and 7 dashboards.",
+      "Built 7 dashboards.",
+      true,
+    ),
+  );
+  for (const supplement of [
+    "Built 3 tools (serving reports and 7 dashboards).",
+    "Built 3 tools (serving reports, maintaining 7 dashboards).",
+    "Built 3 tools (reports (internal) and 7 dashboards).",
+  ]) {
+    assert.doesNotThrow(() => checkTailoring(supplement, supplement, true));
+    assert.throws(
+      () => checkTailoring(supplement, "Built 7 dashboards.", true),
+      /selected evidence/,
+    );
+  }
   const testTools = "Built 3 test tools and 7 dashboards.";
   assert.doesNotThrow(() =>
     checkTailoring(testTools, "Built 3 test tools.", true),
