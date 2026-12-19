@@ -1411,9 +1411,27 @@ test(
       await Promise.race([reachedWrite.promise, save]);
       const edit = library.update(ownerId, entryId, 1, skills("Vue"));
       const add = resumes.create(ownerId, randomUUID(), "New CV");
-      const writes = Promise.all([save, edit, add]);
+      const oldResumeWriter = db.resume.create({
+        data: {
+          ownerId,
+          title: "CV from older writer",
+          document: before.sources.get("profile").document,
+        },
+      });
+      const oldLibraryWriter = db.libraryEntry.update({
+        where: { id: entryId },
+        data: { updatedAt: new Date() },
+      });
+      const writes = Promise.all([
+        save,
+        edit,
+        add,
+        oldResumeWriter,
+        oldLibraryWriter,
+      ]);
       try {
         await waitForEvidenceWriters(db, 2);
+        await waitForEvidenceWriters(db, 2, "relation");
       } finally {
         releaseWrite.resolve();
         await writes;

@@ -87,6 +87,11 @@ async function hasCurrentSource(
   );
 }
 
+async function lockLibraryEvidence(tx: Prisma.TransactionClient) {
+  // Profile selection can change when a row is inserted or becomes eligible.
+  await tx.$executeRaw`LOCK TABLE library_entries, library_entry_revisions IN SHARE MODE`;
+}
+
 export async function assertCurrentMaterialSource(
   tx: Prisma.TransactionClient,
   ownerId: string,
@@ -121,11 +126,7 @@ export async function assertCurrentMaterialSource(
       WHERE owner_id = ${ownerId}::uuid AND id = ANY(${baseIds}::uuid[])
       ORDER BY id FOR SHARE
     `;
-  // Profile selection can change when a row is inserted or becomes eligible.
-  if (usesLibrary)
-    await tx.$executeRaw`
-      LOCK TABLE library_entries, library_entry_revisions IN SHARE MODE
-    `;
+  if (usesLibrary) await lockLibraryEvidence(tx);
   for (const { material, baseId } of inputs) {
     const resume = baseId
       ? await tx.resume.findUnique({
@@ -495,6 +496,12 @@ export async function record(
       await lockEvidenceWrites(tx, job.ownerId, "resumes", "exclusive");
       if (profileSnapshot)
         await lockEvidenceWrites(tx, job.ownerId, "library", "exclusive");
+      // Recording checks the entire active set, including inserts and restores.
+      // Take the write-compatible mode up front when approval creates a CV.
+      if (view.kind === "tailor")
+        await tx.$executeRaw`LOCK TABLE resumes IN SHARE ROW EXCLUSIVE MODE`;
+      else await tx.$executeRaw`LOCK TABLE resumes IN SHARE MODE`;
+      if (profileSnapshot) await lockLibraryEvidence(tx);
       const active = await tx.resume.findMany({
         where: { ownerId: job.ownerId, archivedAt: null },
         orderBy: { id: "asc" },
