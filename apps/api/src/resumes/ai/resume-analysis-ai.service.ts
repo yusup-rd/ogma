@@ -13,6 +13,7 @@ import { diagnostic } from "../resume-report-rules";
 import { ResumeAiError, aiFailure, providerFailure } from "./resume-ai-errors";
 import {
   planReviewBatches,
+  reviewBudget,
   reviewBatchFits,
   type AiReviewProgress,
 } from "./resume-ai-batches";
@@ -37,6 +38,7 @@ import {
   validateSemanticFindings,
 } from "./resume-ai-findings";
 import { reviewResponse } from "./resume-ai-response";
+import { providerSchema, tokenBudget } from "./token-budget";
 export {
   unavailableSemanticChecks,
   validateSemanticFindings,
@@ -95,14 +97,18 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
   private readonly shutdown = new AbortController();
   private remainingTokens = Infinity;
   private tokensResetAt = 0;
-  constructor(private readonly config: ConfigService) {}
+  private providerRetryAt = 0;
+  constructor(protected readonly config: ConfigService) {}
   onModuleDestroy() {
     this.shutdown.abort();
+  }
+  protected apiKey() {
+    return this.config.get<string>("AI_API_KEY")?.trim();
   }
   configuration() {
     const model = this.config.get<string>("AI_MODEL")?.trim() || null;
     const base = this.config.get<string>("AI_BASE_URL")?.trim();
-    const key = this.config.get<string>("AI_API_KEY")?.trim();
+    const key = this.apiKey();
     const provider = "AI";
     let endpoint: string | null = null;
     let valid = false;
@@ -219,9 +225,8 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           issues,
         });
       };
-      const budget =
-        4700 +
-        Math.ceil(JSON.stringify(reviewResponse(batch).input).length / 2);
+      const estimate = reviewBudget(batch);
+      const budget = estimate.prompt + estimate.completion;
       const waitForBudget = async () => {
         while (
           this.remainingTokens < budget &&
@@ -375,6 +380,8 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       response.schema,
       "ogma_resume_findings",
       signal,
+      undefined,
+      response.completion,
     );
     return validateSemanticFindings(response.findings(output), excerpts);
   }
@@ -406,6 +413,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
         "ogma_opening_verbs",
         this.shutdown.signal,
         20_000,
+        Math.min(3500, 700 + passages.length * 65),
       ),
     );
     return Object.keys(items).map((key) =>
@@ -455,6 +463,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       "ogma_resume_rewrite",
       this.shutdown.signal,
       20_000,
+      2000,
     ).then((value) => {
       const { assessment, supportingQuote, ...result } = schema.parse(value);
       const preferDigits =
@@ -510,20 +519,52 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
     });
   }
 
-  private async structuredResponse(
+  async structuredResponse(
     instructions: string,
     input: unknown,
     schema: z.ZodType,
     name: string,
     signal: AbortSignal = this.shutdown.signal,
     timeoutMs = 30_000,
+    completion = 3500,
+    deadline = Date.now() + timeoutMs + 15_000,
   ): Promise<unknown> {
     const configuration = this.configuration();
-    if (!configuration.available || !configuration.endpoint)
+    const key = this.apiKey();
+    if (!configuration.available || !configuration.endpoint || !key)
       throw new ResumeAiError({ code: "configuration" });
+    const budget = tokenBudget(instructions, input, schema, completion);
+    if (!budget.fits) throw new ResumeAiError({ code: "input-limit" });
+    // A previous response can report low remaining capacity without rejecting
+    // anything. Wait before the first send and recheck if another request
+    // changed the reset while we slept. Never replay a delivered POST.
+    while (true) {
+      signal.throwIfAborted();
+      const now = Date.now();
+      if (this.providerRetryAt > now)
+        throw new ResumeAiError({
+          code: "rate-limit",
+          status: 429,
+          retryAfterSeconds: Math.ceil((this.providerRetryAt - now) / 1000),
+        });
+      const delay = this.tokensResetAt - now;
+      if (
+        delay <= 0 ||
+        this.remainingTokens >= budget.prompt + budget.completion
+      )
+        break;
+      if (delay + timeoutMs > deadline - now || delay > 60_000)
+        throw new ResumeAiError({
+          code: "rate-limit",
+          retryAfterSeconds: Math.min(86400, Math.ceil(delay / 1000)),
+        });
+      await wait(delay + 100, undefined, { signal });
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new ResumeAiError({ code: "timeout" });
     const requestSignal = AbortSignal.any([
       signal,
-      AbortSignal.timeout(timeoutMs),
+      AbortSignal.timeout(Math.min(timeoutMs, remainingMs)),
     ]);
     const response = await fetch(`${configuration.endpoint}/chat/completions`, {
       method: "POST",
@@ -531,11 +572,11 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
       signal: requestSignal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.config.getOrThrow<string>("AI_API_KEY").trim()}`,
+        Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({
         model: this.configuration().model,
-        max_completion_tokens: 3500,
+        max_completion_tokens: completion,
         reasoning_effort: "low",
         temperature: 0,
         messages: [
@@ -550,7 +591,7 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           json_schema: {
             name,
             strict: true,
-            schema: z.toJSONSchema(schema),
+            schema: providerSchema(schema),
           },
         },
       }),
@@ -573,7 +614,9 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
                   : 0),
       0,
     );
-    this.tokensResetAt = Date.now() + (resetMs || 60_000);
+    this.tokensResetAt =
+      Date.now() +
+      (resetMs || (/^0+(?:\.0+)?(?:ms|s|m|h)?$/.test(reset) ? 0 : 60_000));
     if (!response.ok) {
       let body: unknown = null;
       if ([400, 402, 429].includes(response.status)) {
@@ -588,13 +631,17 @@ export class ResumeAnalysisAiService implements OnModuleDestroy {
           await response.body?.cancel().catch(() => undefined);
         }
       } else await response.body?.cancel().catch(() => undefined);
-      throw new ResumeAiError(
-        providerFailure(
-          response.status,
-          body,
-          response.headers.get("retry-after"),
-        ),
+      const issue = providerFailure(
+        response.status,
+        body,
+        response.headers.get("retry-after"),
       );
+      if (issue.code === "rate-limit" && issue.retryAfterSeconds)
+        this.providerRetryAt = Math.max(
+          this.providerRetryAt,
+          Date.now() + issue.retryAfterSeconds * 1000,
+        );
+      throw new ResumeAiError(issue);
     }
     try {
       const raw = await readAnalysisBody(response, requestSignal);

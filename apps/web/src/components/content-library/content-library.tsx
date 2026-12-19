@@ -33,6 +33,7 @@ import { ArchiveActionButton } from "@/components/ui/archive-action-button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { ActionButton } from "@/components/ui/action-button";
 import { RetryNotice } from "@/components/ui/retry-notice";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import {
   archiveLibraryEntry,
@@ -223,14 +224,14 @@ const ContentLibrary = ({
     <WorkspaceShell active="library">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-semibold tracking-tight">
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
             Content library
           </h1>
           <p className="mt-2 text-sm text-muted">
             Store reusable details for your resumes.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 empty:hidden">
           {continueToResume && !archived && entries.length > 0 && (
             <ActionButton
               variant="secondary"
@@ -263,9 +264,26 @@ const ContentLibrary = ({
         />
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-1.5 lg:hidden">
+          <span className="text-sm font-medium">Library section</span>
+          <DropdownSelect
+            ariaLabel="Library section"
+            value={section}
+            disabled={locked}
+            triggerClassName="min-h-11"
+            options={kinds.map((value) => ({
+              value,
+              label: librarySections[value].label,
+            }))}
+            onValueChange={(value) => {
+              const kind = kinds.find((item) => item === value);
+              if (kind) selectSection(kind);
+            }}
+          />
+        </div>
         <nav
           aria-label="Library sections"
-          className="rounded-2xl border border-line bg-paper p-2"
+          className="hidden rounded-2xl border border-line bg-paper p-2 lg:block"
         >
           <p className="px-2 pt-2 pb-3 text-xs font-semibold text-muted">
             Sections
@@ -341,10 +359,10 @@ const ContentLibrary = ({
                       aria-expanded={
                         archived ? undefined : editor?.id === entry.id
                       }
-                      className="flex min-h-13 min-w-0 flex-1 items-center gap-3 rounded-lg px-1 text-left enabled:hover:bg-canvas"
+                      className="flex min-h-13 min-w-0 flex-1 items-center gap-1 rounded-lg px-1 text-left enabled:hover:bg-canvas sm:gap-3"
                       onClick={() => setEditor({ id: entry.id, entry })}
                     >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+                      <span className="hidden size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent sm:grid">
                         <Icon aria-hidden="true" className="size-4" />
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -365,6 +383,8 @@ const ContentLibrary = ({
                       )}
                     </button>
                     <ArchiveActionButton
+                      iconOnly="mobile"
+                      className="max-sm:size-11 max-sm:shrink-0 max-sm:p-0"
                       onRemoved={() =>
                         requestAnimationFrame(() =>
                           document

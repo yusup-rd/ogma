@@ -6,6 +6,7 @@ import {
 import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
 import type { LibraryEntryContent } from "@ogma/contracts/content-library";
 import { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { Prisma } from "../generated/database-client/client";
 import { ResumesService } from "./resumes.service";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
@@ -39,6 +40,9 @@ export class ResumeImportService {
             throw new ConflictException("Choose a new import ID.");
           return;
         }
+        await lockEvidenceWrites(transaction, ownerId, "resumes");
+        if (libraryEntries.length)
+          await lockEvidenceWrites(transaction, ownerId, "library");
         await transaction.resume.create({
           data: {
             id,

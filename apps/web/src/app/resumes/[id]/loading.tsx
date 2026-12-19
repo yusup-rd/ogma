@@ -7,19 +7,19 @@ const ResumeLoading = () => {
     <main className="flex min-h-dvh flex-col bg-canvas text-ink lg:h-dvh">
       <SkeletonRegion
         label="Loading resume editor…"
-        className="border-b border-line bg-paper px-4 py-3 lg:min-h-19 lg:px-6"
+        className="border-b border-line bg-paper p-2 sm:px-4 sm:py-3 lg:min-h-19 lg:px-6"
       >
-        <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
-          <Skeleton className="h-11 w-10 shrink-0 rounded-lg sm:w-20" />
+        <div className="flex items-center gap-1 sm:gap-3">
+          <Skeleton className="hidden h-11 w-20 shrink-0 rounded-lg md:block" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <Skeleton className="h-5 w-48 max-w-full" />
             <Skeleton className="h-4 w-36 max-w-full" />
           </div>
-          <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto lg:gap-5">
+          <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2 lg:gap-5">
             <Skeleton className="size-11 rounded-lg" />
             <Skeleton className="size-11 rounded-lg" />
             <Skeleton className="size-11 rounded-lg" />
-            <Skeleton className="h-11 w-20 rounded-lg" />
+            <Skeleton className="size-11 rounded-lg md:w-20" />
           </div>
         </div>
       </SkeletonRegion>
@@ -34,12 +34,12 @@ const ResumeLoading = () => {
         <section className="flex min-h-0 flex-col border-r border-line bg-paper lg:overflow-auto">
           <div
             aria-hidden="true"
-            className="flex gap-1 border-b border-line px-4 py-2 lg:px-5"
+            className="flex gap-1 border-b border-line p-2 sm:px-4 lg:px-5"
           >
             {["Content", "Design", "Resume Check"].map((label) => (
               <span
                 key={label}
-                className="flex min-h-10 items-center rounded-md px-3 text-xs font-semibold text-muted"
+                className="flex min-h-11 flex-auto items-center justify-center rounded-md px-1 text-xs font-semibold text-muted sm:flex-none sm:px-3"
               >
                 {label}
               </span>
@@ -47,7 +47,7 @@ const ResumeLoading = () => {
           </div>
           <SkeletonRegion
             label="Loading resume sections…"
-            className="px-5 py-6"
+            className="p-4 sm:px-5 sm:py-6"
           >
             <div className="flex flex-col gap-3">
               <Skeleton className="h-11 w-full rounded-lg" />

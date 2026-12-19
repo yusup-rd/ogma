@@ -1,4 +1,5 @@
 import { Collapsible } from "@/components/ui/collapsible";
+import { ResizableTextarea } from "@/components/ui/form-fields";
 import { useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { LuLoaderCircle } from "react-icons/lu";
@@ -370,14 +371,14 @@ export const ResumeSuggestion = ({
                   ? "Adjust instructions"
                   : "Instructions (optional)")}
             </label>
-            <textarea
+            <ResizableTextarea
               ref={detailInput}
               id={detailHelpId}
               disabled={busy}
               maxLength={1000}
               value={detail}
               onChange={(event) => setDetail(event.target.value)}
-              className="min-h-20 rounded-lg border border-line bg-paper p-3 text-sm"
+              className="text-base md:text-sm"
             />
           </Collapsible>
           {error && <InlineAlert>{error}</InlineAlert>}

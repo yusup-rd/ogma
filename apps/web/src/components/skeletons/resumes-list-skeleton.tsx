@@ -9,7 +9,7 @@ export const ResumesListSkeleton = () => {
       {[0, 1, 2].map((index) => (
         <div
           key={index}
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-line px-3 py-3 last:border-0 md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-5"
+          className="grid grid-cols-1 items-center gap-x-3 gap-y-1 border-b border-line px-3 py-3 last:border-0 sm:grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-5"
         >
           <div className="flex min-w-0 items-center gap-3">
             <Skeleton className="size-10 shrink-0 rounded-lg bg-accent-soft" />
@@ -22,7 +22,7 @@ export const ResumesListSkeleton = () => {
             <Skeleton className="h-4 w-14" />
             <Skeleton className="h-4 w-20" />
           </div>
-          <div className="col-start-2 row-span-2 row-start-1 flex gap-2 md:col-start-3 md:row-span-1">
+          <div className="flex gap-2 max-sm:mt-2 max-sm:ml-13 sm:col-start-2 sm:row-span-2 sm:row-start-1 md:col-start-3 md:row-span-1">
             {[0, 1, 2].map((action) => (
               <Skeleton key={action} className="size-11 rounded-lg" />
             ))}

@@ -129,6 +129,53 @@ export const JobCard = ({ job, onEdit, onArchived }: JobCardProps) => {
               <LuPencil aria-hidden="true" className="size-4" />
             </button>
           )}
+          <ArchiveActionButton
+            archived={job.archived}
+            noun="Application"
+            subject={`${job.role} at ${job.company}`}
+            disabled={busy}
+            iconOnly
+            className="size-11 shrink-0 border-transparent bg-transparent p-0 text-muted"
+            onRemoved={onArchived}
+            onChange={async () => {
+              const saved = await setJobArchived(job, !job.archived);
+              await cacheJob(client, saved);
+              return async () => {
+                await cacheJob(
+                  client,
+                  await setJobArchived(saved, job.archived),
+                );
+              };
+            }}
+          />
+          {job.archived && (
+            <ConfirmationDialog
+              title="Delete application?"
+              description={`Permanently delete ${job.role} at ${job.company}, its saved documents and its chart history. Your original resumes will remain in Resumes.`}
+              confirmLabel="Delete application"
+              destructive
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`Delete ${job.role} at ${job.company}`}
+                  title="Delete application"
+                  className="pressable-action grid size-11 shrink-0 place-items-center rounded-lg text-danger hover:bg-danger/10"
+                >
+                  <LuTrash2 aria-hidden="true" className="size-4" />
+                </button>
+              }
+              action={async () => {
+                try {
+                  await deleteJob(job);
+                  await removeCachedJob(client, job.id);
+                  notify.success("Application deleted");
+                  onArchived();
+                } catch (failure) {
+                  throw new Error(await jobFailure(failure, client, "action"));
+                }
+              }}
+            />
+          )}
           <button
             type="button"
             aria-label={`Details for ${job.role}`}
@@ -158,11 +205,6 @@ export const JobCard = ({ job, onEdit, onArchived }: JobCardProps) => {
           <p className="text-sm font-medium wrap-anywhere">
             {job.role} at {job.company}
           </p>
-          {job.description && (
-            <p className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-muted">
-              {job.description}
-            </p>
-          )}
           <div className="flex flex-wrap items-center gap-1">
             {job.postingUrl && (
               <a
@@ -194,54 +236,12 @@ export const JobCard = ({ job, onEdit, onArchived }: JobCardProps) => {
                   Next round
                 </button>
               )}
-            <ArchiveActionButton
-              archived={job.archived}
-              noun="Application"
-              subject={`${job.role} at ${job.company}`}
-              disabled={busy}
-              className="border-transparent bg-transparent px-2 font-medium text-muted"
-              onRemoved={onArchived}
-              onChange={async () => {
-                const saved = await setJobArchived(job, !job.archived);
-                await cacheJob(client, saved);
-                return async () => {
-                  await cacheJob(
-                    client,
-                    await setJobArchived(saved, job.archived),
-                  );
-                };
-              }}
-            />
-            {job.archived && (
-              <ConfirmationDialog
-                title="Delete application?"
-                description={`Permanently delete ${job.role} at ${job.company}, its saved resume copies and its chart history. Your original resumes will remain in Resumes.`}
-                confirmLabel="Delete application"
-                destructive
-                trigger={
-                  <button
-                    type="button"
-                    className="pressable-action inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-danger hover:bg-danger/10"
-                  >
-                    <LuTrash2 aria-hidden="true" className="size-4" />
-                    Delete
-                  </button>
-                }
-                action={async () => {
-                  try {
-                    await deleteJob(job);
-                    await removeCachedJob(client, job.id);
-                    notify.success("Application deleted");
-                    onArchived();
-                  } catch (failure) {
-                    throw new Error(
-                      await jobFailure(failure, client, "action"),
-                    );
-                  }
-                }}
-              />
-            )}
           </div>
+          {job.description && (
+            <p className="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap text-muted">
+              {job.description}
+            </p>
+          )}
         </div>
       </Collapsible>
       {error && (

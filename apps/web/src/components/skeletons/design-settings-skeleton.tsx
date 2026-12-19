@@ -6,8 +6,8 @@ export const DesignSettingsSkeleton = () => {
     <div className="flex min-w-0 flex-col gap-5">
       <SkeletonRegion label="Loading design settings…">
         <div className="flex gap-1 rounded-xl border border-line bg-canvas p-1">
-          <Skeleton className="h-9 flex-1 rounded-lg" />
-          <Skeleton className="h-9 flex-1 rounded-lg" />
+          <Skeleton className="h-11 flex-1 rounded-lg md:h-9" />
+          <Skeleton className="h-11 flex-1 rounded-lg md:h-9" />
         </div>
       </SkeletonRegion>
       <TemplateGallerySkeleton />

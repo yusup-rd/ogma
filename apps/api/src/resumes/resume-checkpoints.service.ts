@@ -7,6 +7,7 @@ import {
 import { resolveResume } from "@ogma/contracts/resolve-resume";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
 import { DatabaseService } from "../database/database.service";
+import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 import { layoutDraftSchema } from "../resume-layouts/layout-draft";
 import { assertResumeUnlocked } from "./resume-lock";
@@ -107,6 +108,7 @@ export class ResumeCheckpointsService {
     expectedRevision: number,
   ) {
     return this.database.$transaction(async (transaction) => {
+      await lockEvidenceWrites(transaction, ownerId, "resumes");
       const checkpoint = await transaction.resumeCheckpoint.findUnique({
         where: {
           id: checkpointId,

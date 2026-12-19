@@ -127,13 +127,53 @@ function flatten(value: string | RichText) {
   return { text, runs, normalized, map, items };
 }
 
+const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+function indexField(field: string | RichText) {
+  const source = flatten(field);
+  return {
+    source,
+    units: reviewUnits(source.text),
+    sentences: Array.from(segmenter.segment(source.normalized)),
+    gaps: [...source.text.matchAll(/\n\s*\n/gu)],
+    orderedItems: [...source.items].sort((a, b) => a.start - b.start),
+  };
+}
+
+// Keep indexes local to the operation. applyRewrite clones the document,
+// so reuse an unchanged field only after checking its content fingerprint.
+export function rewriteIndex() {
+  const fields = new Map<string, ReturnType<typeof indexField>>();
+  const sentences = new Map<string, string[]>();
+  return {
+    field(value: string | RichText, fingerprint: string) {
+      let indexed = fields.get(fingerprint);
+      if (!indexed) fields.set(fingerprint, (indexed = indexField(value)));
+      return indexed;
+    },
+    sentences(text: string) {
+      let parts = sentences.get(text);
+      if (!parts)
+        sentences.set(
+          text,
+          (parts = Array.from(segmenter.segment(text), (s) => s.segment)),
+        );
+      return parts;
+    },
+  };
+}
+
 export function rewriteTarget(
   document: ResumeDocument,
   anchor: EvidenceAnchor,
   bulletId?: string,
+  index = rewriteIndex(),
 ): RewriteTarget {
   const field = fieldFor(document, anchor);
-  const source = flatten(field);
+  const fieldHash = hash(field);
+  const { source, units, sentences, gaps, orderedItems } = index.field(
+    field,
+    fieldHash,
+  );
   const quote = anchor.excerpt.replace(/\s+/gu, " ").trim();
   const items = source.items.filter((item) => item.id === bulletId);
   if (bulletId && items.length !== 1) throw new Error("The bullet changed.");
@@ -159,25 +199,20 @@ export function rewriteTarget(
     throw new Error("Choose a finding affecting one sentence or bullet.");
   const quoteStart = source.map[at],
     quoteEnd = source.map[at + quote.length - 1] + 1;
-  const unit = reviewUnits(source.text).find(
+  const unit = units.find(
     (unit) => unit.start <= quoteStart && unit.end >= quoteEnd,
   );
   if (
     !unit ||
     (!unit.bullet &&
-      !Array.from(
-        new Intl.Segmenter("en", { granularity: "sentence" }).segment(
-          unit.text.replace(/\s+/gu, " "),
-        ),
-        ({ segment }) => segment,
-      ).some((sentence) => sentence.includes(quote)))
+      !index
+        .sentences(unit.text.replace(/\s+/gu, " "))
+        .some((sentence) => sentence.includes(quote)))
   )
     throw new Error("Choose a finding affecting one sentence or bullet.");
   let start = at,
     end = at + quote.length;
-  for (const segment of new Intl.Segmenter("en", {
-    granularity: "sentence",
-  }).segment(source.normalized)) {
+  for (const segment of sentences) {
     if (
       segment.index <= at &&
       segment.index + segment.segment.length >= at + quote.length
@@ -197,7 +232,7 @@ export function rewriteTarget(
     rawEnd = Math.min(source.map[end - 1] + 1, unit.end);
   // Keep actual paragraph and list boundaries, except a continuation already
   // verified by the shared imported-bullet unit rules.
-  for (const gap of source.text.matchAll(/\n\s*\n/gu)) {
+  for (const gap of gaps) {
     const gapEnd = gap.index + gap[0].length;
     if (
       unit.importedContinuation &&
@@ -210,7 +245,6 @@ export function rewriteTarget(
     if (gapEnd <= quoteStart) rawStart = Math.max(rawStart, gapEnd);
     if (gap.index >= quoteEnd) rawEnd = Math.min(rawEnd, gap.index);
   }
-  const orderedItems = [...source.items].sort((a, b) => a.start - b.start);
   const item = orderedItems.find(
     (item) => quoteStart >= item.start && quoteStart < item.end,
   );
@@ -235,7 +269,7 @@ export function rewriteTarget(
     start: rawStart,
     end: rawEnd,
     before,
-    fieldHash: hash(field),
+    fieldHash,
   };
 }
 
@@ -488,10 +522,9 @@ export class RewriteNeedsDetailsError extends Error {
   }
 }
 
+const numberPattern = /[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu;
 const numbers = (text: string) =>
-  text
-    .normalize("NFKC")
-    .match(/[+−-]?\p{Nd}+(?:[.,٫٬]\p{Nd}+)*(?:[%٪]|\+)?/gu) ?? [];
+  text.normalize("NFKC").match(numberPattern) ?? [];
 
 const contains = (haystack: string[], needles: string[]) => {
   const remaining = [...haystack];
@@ -514,6 +547,415 @@ export function preservesRewriteNumbers(
   return contains(allowed, proposed) && contains(proposed, original);
 }
 
+// A conservative vocabulary check is independent of case and sentence
+// position. Unrecognized content asks the user; it is never assumed factual.
+const stem = (word: string) => {
+  if (["app", "apps", "application", "applications"].includes(word))
+    return "application";
+  return word.replace(/(?:ing|ed|s)$/u, "").replace(/e$/u, "");
+};
+const words = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
+    stem(word.replace(/^[.-]+|[.-]+$/g, "")),
+  );
+const splitOutsideParentheses = (text: string, separator: RegExp) => {
+  if (!text.includes("(")) return text.split(separator);
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  const delimiters = new RegExp(
+    `[()]|(?:${separator.source})`,
+    separator.flags + "g",
+  );
+  for (const { 0: match, index } of text.matchAll(delimiters)) {
+    if (match === "(") depth++;
+    else if (match === ")") depth = Math.max(0, depth - 1);
+    else if (!depth) {
+      parts.push(text.slice(start, index));
+      start = index + match.length;
+    }
+  }
+  return [...parts, text.slice(start)];
+};
+const tailoringClauses = (text: string) =>
+  splitOutsideParentheses(
+    text,
+    /\r?\n|[;!?。！？；]|\.(?=\s|$)|\s+[—·]\s+|\bbut\b/iu,
+  ).flatMap((sentence) => {
+    const clauses: string[] = [];
+    for (const part of splitOutsideParentheses(
+      sentence,
+      /(?<!\p{Nd}),|,(?!\p{Nd})/u,
+    )) {
+      const clause = part.trim();
+      if (!clause) continue;
+      const prior = clauses.at(-1);
+      const [action] = words(
+        clause.replace(/^(?:(?:and|while)\s+)?(?:(?:I|we|they)\s+)?/iu, ""),
+      );
+      if (
+        prior &&
+        isNegativeClause(prior) &&
+        !isNegativeClause(clause) &&
+        !claimActions.has(tailoringTerm(action ?? ""))
+      )
+        clauses[clauses.length - 1] = prior + ", " + clause;
+      else clauses.push(clause);
+    }
+    return clauses;
+  });
+
+// Contraction stems below are intentional regex fragments.
+// cspell:ignore didn doesn wasn weren
+const negation =
+  /(?<!\p{L})(?:no|none|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
+const isNegativeClause = (clause: string) => clause.search(negation) >= 0;
+const summaryClauses = (text: string) =>
+  tailoringClauses(text).flatMap((clause) =>
+    splitOutsideParentheses(clause, /\bwhile\b/iu).flatMap((part) => {
+      const parts = splitOutsideParentheses(part, /\s+and\s+/iu);
+      // A new negation starts a separate claim. Keep the scope of an
+      // existing negation across coordinated objects and actions.
+      const boundary = parts.findIndex(isNegativeClause);
+      return boundary > 0
+        ? [
+            parts.slice(0, boundary).join(" and "),
+            parts.slice(boundary).join(" and "),
+          ]
+        : [part];
+    }),
+  );
+
+const tailoringGrammar = new Set(
+  words("a an the this that I my did do does was were is are"),
+);
+const creationVerbs = new Set(words("build built create created creating"));
+const tailoringTerm = (word: string) =>
+  creationVerbs.has(word) ? "build" : word;
+
+const claimActions = new Set(
+  words(
+    "build built create created developed maintained improved implemented authored reduced increased decreased cut raised lowered saved generated supported delivered managed lead led processed handled trained used worked monitored wrote designed tested deployed",
+  ).map(tailoringTerm),
+);
+const claimModifiers = ["with", "using"];
+const relativeScope = new Set(words("that who whom whose which where when"));
+const conditionalScope = new Set(
+  words("if unless whether so exclude excluding except"),
+);
+const subordinateScope = new Set(
+  words(
+    "after although before because if once since unless until whereas whether",
+  ),
+);
+const objectBoundaries = new Set([
+  ...claimModifiers,
+  ...words(
+    "about across against among at between by during for from in of on over per through to under via within without",
+  ),
+]);
+const hasSubordinateScope = (part: string) =>
+  part
+    .split(" ")
+    .some(
+      (term) =>
+        relativeScope.has(term) ||
+        subordinateScope.has(term) ||
+        conditionalScope.has(term),
+    );
+const hasPurposeScope = (part: string) =>
+  part
+    .split(" ")
+    .some(
+      (term, index, terms) =>
+        (term === "to" || term === "for") &&
+        /^\p{L}/u.test(terms[index + 1] ?? ""),
+    );
+const hasParticipialScope = (part: string) =>
+  part
+    .split(/\s+/u)
+    .some(
+      (term, index, terms) =>
+        index > 1 &&
+        /^\p{L}+(?<!ed|ing)[^\p{L}]*$/iu.test(terms[index - 1]) &&
+        /^\p{L}+ing[^\p{L}]*$/iu.test(term),
+    );
+const hasParentheticalScope = (clause: string) => {
+  if (!clause.includes("(")) return false;
+  if (/\(\s*\p{L}+ing\b/iu.test(clause)) return true;
+  let depth = 0;
+  for (const [term] of clause.matchAll(/[()]|\p{Nd}+/gu)) {
+    if (term === "(") depth++;
+    else if (term === ")") depth = Math.max(0, depth - 1);
+    else if (depth) return true;
+  }
+  return false;
+};
+const quantifiedSummaryClaims = (signature: string, clause: string) => {
+  // Splitting the normalized text would promote conjunctions inside a supplement.
+  if (hasParentheticalScope(clause)) return { complete: signature, claims: [] };
+  const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
+  const rawParts = clause.split(/\s+(?:and|while)\s+/iu);
+  const claims = [first];
+  const counted = () => claims.filter((claim) => numbers(claim).length);
+  const whole = (retainClaims = false) => ({
+    complete: signature,
+    claims: retainClaims ? counted() : [],
+  });
+  const quantifiedAction = (part: string, raw: string) => {
+    const [action, , ...object] = part.split(" ");
+    // Action-shaped words can modify the counted noun, as in "automated test tools".
+    return claimActions.has(action) &&
+      /^\S+ \p{Nd}+ \p{L}/u.test(part) &&
+      numbers(part).length === 1 &&
+      !hasSubordinateScope(part) &&
+      !hasPurposeScope(part) &&
+      !hasParticipialScope(raw) &&
+      !object.some((term) => objectBoundaries.has(term))
+      ? action
+      : undefined;
+  };
+  const firstAction = quantifiedAction(first, rawParts[0]);
+  let sharedAction = firstAction;
+  for (let i = 0; i < rest.length; i += 2) {
+    const connector = rest[i];
+    const part = rest[i + 1];
+    const raw = rawParts[i / 2 + 1] ?? "";
+    if (claimActions.has(part.split(" ")[0])) {
+      const prior = claims[claims.length - 1];
+      const startsPastAction =
+        /^(?:I\s+)?(?:\p{L}+ed|built|led|wrote)\b/iu.test(raw);
+      const explicitSubject = /^I\s+/iu.test(raw);
+      if (
+        prior.split(" ").some((term) => conditionalScope.has(term)) ||
+        (!explicitSubject &&
+          (hasSubordinateScope(prior) ||
+            hasParticipialScope(rawParts[i / 2] ?? ""))) ||
+        (!explicitSubject && hasPurposeScope(prior) && !startsPastAction)
+      )
+        return whole();
+      claims.push(part);
+      sharedAction = quantifiedAction(part, raw);
+    } else if (
+      connector === "and" &&
+      sharedAction &&
+      /^\p{Nd}+ \p{L}/u.test(part)
+    ) {
+      const claim = `${sharedAction} ${part}`;
+      if (!quantifiedAction(claim, raw)) return whole(true);
+      claims.push(claim);
+    } else return whole();
+  }
+  return { complete: undefined, claims: counted() };
+};
+
+const preservesTailoringMetrics = (
+  before: string,
+  after: string,
+  summary: boolean,
+) => {
+  if (!numbers(after).length) return true;
+  const tokens = new RegExp(
+    `${numberPattern.source}|[\\p{L}][\\p{L}\\p{N}+#.-]*`,
+    "gu",
+  );
+  const clauses = summary ? summaryClauses : tailoringClauses;
+  const signatures = (text: string) =>
+    clauses(text.normalize("NFKC"))
+      .filter((clause) => numbers(clause).length)
+      .map((clause) => {
+        const signature = [...clause.matchAll(tokens)]
+          .flatMap(([token]) =>
+            numbers(token)[0] === token ||
+            (summary && token.toLowerCase() === "using")
+              ? [token.toLowerCase()]
+              : words(token).map(tailoringTerm),
+          )
+          .filter(
+            (term) =>
+              !tailoringGrammar.has(term) ||
+              (summary && relativeScope.has(term)),
+          )
+          .join(" ");
+        if (!summary) return { complete: undefined, claims: [signature] };
+        const { complete, claims } = quantifiedSummaryClaims(signature, clause);
+        const matchSignature = (claim: string) =>
+          claim
+            .split(" ")
+            .filter((term) => term !== "that")
+            .join(" ");
+        return {
+          complete:
+            complete === undefined ? undefined : matchSignature(complete),
+          claims: claims.map(matchSignature),
+        };
+      });
+  const evidenceGroups = signatures(before);
+  const proposals = signatures(after).flatMap(({ complete, claims }) =>
+    complete === undefined ? claims : [complete],
+  );
+  const consumed = new Set<number>();
+  const supportedByClaims = (pending: string[]) => {
+    const evidenceClaims = evidenceGroups.flatMap(({ complete, claims }, i) => {
+      if (consumed.has(i)) return [];
+      if (claims.length)
+        return claims.map((source) => ({
+          source,
+          exact: complete !== undefined,
+        }));
+      return complete === undefined ? [] : [{ source: complete, exact: false }];
+    });
+    const matches = pending.map((proposed) =>
+      evidenceClaims.flatMap(({ source, exact }, index) =>
+        source === proposed ||
+        (summary &&
+          !exact &&
+          numbers(source).length === numbers(proposed).length &&
+          claimModifiers.some((connector) =>
+            source.startsWith(`${proposed} ${connector} `),
+          ))
+          ? [index]
+          : [],
+      ),
+    );
+    const assigned = new Map<number, number>();
+    const assign = (proposal: number, visited: Set<number>): boolean => {
+      for (const index of matches[proposal]) {
+        if (visited.has(index)) continue;
+        visited.add(index);
+        const prior = assigned.get(index);
+        if (prior === undefined || assign(prior, visited)) {
+          assigned.set(index, proposal);
+          return true;
+        }
+      }
+      return false;
+    };
+    return matches.every((_, index) => assign(index, new Set()));
+  };
+  // Whole matches with no components already participate in the ordinary
+  // matching. A mixed group can be used whole only by consuming all its slots.
+  const choices = proposals.map((proposal) =>
+    evidenceGroups.flatMap(({ complete, claims }, i) =>
+      complete === proposal && claims.length ? [i] : [],
+    ),
+  );
+  const pending = proposals.filter((_, i) => !choices[i].length);
+  const ambiguous = proposals.flatMap((proposal, i) =>
+    choices[i].length ? [{ proposal, groups: choices[i] }] : [],
+  );
+  const supported = (index: number): boolean => {
+    if (!supportedByClaims(pending)) return false;
+    if (index === ambiguous.length) return true;
+    const { proposal, groups } = ambiguous[index];
+    pending.push(proposal);
+    if (supported(index + 1)) return true;
+    pending.pop();
+    const tried = new Set<string>();
+    for (const group of groups) {
+      if (consumed.has(group)) continue;
+      const signature = JSON.stringify(evidenceGroups[group].claims);
+      if (tried.has(signature)) continue;
+      tried.add(signature);
+      consumed.add(group);
+      if (supported(index + 1)) return true;
+      consumed.delete(group);
+    }
+    return false;
+  };
+  return supported(0);
+};
+
+export function validateRewriteVocabulary(
+  before: string,
+  detail: string,
+  after: string,
+  tailoring?: "passage" | "summary",
+) {
+  const neutral = words(
+    "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
+  );
+  const clauses = (text: string) =>
+    tailoring === "summary"
+      ? summaryClauses(text)
+      : tailoring === "passage"
+        ? tailoringClauses(text)
+        : text.split(/[,;!?]|\.(?=\s|$)/u);
+  const negativeClaims = (text: string) =>
+    clauses(text)
+      .filter(isNegativeClause)
+      .map((clause) => words(clause).join(" "));
+  const originalNegative = negativeClaims(before);
+  const proposedNegative = negativeClaims(after);
+  const promotedNegative =
+    tailoring !== undefined &&
+    originalNegative.length > 0 &&
+    (() => {
+      const terms = (clause: string) =>
+        words(clause.replace(negation, ""))
+          .filter((word) => !tailoringGrammar.has(word))
+          .map(tailoringTerm);
+      const sourceNegative = clauses(before)
+        .filter(isNegativeClause)
+        .flatMap((clause) => clause.split(/\b(?:and|or)\b/iu).map(terms));
+      const sourcePositive = clauses(before)
+        .filter((clause) => !isNegativeClause(clause))
+        .map(terms);
+      const positiveClaims = new Set(
+        sourcePositive.map((source) => source.join(" ")),
+      );
+      const supportedTerms = new Set([
+        ...sourcePositive.flat(),
+        ...terms(detail),
+        ...neutral.map(tailoringTerm),
+      ]);
+      const restrictedTerms = new Set(
+        sourceNegative.flat().filter((term) => !supportedTerms.has(term)),
+      );
+      return clauses(after)
+        .filter((clause) => !isNegativeClause(clause))
+        .some((clause) => {
+          if (positiveClaims.has(terms(clause).join(" "))) return false;
+          return clause.split(/\b(?:and|while)\b/iu).some((part) => {
+            const proposed = terms(part);
+            return (
+              proposed.length > 0 &&
+              (proposed.some((term) => restrictedTerms.has(term)) ||
+                sourceNegative.some(
+                  (source) =>
+                    contains(source, proposed) ||
+                    (source.length > 0 && contains(proposed, source)),
+                ))
+            );
+          });
+        });
+    })();
+  if (
+    promotedNegative ||
+    (tailoring === "summary"
+      ? !contains(originalNegative, proposedNegative)
+      : originalNegative.join("|") !== proposedNegative.join("|"))
+  )
+    throw new RewriteNeedsDetailsError(
+      "The suggestion changes a negative statement. Please confirm what you did or did not do.",
+      "negative-claim",
+    );
+  const allowedWords = new Set([...words(before + " " + detail), ...neutral]);
+  if (words(after).some((word) => !allowedWords.has(word)))
+    throw new RewriteNeedsDetailsError(
+      "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
+      "unsupported-wording",
+    );
+  if (
+    tailoring &&
+    !preservesTailoringMetrics(before, after, tailoring === "summary")
+  )
+    throw new RewriteNeedsDetailsError(
+      "Please confirm which result each number describes so AI can keep the facts correct.",
+      "metric-association",
+    );
+}
+
 export function validateRewriteFacts(
   before: string,
   detail: string,
@@ -525,43 +967,7 @@ export function validateRewriteFacts(
     throw new Error(
       "The suggestion changed a number. Try again or edit the passage yourself.",
     );
-  // A conservative vocabulary check is independent of case and sentence
-  // position. Unrecognized content asks the user; it is never assumed factual.
-  const stem = (word: string) => {
-    if (["app", "apps", "application", "applications"].includes(word))
-      return "application";
-    return word.replace(/(?:ing|ed|s)$/u, "").replace(/e$/u, "");
-  };
-  const words = (text: string) =>
-    (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}+#.-]*/gu) ?? []).map((word) =>
-      stem(word.replace(/^[.-]+|[.-]+$/g, "")),
-    );
-  const neutral = words(
-    "a an the this that these those I my and or to of for with by in on at from into through using use applied apply reduced reduce built build developed develop maintained maintain improved improve implemented implement authored author created create worked work was were is are as it its their our which while",
-  );
-  // Contraction stems below are intentional regex fragments.
-  // cspell:ignore didn doesn wasn weren
-  const negation =
-    /(?<!\p{L})(?:no|not|never|without|cannot|can['’]t|didn['’]t|doesn['’]t|isn['’]t|wasn['’]t|weren['’]t|won['’]t|не|нет|без|никогда|لم|لن|لا)(?!\p{L})/giu;
-  const negativeClaims = (text: string) =>
-    text
-      .split(/[,;!?]|\.(?=\s|$)/u)
-      .filter((clause) => {
-        negation.lastIndex = 0;
-        return negation.test(clause);
-      })
-      .map((clause) => words(clause).join(" "));
-  if (negativeClaims(before).join("|") !== negativeClaims(after).join("|"))
-    throw new RewriteNeedsDetailsError(
-      "The suggestion changes a negative statement. Please confirm what you did or did not do.",
-      "negative-claim",
-    );
-  const allowedWords = new Set([...words(before + " " + detail), ...neutral]);
-  if (words(after).some((word) => !allowedWords.has(word)))
-    throw new RewriteNeedsDetailsError(
-      "The suggestion needs details your resume does not confirm. What specific facts should this passage include?",
-      "unsupported-wording",
-    );
+  validateRewriteVocabulary(before, detail, after);
   // Vocabulary membership alone cannot preserve who did what. Keep the ordered
   // claim terms and their counts, allowing grammatical edits, supported added
   // details, and movement of an explicit tool phrase around the same action.

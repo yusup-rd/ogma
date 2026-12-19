@@ -12,6 +12,7 @@ import {
 } from "@/lib/resumes/resume-api";
 import { templateCatalogSchema } from "@/lib/document-prototype/resume-layout-model";
 import { queryKeys, queryFreshness } from "./query-keys";
+import { invalidateJobEvidence } from "./job-queries";
 
 export const resumeListQuery = (archived: boolean) =>
   queryOptions({
@@ -89,6 +90,7 @@ export async function cacheResumeSummary(
   await Promise.all([
     client.cancelQueries({ queryKey: queryKeys.resumeLists }),
     client.cancelQueries({ queryKey: queryKeys.savedResume(summary.id) }),
+    invalidateJobEvidence(client),
   ]);
   void client.invalidateQueries({
     queryKey: queryKeys.savedResume(summary.id),
@@ -124,6 +126,7 @@ export async function removeCachedResume(client: QueryClient, id: string) {
   await Promise.all([
     client.cancelQueries({ queryKey: queryKeys.resumeLists }),
     client.cancelQueries(resource),
+    invalidateJobEvidence(client),
   ]);
   for (const archived of [false, true])
     client.setQueryData<ResumeSummary[]>(

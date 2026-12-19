@@ -150,6 +150,7 @@
 }
 
 .pressable-action:active:not(
+    [aria-expanded],
     :disabled,
     [data-disabled],
     [role="combobox"],
@@ -236,6 +237,7 @@ html,
       [role="tab"],
       [role="switch"]
     ):active:not(
+      [aria-expanded],
       :disabled,
       [aria-disabled="true"],
       [data-disabled],
@@ -323,8 +325,26 @@ html,
 .motion-collapse[inert] {
   pointer-events: none;
 }
+/* Disclosure surfaces stay flush with the card while their contents press. */
+:where(button[aria-expanded]:not([aria-haspopup])) > :where(span, svg) {
+  transition: scale var(--motion-feedback) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-input="keyboard"])
+    button[aria-expanded]:active:not(
+      :disabled,
+      [aria-disabled="true"],
+      [data-disabled],
+      [aria-haspopup],
+      :focus-visible
+    )
+    > :where(span, svg) {
+    scale: 0.98;
+  }
+}
 .motion-chevron {
   transition:
+    scale var(--motion-feedback) var(--ease-out),
     rotate var(--motion-popover) var(--ease-out),
     transform var(--motion-popover) var(--ease-out);
 }
