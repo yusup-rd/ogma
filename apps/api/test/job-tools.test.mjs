@@ -43,6 +43,7 @@ async function fixture(work, initialSummary = summary) {
       await import("../dist/jobs/job-tools.controller.js");
     const { ResumesService } =
       await import("../dist/resumes/resumes.service.js");
+    const { ResumesModule } = await import("../dist/resumes/resumes.module.js");
     const { ResumeAnalysisAiService } =
       await import("../dist/resumes/ai/resume-analysis-ai.service.js");
     app = await NestFactory.createApplicationContext(AppModule, {
@@ -63,6 +64,10 @@ async function fixture(work, initialSummary = summary) {
       );
     const [ownerId, stranger] = owners;
     const tools = app.get(JobToolsController);
+    assert.notEqual(
+      tools.ai,
+      app.select(ResumesModule).get(ResumeAnalysisAiService, { strict: true }),
+    );
     const jobs = app.get(JobsService);
     const resumes = app.get(ResumesService);
     const cv = await resumes.create(ownerId, randomUUID(), "Synthetic CV");
@@ -73,12 +78,21 @@ async function fixture(work, initialSummary = summary) {
     const id = randomUUID();
     await jobs.create(ownerId, id, details);
     const read = () => tools.read({ ownerId }, id);
-    const run = async (action, options = {}) =>
-      tools.run({ ownerId }, id, {
+    const run = async (action, options = {}) => {
+      const current = await read();
+      const body = {
         action,
-        token: (await read()).token,
+        token: current.token,
+        ...(action === "compare" && {
+          comparisonIds: current.comparisonCandidates.map((c) => c.id),
+        }),
         ...options,
-      });
+      };
+      const approval = ["compare", "letter", "tailor"].includes(action)
+        ? await tools.consent({ ownerId }, id, body)
+        : undefined;
+      return tools.run({ ownerId }, id, { ...body, ...approval });
+    };
     await work({
       read,
       run,
@@ -88,7 +102,7 @@ async function fixture(work, initialSummary = summary) {
       ownerId,
       stranger,
       source: cv.id,
-      ai: app.get(ResumeAnalysisAiService),
+      ai: tools.ai,
       jobs,
       resumes,
     });
@@ -126,6 +140,77 @@ test("company names stay readable and PDF downloads remain distinct", () => {
     "Frontend-A-B-Cover-Letter.pdf",
   );
 });
+
+test(
+  "AI consent binds the comparison and each drafting request to its own payload",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ ai, id, ownerId, read, resumes, source, tools }) => {
+      const request = { ownerId };
+      const other = await resumes.create(ownerId, randomUUID(), "Other CV");
+      let calls = 0;
+      ai.structuredResponse = async (_, __, ___, name) => {
+        calls++;
+        return name === "job_fit"
+          ? {
+              edits: [],
+              requirements: [0, 1].map((passage) => ({
+                passage,
+                required: true,
+                results: { cv1: "M0" },
+              })),
+            }
+          : { text: "Thanks for considering my application." };
+      };
+      const comparison = { action: "compare", token: (await read()).token };
+      await assert.rejects(tools.consent(request, id, comparison), status(400));
+      const reviewed = { ...comparison, comparisonIds: [source] };
+      await assert.rejects(tools.run(request, id, reviewed), status(409));
+      const approved = await tools.consent(request, id, reviewed);
+      await assert.rejects(
+        tools.run(request, id, { ...comparison, ...approved }),
+        status(409),
+      );
+      await assert.rejects(
+        tools.run(request, id, {
+          ...reviewed,
+          ...approved,
+          comparisonIds: [source, other.id],
+        }),
+        status(409),
+      );
+      assert.equal(calls, 0);
+      await tools.run(request, id, { ...reviewed, ...approved });
+      const letter = {
+        action: "letter",
+        source,
+        token: (await read()).token,
+        text: "Dear team,\n\nThank you.",
+        passage: 1,
+        instructions: "Make this concise.",
+      };
+      await assert.rejects(
+        tools.run(request, id, { ...letter, ...approved }),
+        status(409),
+      );
+      const letterApproval = await tools.consent(request, id, letter);
+      for (const change of [
+        { action: "tailor" },
+        { source: other.id },
+        { passage: 0 },
+        { instructions: "Use a different tone." },
+        { text: "A different draft." },
+      ])
+        await assert.rejects(
+          tools.run(request, id, { ...letter, ...change, ...letterApproval }),
+          status(409),
+        );
+      assert.equal(calls, 1);
+      await tools.run(request, id, { ...letter, ...letterApproval });
+      assert.equal(calls, 2);
+    });
+  },
+);
 
 test(
   "job tools preserve revisions, isolate owners and save an independent CV on approval",

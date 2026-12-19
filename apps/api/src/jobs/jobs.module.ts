@@ -4,12 +4,12 @@ import { DocumentPrototypeModule } from "../document-prototype/document-prototyp
 import { JobsController } from "./jobs.controller";
 import { PostingController } from "./posting.controller";
 import { JobsService } from "./jobs.service";
-import { ResumesModule } from "../resumes/resumes.module";
+import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { JobToolsController } from "./job-tools.controller";
 
 @Module({
-  imports: [DatabaseModule, DocumentPrototypeModule, ResumesModule],
+  imports: [DatabaseModule, DocumentPrototypeModule],
   controllers: [JobsController, JobToolsController, PostingController],
-  providers: [JobsService],
+  providers: [JobsService, ResumeAnalysisAiService],
 })
 export class JobsModule {}

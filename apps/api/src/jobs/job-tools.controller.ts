@@ -14,7 +14,12 @@ import {
   StreamableFile,
   UnauthorizedException,
 } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import {
+  createHmac,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { prepareProfile, profileEntries } from "./job-profile";
 import { z } from "zod";
 import {
@@ -40,7 +45,7 @@ import { evidence, tailored } from "./job-evidence";
 import { fitLetter, letterHtml } from "./letter";
 import { exportResume } from "../resume-layouts/resume-export";
 
-const input = z.object({
+const operation = z.object({
   action: z.enum([
     "compare",
     "letter",
@@ -61,6 +66,25 @@ const input = z.object({
   selected: z.array(z.int().nonnegative()).max(453).default([]),
   comparisonIds: z.array(z.uuid()).min(1).optional(),
 });
+const input = operation.extend({ approval: z.string().max(80).optional() });
+const providerActions = new Set(["compare", "letter", "tailor"]);
+const localApprovalKey = randomBytes(32);
+const approvalLifetime = 5 * 60_000;
+
+function approvalSignature(
+  ownerId: string,
+  jobId: string,
+  request: z.infer<typeof operation>,
+  expiresAt: number,
+) {
+  return createHmac(
+    "sha256",
+    process.env.JOB_AI_CONSENT_SECRET || localApprovalKey,
+  )
+    .update(JSON.stringify([ownerId, jobId, request, expiresAt]))
+    .digest();
+}
+
 @Controller("jobs/:id/tools")
 export class JobToolsController {
   private running = new Set<string>();
@@ -81,6 +105,42 @@ export class JobToolsController {
   async read(@Req() req: OwnerRequest, @Param("id", ParseUUIDPipe) id: string) {
     return (await this.load(req, id)).view;
   }
+  @Post("consent")
+  async consent(
+    @Req() req: OwnerRequest,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = operation.safeParse(body);
+    if (!parsed.success || !providerActions.has(parsed.data.action))
+      throw new BadRequestException();
+    const request = parsed.data;
+    const { job, view, comparisonCandidates } = await this.load(req, id);
+    if (job.archived || request.token !== view.token)
+      throw new ConflictException();
+    if (!job.description) throw new BadRequestException();
+    if (request.action === "compare") {
+      const ids = request.comparisonIds;
+      if (
+        !ids ||
+        comparisonCandidates.filter((candidate) => ids.includes(candidate.id))
+          .length !== ids.length
+      )
+        throw new BadRequestException();
+    } else if (
+      !request.source ||
+      ![
+        view.profile?.id,
+        ...view.candidates.map((candidate) => candidate.id),
+        ...view.history.filter((m) => m.kind === "letter").map((m) => m.id),
+      ].includes(request.source)
+    )
+      throw new NotFoundException();
+    const expiresAt = Date.now() + approvalLifetime;
+    return {
+      approval: `${expiresAt}.${approvalSignature(job.ownerId, id, request, expiresAt).toString("hex")}`,
+    };
+  }
   @Post()
   async run(
     @Req() req: OwnerRequest,
@@ -89,8 +149,9 @@ export class JobToolsController {
   ) {
     const parsed = input.safeParse(body);
     if (!parsed.success) throw new BadRequestException();
+    const { approval, ...request } = parsed.data;
     const { action, source, token, text, instructions, passage, changes } =
-      parsed.data;
+      request;
     const w = await this.load(req, id);
     const { job, posting, view, sources, saved } = w;
     const { ownerId } = job;
@@ -138,19 +199,31 @@ export class JobToolsController {
       if (!cv || source === "profile") throw new NotFoundException();
       return exportResume(this.documents, cv.resolved, cv.layout, "pdf");
     }
-    const usesAi = ["compare", "letter", "tailor"].includes(action);
+    const usesAi = providerActions.has(action);
     if (usesAi) {
       if (!job.description) throw new BadRequestException();
+      const [, expiry, signature] =
+        /^(\d{13})\.([0-9a-f]{64})$/u.exec(approval ?? "") ?? [];
+      const expiresAt = Number(expiry);
+      if (
+        !signature ||
+        expiresAt <= Date.now() ||
+        !timingSafeEqual(
+          Buffer.from(signature, "hex"),
+          approvalSignature(ownerId, id, request, expiresAt),
+        )
+      )
+        throw new ConflictException();
       if (this.running.has(ownerId)) throw new ConflictException();
       this.running.add(ownerId);
     }
     try {
       if (action === "compare") {
         const ids = parsed.data.comparisonIds;
-        const active = w.comparisonCandidates.filter(
-          (c) => !ids || ids.includes(c.id),
+        const active = w.comparisonCandidates.filter((c) =>
+          ids?.includes(c.id),
         );
-        if (!active.length || (ids && ids.length !== active.length))
+        if (!active.length || ids?.length !== active.length)
           throw new BadRequestException();
         const current = view.history.find(
           (m) => m.kind === "match" && !m.stale,

@@ -329,8 +329,14 @@ export const JobToolsPanel = ({
       method: "POST" as const,
       body: { source: source || undefined, action, token, ...extra },
     };
-    let title = documentTitle;
-    let requestSource = reviewedSource;
+    const authorized = async (body: Record<string, unknown>) => {
+      const { approval } = await requestJobs(
+        path + "/consent",
+        z.object({ approval: z.string() }),
+        { method: "POST", body },
+      );
+      return { method: "POST" as const, body: { ...body, approval } };
+    };
     try {
       if (
         comparing &&
@@ -338,14 +344,15 @@ export const JobToolsPanel = ({
       ) {
         stage = "compare";
         setBusy(stage);
-        const saved = await requestJobs(path, materialSchema, {
-          method: "POST",
-          body: {
+        const saved = await requestJobs(
+          path,
+          materialSchema,
+          await authorized({
             action: "compare",
             token,
             comparisonIds: consentSources.map((c) => c.id),
-          },
-        });
+          }),
+        );
         const refreshed = await query.refetch({ throwOnError: true });
         const latest = refreshed.data;
         if (!latest?.history.some((m) => m.id === saved.id && !m.stale)) {
@@ -381,7 +388,6 @@ export const JobToolsPanel = ({
           return;
         }
         setConsentSource(`${winner.id}:${winner.revision}`);
-        requestSource = `${winner.id}:${winner.revision}`;
         onPick(winner);
         if (action === "tailor" && ready(winner)) {
           setConsent("");
@@ -390,18 +396,20 @@ export const JobToolsPanel = ({
           await download(winner.id, latest.token);
           return;
         }
-        mutation.body.source = winner.id;
-        mutation.body.token = latest.token;
-        title = jobDocumentTitle(winner.title, job.company);
-        stage = action;
-        setBusy(stage);
+        return;
       }
       if (action === "letter") {
-        const result = await requestJobs(path, letterSchema, mutation);
+        const result = await requestJobs(
+          path,
+          letterSchema,
+          await authorized(mutation.body),
+        );
         setManual(undefined);
         setLetter({
           title:
-            typeof extra.source === "string" && letter ? letter.title : title,
+            typeof extra.source === "string" && letter
+              ? letter.title
+              : documentTitle,
           text: result.text,
           previous:
             typeof extra.text === "string" && letter
@@ -420,12 +428,16 @@ export const JobToolsPanel = ({
               : (mutation.body.source ?? ""),
         });
       } else if (action === "tailor") {
-        const result = await requestJobs(path, changesSchema, mutation);
+        const result = await requestJobs(
+          path,
+          changesSchema,
+          await authorized(mutation.body),
+        );
         if (result.changes.length) {
           setProposal({
             selected: result.selected,
             included: result.included,
-            source: requestSource,
+            source: reviewedSource,
           });
           setChanges(result.changes);
         } else {
@@ -637,7 +649,7 @@ export const JobToolsPanel = ({
                 {consent === "compare"
                   ? "Compare the selected CVs with this job?"
                   : comparing
-                    ? `Check the selected CVs against this job and use the best match to ${consent === "letter" ? "write your cover letter" : "prepare your resume"}? If none qualifies, you can review your saved experience before continuing.`
+                    ? "Compare the selected CVs first. You can review the suggested evidence before drafting."
                     : source === "profile"
                       ? consent === "letter"
                         ? "No CV was recommended. Use the CV and Library evidence shown below to write a cover letter without creating a resume?"
