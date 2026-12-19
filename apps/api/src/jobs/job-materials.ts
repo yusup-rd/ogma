@@ -5,10 +5,11 @@ import {
   materialSchema,
   type JobMaterial,
 } from "@ogma/contracts/jobs";
+import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
 import { z } from "zod";
 import type { DatabaseService } from "../database/database.service";
 import { lockEvidenceWrites } from "../database/evidence-write-lock";
-import type { Prisma } from "../generated/database-client/client";
+import type { Prisma, Resume } from "../generated/database-client/client";
 import { evidence } from "./job-evidence";
 import { jobFitVersion } from "./job-fit";
 import { jobProfile, profileRows } from "./job-profile";
@@ -43,6 +44,79 @@ const stored = z.object({
   activeFingerprint: z.string().optional(),
   engine: z.string(),
 });
+
+const snapshotResume = ({
+  id,
+  draftRevision,
+  createdAt,
+  document,
+}: Pick<Resume, "id" | "draftRevision" | "createdAt" | "document">) => ({
+  id,
+  revision: draftRevision,
+  createdAt: createdAt.toISOString(),
+  fingerprint: hash(document),
+});
+
+async function hasCurrentSource(
+  material: z.infer<typeof stored>,
+  current: z.infer<typeof resumeSnapshot> | undefined,
+  rowsForBase: (id?: string) => ReturnType<typeof profileRows>,
+) {
+  const { profileInputs, sourceRevision, sourceSnapshot } = material;
+  const expected = profileInputs?.base ?? sourceSnapshot;
+  if (expected) {
+    if (
+      current?.id !== expected.id ||
+      current.revision !== expected.revision ||
+      current.createdAt !== expected.createdAt ||
+      current.fingerprint !== expected.fingerprint
+    )
+      return false;
+  } else if (sourceRevision !== undefined) {
+    // Older CV-based materials lack enough provenance to verify freshness.
+    return false;
+  }
+  if (material.view.source !== "profile") return true;
+  return (
+    !!profileInputs &&
+    hash(await rowsForBase(profileInputs.base?.id)) ===
+      profileInputs.rowsFingerprint
+  );
+}
+
+export async function assertCurrentAttachmentSource(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  material: z.infer<typeof stored>,
+) {
+  const baseId = (material.profileInputs?.base ?? material.sourceSnapshot)?.id;
+  if (baseId) await lockEvidenceWrites(tx, ownerId, "resumes", "exclusive");
+  if (material.view.source === "profile")
+    await lockEvidenceWrites(tx, ownerId, "library", "exclusive");
+  const resume = baseId
+    ? await tx.resume.findUnique({
+        where: { id: baseId, ownerId, archivedAt: null },
+        select: {
+          id: true,
+          draftRevision: true,
+          createdAt: true,
+          document: true,
+        },
+      })
+    : undefined;
+  const current = resume ? snapshotResume(resume) : undefined;
+  if (
+    !(await hasCurrentSource(material, current, () =>
+      profileRows(
+        tx,
+        ownerId,
+        resume ? resumeDocumentSchema.parse(resume.document) : undefined,
+      ),
+    ))
+  )
+    throw new ConflictException();
+}
+
 export async function workspace(
   db: Prisma.TransactionClient,
   ownerId: string,
@@ -87,14 +161,7 @@ export async function workspace(
     };
   });
   const active = hash(candidates);
-  const activeSnapshots = resumes.map(
-    ({ id, draftRevision, createdAt, document }) => ({
-      id,
-      revision: draftRevision,
-      createdAt: createdAt.toISOString(),
-      fingerprint: hash(document),
-    }),
-  );
+  const activeSnapshots = resumes.map(snapshotResume);
   const activeById = new Map(activeSnapshots.map((s) => [s.id, s]));
   const libraryRows = new Map<
     string | undefined,
@@ -112,30 +179,18 @@ export async function workspace(
     }
     return rows;
   };
-  const matchesResume = (snapshot: z.infer<typeof resumeSnapshot>) => {
-    const current = activeById.get(snapshot.id);
-    return (
-      current?.revision === snapshot.revision &&
-      current.createdAt === snapshot.createdAt &&
-      current.fingerprint === snapshot.fingerprint
-    );
-  };
   const historyById = new Map<string, JobMaterial>();
   for (const m of saved.toReversed()) {
     const prior = historyById.get(m.view.source);
-    const profileInputs = m.profileInputs;
+    const baseId = (m.profileInputs?.base ?? m.sourceSnapshot)?.id;
     const stale =
       m.fingerprint !== fingerprint ||
       m.engine !== (m.view.kind === "match" ? engine : documentEngine) ||
-      // Older live-source materials lack enough provenance to verify freshness.
-      (m.sourceSnapshot
-        ? !matchesResume(m.sourceSnapshot)
-        : m.sourceRevision !== undefined) ||
-      (m.view.source === "profile" &&
-        (!profileInputs ||
-          (profileInputs.base && !matchesResume(profileInputs.base)) ||
-          hash(await rowsForBase(profileInputs.base?.id)) !==
-            profileInputs.rowsFingerprint)) ||
+      !(await hasCurrentSource(
+        m,
+        baseId ? activeById.get(baseId) : undefined,
+        rowsForBase,
+      )) ||
       (prior?.kind === "letter" && prior.stale) ||
       (m.view.kind === "match" &&
         (m.activeFingerprint ??

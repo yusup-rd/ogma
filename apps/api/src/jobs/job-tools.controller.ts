@@ -28,7 +28,12 @@ import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
 import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { aiFailure } from "../resumes/ai/resume-ai-errors";
-import { workspace, record, jsonObject } from "./job-materials";
+import {
+  assertCurrentAttachmentSource,
+  workspace,
+  record,
+  jsonObject,
+} from "./job-materials";
 import { compare, generate, recommended } from "./job-fit";
 import { evidence, tailored } from "./job-evidence";
 import { fitLetter, letterHtml } from "./letter";
@@ -369,35 +374,41 @@ export class JobToolsController {
         });
       }
       if (action === "attach") {
-        return await this.db.$transaction(async (tx) => {
-          const updated = await tx.job.updateMany({
-            where: {
-              id,
-              ownerId,
-              revision: job.revision,
-              creationId: job.creationId,
-              archived: false,
-            },
-            data: { revision: { increment: 1 } },
-          });
-          if (!updated.count) throw new ConflictException();
-          return tx.jobSubmission.create({
-            data: {
-              id: randomUUID(),
-              jobId: id,
-              jobRevision: job.revision + 1,
-              checkpointName: title,
-              resumeTitle: title,
-              draftRevision: previous.view.version,
-              document: jsonObject(cv.document),
-              resolved: jsonObject(cv.resolved),
-              layoutVersion: 1,
-              ...posting,
-              postingUrl: job.postingUrl,
-            },
-            select: { id: true },
-          });
-        });
+        if (!view.history.some((m) => m.id === previous.view.id && !m.stale))
+          throw new ConflictException();
+        return await this.db.$transaction(
+          async (tx) => {
+            const updated = await tx.job.updateMany({
+              where: {
+                id,
+                ownerId,
+                revision: job.revision,
+                creationId: job.creationId,
+                archived: false,
+              },
+              data: { revision: { increment: 1 } },
+            });
+            if (!updated.count) throw new ConflictException();
+            await assertCurrentAttachmentSource(tx, ownerId, previous);
+            return tx.jobSubmission.create({
+              data: {
+                id: randomUUID(),
+                jobId: id,
+                jobRevision: job.revision + 1,
+                checkpointName: title,
+                resumeTitle: title,
+                draftRevision: previous.view.version,
+                document: jsonObject(cv.document),
+                resolved: jsonObject(cv.resolved),
+                layoutVersion: 1,
+                ...posting,
+                postingUrl: job.postingUrl,
+              },
+              select: { id: true },
+            });
+          },
+          { isolationLevel: "ReadCommitted" },
+        );
       }
       throw new BadRequestException();
     } catch (error) {

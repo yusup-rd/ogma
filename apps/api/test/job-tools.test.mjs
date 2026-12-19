@@ -341,7 +341,18 @@ test(
   { skip: !database },
   async () => {
     await fixture(
-      async ({ ownerId, stranger, db, read, run, ai, source, resumes }) => {
+      async ({
+        ownerId,
+        stranger,
+        db,
+        read,
+        run,
+        ai,
+        source,
+        resumes,
+        id,
+        tools,
+      }) => {
         const add = async (owner, name) =>
           db.libraryEntry.create({
             data: {
@@ -442,8 +453,53 @@ test(
           hiddenProfile.history.find((m) => m.id === saved.id).stale,
           false,
         );
-        await db.libraryEntry.delete({ where: { id: node.id } });
-        const history = (await read()).history;
+        const { ContentLibraryService } =
+          await import("../dist/content-library/content-library.service.js");
+        const library = new ContentLibraryService(db);
+        const beforeAttachment = await db.job.findUniqueOrThrow({
+          where: { id },
+        });
+        const editedDuringAttach = db.$extends({
+          query: {
+            job: {
+              async updateMany({ args, query }) {
+                await library.archive(
+                  ownerId,
+                  node.id,
+                  node.currentRevision,
+                  true,
+                  node.archiveToken,
+                );
+                return query(args);
+              },
+            },
+          },
+        });
+        const controller = new tools.constructor(
+          editedDuringAttach,
+          ai,
+          tools.documents,
+        );
+        const attachment = {
+          action: "attach",
+          source: saved.id,
+          token: hiddenProfile.token,
+        };
+        await assert.rejects(
+          controller.run({ ownerId }, id, attachment),
+          status(409),
+        );
+        const { history, token } = await read();
+        assert.equal(token, hiddenProfile.token);
+        await assert.rejects(
+          tools.run({ ownerId }, id, attachment),
+          status(409),
+        );
+        assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 0);
+        assert.equal(
+          (await db.job.findUniqueOrThrow({ where: { id } })).revision,
+          beforeAttachment.revision,
+        );
         assert.equal(history.find((m) => m.id === saved.id).stale, true);
         assert.equal(
           history.find((m) => m.id === currentLetter.id).stale,
