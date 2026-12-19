@@ -32,7 +32,7 @@ test("cover letters print professional details and user content as selectable te
         text,
       );
       assert.ok(!html.includes("<script>"));
-      const bytes = await renderer.printPdf(html, fitLetter);
+      const bytes = await renderer.printPdf(html, fitLetter, "letter");
       const result = await parser.extract({
         format: "pdf",
         base64: bytes.toString("base64"),
@@ -47,5 +47,38 @@ test("cover letters print professional details and user content as selectable te
     }
   } finally {
     await renderer.onModuleDestroy();
+  }
+});
+
+test("a cover letter preview leaves a PDF slot for Resume Check", async () => {
+  const renderer = new DocumentPrototypeService(
+    new ConfigService({ CHROMIUM_CHANNEL: process.env.CHROMIUM_CHANNEL }),
+  );
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const html = "<p>Synthetic printable document</p>";
+  const preview = renderer.printPdf(
+    html,
+    async () => {
+      entered.resolve();
+      await release.promise;
+    },
+    "letter",
+  );
+  try {
+    await Promise.race([entered.promise, preview]);
+    await assert.rejects(
+      renderer.printPdf(html, undefined, "letter"),
+      (error) => error.getStatus() === 503,
+    );
+    const pdf = await renderer.printPdf(html);
+    assert.equal(pdf.toString("ascii", 0, 4), "%PDF");
+  } finally {
+    release.resolve();
+    try {
+      await preview;
+    } finally {
+      await renderer.onModuleDestroy();
+    }
   }
 });

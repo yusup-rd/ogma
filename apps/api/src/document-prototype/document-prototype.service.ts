@@ -21,7 +21,7 @@ const renderTimeout = 20_000;
 @Injectable()
 export class DocumentPrototypeService implements OnModuleDestroy {
   private browser?: Promise<Browser>;
-  private rendering = false;
+  private readonly printing = new Set<"resume" | "letter">();
   private activeDocumentPages = 0;
 
   constructor(private readonly config: ConfigService) {}
@@ -145,39 +145,49 @@ export class DocumentPrototypeService implements OnModuleDestroy {
     });
   }
 
-  async printPdf(html: string, prepare?: (page: Page) => Promise<void>) {
-    if (this.rendering) {
+  async printPdf(
+    html: string,
+    prepare?: (page: Page) => Promise<void>,
+    kind: "resume" | "letter" = "resume",
+  ) {
+    if (this.printing.has(kind)) {
       throw new ServiceUnavailableException(
         "A PDF is already being rendered. Try again shortly.",
       );
     }
 
-    this.rendering = true;
+    this.printing.add(kind);
     try {
-      return await this.withDocumentPage(html, async (page) => {
-        await prepare?.(page);
-        return page.pdf({
-          preferCSSPageSize: true,
-          printBackground: true,
-          tagged: true,
-        });
-      });
+      return await this.withDocumentPage(
+        html,
+        async (page) => {
+          await prepare?.(page);
+          return page.pdf({
+            preferCSSPageSize: true,
+            printBackground: true,
+            tagged: true,
+          });
+        },
+        kind === "letter",
+      );
     } finally {
-      this.rendering = false;
+      this.printing.delete(kind);
     }
   }
 
   private async withDocumentPage<T>(
     html: string,
     action: (page: Page) => Promise<T>,
+    letter = false,
   ) {
-    if (this.activeDocumentPages >= maxDocumentPages) {
+    // Letter printing has one separate slot, including its browser page.
+    if (!letter && this.activeDocumentPages >= maxDocumentPages) {
       throw new ServiceUnavailableException(
         "The document renderer is busy. Try again shortly.",
       );
     }
 
-    this.activeDocumentPages++;
+    if (!letter) this.activeDocumentPages++;
     try {
       const browserRequest = this.getBrowser();
       const browser = await browserRequest;
@@ -221,7 +231,7 @@ export class DocumentPrototypeService implements OnModuleDestroy {
         "The document could not be rendered. Check that Chromium is installed and try again.",
       );
     } finally {
-      this.activeDocumentPages--;
+      if (!letter) this.activeDocumentPages--;
     }
   }
 

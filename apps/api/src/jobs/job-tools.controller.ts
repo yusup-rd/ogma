@@ -187,7 +187,7 @@ export class JobToolsController {
         content,
       );
       return new StreamableFile(
-        await this.documents.printPdf(html, fitLetter),
+        await this.documents.printPdf(html, fitLetter, "letter"),
         {
           type: "application/pdf",
           disposition: 'inline; filename="cover-letter.pdf"',
