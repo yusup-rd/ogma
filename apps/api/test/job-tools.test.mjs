@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { Buffer } from "node:buffer";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
@@ -359,7 +360,7 @@ test(
               },
             },
           });
-        await add(ownerId, "Node.js");
+        const node = await add(ownerId, "Node.js");
         await add(stranger, "PrivateSkill");
         await add(ownerId, "UnrelatedSkill");
         const count = () => db.resume.count({ where: { ownerId } });
@@ -392,7 +393,7 @@ test(
         );
         const draft = { source: "profile" };
         const { text } = await run("letter", draft);
-        await run("saveLetter", { ...draft, text });
+        const letter = await run("saveLetter", { ...draft, text });
         const proposal = await run("tailor", draft);
         assert.ok(!proposal.included.some((l) => l.includes("UnrelatedSkill")));
         await assert.rejects(
@@ -411,17 +412,59 @@ test(
           status(400),
         );
         const before = await read();
+        assert.equal(
+          before.history.find((m) => m.id === letter.id).stale,
+          false,
+        );
         await add(ownerId, "React");
+        assert.equal(
+          (await read()).history.find((m) => m.id === letter.id).stale,
+          true,
+        );
         await assert.rejects(
           run("saveTailor", { ...draft, ...proposal, token: before.token }),
           status(409),
         );
         const updated = await run("tailor", draft);
+        const currentLetter = await run("saveLetter", { ...draft, text });
         const saved = await run("saveTailor", { ...draft, ...updated });
         assert.equal(await count(), 2);
         const copy = await resumes.get(ownerId, saved.resumeId);
         assert.equal(copy.document.content.summary, "I work with Node.js.");
         assert.equal(copy.document.content.targetTitle, details.role);
+        const hiddenProfile = await read();
+        assert.equal(hiddenProfile.profile, undefined);
+        assert.equal(
+          hiddenProfile.history.find((m) => m.id === currentLetter.id).stale,
+          false,
+        );
+        assert.equal(
+          hiddenProfile.history.find((m) => m.id === saved.id).stale,
+          false,
+        );
+        await db.libraryEntry.delete({ where: { id: node.id } });
+        const history = (await read()).history;
+        assert.equal(history.find((m) => m.id === saved.id).stale, true);
+        assert.equal(
+          history.find((m) => m.id === currentLetter.id).stale,
+          true,
+        );
+        assert.equal(history.find((m) => m.id === currentLetter.id).text, text);
+        const { ImportExtractionService } =
+          await import("../dist/imports/import-extraction.service.js");
+        const parser = new ImportExtractionService();
+        for (const [action, material, expected] of [
+          ["pdf", currentLetter, /I use Node\.js\./u],
+          ["resume", saved, /I work with Node\.js\./u],
+        ]) {
+          const file = await run(action, { source: material.id });
+          const bytes = Buffer.concat(await Array.fromAsync(file.getStream()));
+          const result = await parser.extract({
+            format: "pdf",
+            base64: bytes.toString("base64"),
+          });
+          assert.match(result.text.replace(/\s+/gu, " "), expected);
+        }
         assert.equal(
           (await resumes.get(ownerId, source)).document.content.summary,
           summary,
@@ -572,6 +615,18 @@ test(
         status(409),
       );
       const saved = await run("saveLetter", letter);
+      assert.equal((await read()).history[0].stale, false);
+      const savedSource = await db.resume.findUniqueOrThrow({
+        where: { id: source },
+      });
+      await db.resume.delete({ where: { id: source } });
+      await db.resume.create({
+        data: {
+          ...savedSource,
+          createdAt: new Date(savedSource.createdAt.getTime() + 1),
+        },
+      });
+      assert.equal((await read()).history[0].stale, true);
       await db.resume.delete({ where: { id: source } });
 
       const entry = {
@@ -614,6 +669,7 @@ test(
         text: "Updated from the stored CV.",
       });
       assert.equal(updated.text, "Updated from the stored CV.");
+      assert.equal((await read()).history[0].stale, true);
     });
   },
 );
@@ -643,6 +699,55 @@ test(
         (await record(db, current, config, document, letter)).version,
         1,
       );
+    });
+  },
+);
+
+test(
+  "attachment rejects a replacement job after loading the draft",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ db, id, ownerId, source, ai, tools, read }) => {
+      const { record, workspace } =
+        await import("../dist/jobs/job-materials.js");
+      const config = ai.configuration();
+      const original = await workspace(db, ownerId, id, config);
+      const draft = await record(
+        db,
+        original,
+        config,
+        original.sources.get(source).document,
+        {
+          kind: "tailor",
+          source,
+          title: "Tailored CV",
+        },
+      );
+      const { creationId, ...job } = await db.job.findUniqueOrThrow({
+        where: { id },
+      });
+      const paused = db.$extends({
+        query: {
+          job: {
+            async updateMany({ args, query }) {
+              await db.job.delete({ where: { id } });
+              const replacement = await db.job.create({ data: job });
+              assert.notEqual(replacement.creationId, creationId);
+              return query(args);
+            },
+          },
+        },
+      });
+      const controller = new tools.constructor(paused, ai, tools.documents);
+      await assert.rejects(
+        controller.run({ ownerId }, id, {
+          action: "attach",
+          source: draft.id,
+          token: (await read()).token,
+        }),
+        status(409),
+      );
+      assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 0);
     });
   },
 );

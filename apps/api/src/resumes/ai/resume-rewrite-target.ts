@@ -616,22 +616,34 @@ const claimActions = new Set(
   ).map(tailoringTerm),
 );
 const quantifiedSummaryClaims = (signature: string) => {
-  const [first, ...rest] = signature.split(/\s+(?:and|while)\s+/u);
-  const sharedAction = first.match(/^(\S+) \p{Nd}+ (?=\p{L})/u)?.[1];
-  const claims = rest.map((part) => {
-    if (claimActions.has(part.split(" ")[0])) return part;
-    // “Built 3 tools and 7 dashboards” shares the opening action.
-    if (
+  const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
+  const claims = [first];
+  const quantifiedAction = (part: string) => {
+    const [action, ...terms] = part.split(" ");
+    return claimActions.has(action) &&
+      /^\S+ \p{Nd}+ \p{L}/u.test(part) &&
+      !terms.some((term) => claimActions.has(term))
+      ? action
+      : undefined;
+  };
+  let sharedAction = quantifiedAction(first);
+  for (let i = 0; i < rest.length; i += 2) {
+    const connector = rest[i];
+    const part = rest[i + 1];
+    if (claimActions.has(part.split(" ")[0])) {
+      claims.push(part);
+      sharedAction = quantifiedAction(part);
+    } else if (
+      connector === "and" &&
       sharedAction &&
-      claimActions.has(sharedAction) &&
       /^\p{Nd}+ \p{L}/u.test(part)
-    )
-      return `${sharedAction} ${part}`;
-    return null;
-  });
-  return claims.every((claim) => claim !== null)
-    ? [first, ...claims].filter((claim) => numbers(claim).length)
-    : [signature];
+    ) {
+      const claim = `${sharedAction} ${part}`;
+      if (!quantifiedAction(claim)) return [signature];
+      claims.push(claim);
+    } else return [signature];
+  }
+  return claims.filter((claim) => numbers(claim).length);
 };
 
 const preservesTailoringMetrics = (

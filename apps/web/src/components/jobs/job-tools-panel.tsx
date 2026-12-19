@@ -102,7 +102,7 @@ export const JobToolsPanel = ({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
   const running = useRef(false);
-  const [draft, setDraft] = useState("");
+  const [selectedDraft, setDraft] = useState("");
   const [consent, setConsent] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
   const [changes, setChanges] = useState<JobChange[]>([]);
@@ -188,6 +188,7 @@ export const JobToolsPanel = ({
   const { history, candidates } = data;
   const match = history.find((m) => m.kind === "match" && !m.stale);
   const drafts = history.filter((m) => m.kind === "tailor" && !m.stale);
+  const draft = drafts.find((m) => m.id === selectedDraft)?.id;
   const active = candidates.filter(
     (c) =>
       !history.some((m) => m.kind === "tailor" && m.id === c.id) &&
@@ -474,7 +475,7 @@ export const JobToolsPanel = ({
           {drafts.length > 0 && (
             <DropdownSelect
               ariaLabel="Document for this job"
-              value={draft}
+              value={draft ?? ""}
               disabled={dirty || !!busy || !!consent}
               options={[
                 { value: "", label: "Use application selection" },

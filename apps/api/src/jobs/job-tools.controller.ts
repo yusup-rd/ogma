@@ -371,7 +371,13 @@ export class JobToolsController {
       if (action === "attach") {
         return await this.db.$transaction(async (tx) => {
           const updated = await tx.job.updateMany({
-            where: { id, ownerId, revision: job.revision, archived: false },
+            where: {
+              id,
+              ownerId,
+              revision: job.revision,
+              creationId: job.creationId,
+              archived: false,
+            },
             data: { revision: { increment: 1 } },
           });
           if (!updated.count) throw new ConflictException();

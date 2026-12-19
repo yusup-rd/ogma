@@ -17,10 +17,23 @@ export const jsonObject = (value: unknown) =>
   z.record(z.string(), z.json()).parse(JSON.parse(JSON.stringify(value)));
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const resumeSnapshot = z.object({
+  id: z.uuid(),
+  revision: z.number(),
+  createdAt: z.iso.datetime(),
+  fingerprint: z.string(),
+});
 const stored = z.object({
   view: materialSchema,
   copyId: z.uuid(),
   sourceRevision: z.number().optional(),
+  sourceSnapshot: resumeSnapshot.optional(),
+  profileInputs: z
+    .object({
+      base: resumeSnapshot.optional(),
+      rowsFingerprint: z.string(),
+    })
+    .optional(),
   templateVersion: z.literal(1).default(1),
   document: z.unknown(),
   company: z.string(),
@@ -74,19 +87,56 @@ export async function workspace(
     };
   });
   const active = hash(candidates);
-  const activeSnapshots = resumes.map(({ id, createdAt, document }) => ({
-    id,
-    createdAt,
-    fingerprint: hash(document),
-  }));
-  const history = saved.map((m) => ({
-    ...m.view,
-    stale:
+  const activeSnapshots = resumes.map(
+    ({ id, draftRevision, createdAt, document }) => ({
+      id,
+      revision: draftRevision,
+      createdAt: createdAt.toISOString(),
+      fingerprint: hash(document),
+    }),
+  );
+  const activeById = new Map(activeSnapshots.map((s) => [s.id, s]));
+  const libraryRows = new Map<
+    string | undefined,
+    ReturnType<typeof profileRows>
+  >();
+  const rowsForBase = (id?: string) => {
+    let rows = libraryRows.get(id);
+    if (!rows) {
+      rows = profileRows(
+        db,
+        ownerId,
+        id ? sources.get(id)?.document : undefined,
+      );
+      libraryRows.set(id, rows);
+    }
+    return rows;
+  };
+  const matchesResume = (snapshot: z.infer<typeof resumeSnapshot>) => {
+    const current = activeById.get(snapshot.id);
+    return (
+      current?.revision === snapshot.revision &&
+      current.createdAt === snapshot.createdAt &&
+      current.fingerprint === snapshot.fingerprint
+    );
+  };
+  const historyById = new Map<string, JobMaterial>();
+  for (const m of saved.toReversed()) {
+    const prior = historyById.get(m.view.source);
+    const profileInputs = m.profileInputs;
+    const stale =
       m.fingerprint !== fingerprint ||
       m.engine !== (m.view.kind === "match" ? engine : documentEngine) ||
-      (m.sourceRevision !== undefined &&
-        candidates.find((c) => c.id === m.view.source)?.revision !==
-          m.sourceRevision) ||
+      // Older live-source materials lack enough provenance to verify freshness.
+      (m.sourceSnapshot
+        ? !matchesResume(m.sourceSnapshot)
+        : m.sourceRevision !== undefined) ||
+      (m.view.source === "profile" &&
+        (!profileInputs ||
+          (profileInputs.base && !matchesResume(profileInputs.base)) ||
+          hash(await rowsForBase(profileInputs.base?.id)) !==
+            profileInputs.rowsFingerprint)) ||
+      (prior?.kind === "letter" && prior.stale) ||
       (m.view.kind === "match" &&
         (m.activeFingerprint ??
           hash(
@@ -96,8 +146,10 @@ export async function workspace(
               revision,
               lines,
             })),
-          )) !== active),
-  }));
+          )) !== active);
+    historyById.set(m.view.id, { ...m.view, stale });
+  }
+  const history = Array.from(historyById.values()).reverse();
   const assessed = history.find(
     (m) => m.kind === "match" && !m.stale,
   )?.candidates;
@@ -112,8 +164,12 @@ export async function workspace(
       ?.slice()
       .sort((a, b) => (b.fit?.score ?? 0) - (a.fit?.score ?? 0))[0];
     const base = best && sources.get(best.id);
-    const rows = await profileRows(db, ownerId, base?.document);
-    profileSnapshot = { base: base?.document, rows };
+    const rows = await rowsForBase(best?.id);
+    profileSnapshot = {
+      base: base?.document,
+      baseSnapshot: best && activeById.get(best.id),
+      rows,
+    };
     const combined = await jobProfile(db, rows, base?.document);
     if (
       combined.lines.some(
@@ -262,7 +318,7 @@ export async function record(
             r.id !== expected.id ||
             r.title !== expected.title ||
             r.draftRevision !== expected.revision ||
-            r.createdAt.getTime() !== snapshot.createdAt.getTime() ||
+            r.createdAt.toISOString() !== snapshot.createdAt ||
             hash(r.document) !== snapshot.fingerprint
           );
         })
@@ -294,6 +350,9 @@ export async function record(
         version,
         stale: false,
       });
+      const sourceSnapshot = w.activeSnapshots.find(
+        (s) => s.id === view.source,
+      );
       await tx.jobMaterial.create({
         data: {
           id,
@@ -307,9 +366,12 @@ export async function record(
               : undefined,
             copyId,
             templateVersion: 1,
-            sourceRevision: w.view.candidates
-              .slice(0, w.activeCount)
-              .find((c) => c.id === view.source)?.revision,
+            sourceRevision: sourceSnapshot?.revision,
+            sourceSnapshot,
+            profileInputs: profileSnapshot && {
+              base: profileSnapshot.baseSnapshot,
+              rowsFingerprint: hash(profileSnapshot.rows),
+            },
             document,
             ...posting,
             fingerprint,
