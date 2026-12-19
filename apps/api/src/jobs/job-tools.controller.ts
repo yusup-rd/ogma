@@ -29,13 +29,13 @@ import {
 } from "@ogma/contracts/jobs";
 import type { OwnerRequest } from "../owner-auth/owner-auth.guard";
 import { DatabaseService } from "../database/database.service";
-import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
 import { ResumeAnalysisAiService } from "../resumes/ai/resume-analysis-ai.service";
 import { aiFailure } from "../resumes/ai/resume-ai-errors";
 import {
   assertCurrentMaterialSource,
-  lockJobForMaterialWrite,
+  assertCurrentTailoringLetter,
+  copyTailoredResume,
   workspace,
   record,
   jsonObject,
@@ -136,6 +136,8 @@ export class JobToolsController {
       ].includes(request.source)
     )
       throw new NotFoundException();
+    if (request.action === "tailor")
+      assertCurrentTailoringLetter(view, request.source);
     const expiresAt = Date.now() + approvalLifetime;
     return {
       approval: `${expiresAt}.${approvalSignature(job.ownerId, id, request, expiresAt).toString("hex")}`,
@@ -214,6 +216,7 @@ export class JobToolsController {
         )
       )
         throw new ConflictException();
+      if (action === "tailor") assertCurrentTailoringLetter(view, source);
       if (this.running.has(ownerId)) throw new ConflictException();
       this.running.add(ownerId);
     }
@@ -436,43 +439,10 @@ export class JobToolsController {
         });
       }
       if (previous?.view.kind !== "tailor") throw new BadRequestException();
-      if (action === "copy") {
-        return await this.db.$transaction(async (tx) => {
-          await lockJobForMaterialWrite(tx, job);
-          const current = await tx.job.findUnique({
-            where: {
-              id,
-              ownerId,
-              revision: job.revision,
-              creationId: job.creationId,
-              archived: false,
-              materials: { some: { id: previous.view.id, kind: "tailor" } },
-            },
-            select: { id: true },
-          });
-          if (!current) throw new ConflictException();
-          await lockEvidenceWrites(tx, ownerId, "resumes");
-          if (previous.view.resumeId) {
-            const copy = await tx.resume.findUnique({
-              where: { id: previous.view.resumeId, ownerId },
-              select: { id: true },
-            });
-            if (!copy) throw new ConflictException();
-            return copy;
-          }
-          return tx.resume.upsert({
-            where: { id: previous.copyId, ownerId },
-            create: {
-              id: previous.copyId,
-              ownerId,
-              title: title.slice(0, 80),
-              document: jsonObject(previous.document),
-            },
-            update: {},
-            select: { id: true },
-          });
-        });
-      }
+      if (action === "copy")
+        return await this.db.$transaction((tx) =>
+          copyTailoredResume(tx, job, previous.view.id, title),
+        );
       if (action === "attach") {
         if (!view.history.some((m) => m.id === previous.view.id && !m.stale))
           throw new ConflictException();

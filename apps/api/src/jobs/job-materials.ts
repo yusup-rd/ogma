@@ -28,6 +28,7 @@ const resumeSnapshot = z.object({
 const stored = z.object({
   view: materialSchema,
   copyId: z.uuid(),
+  copyCreationId: z.uuid().optional(),
   sourceRevision: z.number().optional(),
   sourceSnapshot: resumeSnapshot.optional(),
   profileInputs: z
@@ -107,10 +108,24 @@ export async function assertCurrentMaterialSource(
     material: m,
     baseId: (m.profileInputs?.base ?? m.sourceSnapshot)?.id,
   }));
-  if (inputs.some(({ baseId }) => baseId))
+  const baseIds = inputs.flatMap(({ baseId }) => (baseId ? [baseId] : []));
+  const usesLibrary = chain.some((m) => m.view.source === "profile");
+  if (baseIds.length)
     await lockEvidenceWrites(tx, ownerId, "resumes", "exclusive");
-  if (chain.some((m) => m.view.source === "profile"))
+  if (usesLibrary)
     await lockEvidenceWrites(tx, ownerId, "library", "exclusive");
+  // Row locks also block writers from releases that predate the advisory locks.
+  if (baseIds.length)
+    await tx.$queryRaw`
+      SELECT id FROM resumes
+      WHERE owner_id = ${ownerId}::uuid AND id = ANY(${baseIds}::uuid[])
+      ORDER BY id FOR SHARE
+    `;
+  // Profile selection can change when a row is inserted or becomes eligible.
+  if (usesLibrary)
+    await tx.$executeRaw`
+      LOCK TABLE library_entries, library_entry_revisions IN SHARE MODE
+    `;
   for (const { material, baseId } of inputs) {
     const resume = baseId
       ? await tx.resume.findUnique({
@@ -137,7 +152,7 @@ export async function assertCurrentMaterialSource(
   }
 }
 
-export async function lockJobForMaterialWrite(
+async function lockJobForMaterialWrite(
   tx: Prisma.TransactionClient,
   job: { id: string; ownerId: string },
 ) {
@@ -365,6 +380,72 @@ export async function workspace(
   };
 }
 export type Workspace = Awaited<ReturnType<typeof workspace>>;
+
+export function assertCurrentTailoringLetter(
+  view: Workspace["view"],
+  source?: string,
+) {
+  if (
+    view.history.some((m) => m.id === source && m.kind === "letter" && m.stale)
+  )
+    throw new ConflictException();
+}
+
+export async function copyTailoredResume(
+  tx: Prisma.TransactionClient,
+  job: Workspace["job"],
+  materialId: string,
+  title: string,
+) {
+  await lockJobForMaterialWrite(tx, job);
+  const current = await tx.job.findUnique({
+    where: {
+      id: job.id,
+      ownerId: job.ownerId,
+      revision: job.revision,
+      creationId: job.creationId,
+      archived: false,
+    },
+    select: {
+      materials: {
+        where: { id: materialId, kind: "tailor" },
+        select: { payload: true },
+      },
+    },
+  });
+  const payload = current?.materials[0]?.payload;
+  if (!payload) throw new ConflictException();
+  const material = stored.parse(payload);
+  const id = material.view.resumeId ?? material.copyId;
+  await lockEvidenceWrites(tx, job.ownerId, "resumes");
+  const [copy] = await tx.$queryRaw<{ creationId: string }[]>`
+    SELECT creation_id AS "creationId" FROM resumes
+    WHERE id = ${id}::uuid AND owner_id = ${job.ownerId}::uuid FOR SHARE
+  `;
+  if (copy) {
+    if (copy.creationId !== material.copyCreationId)
+      throw new ConflictException();
+    return { id };
+  }
+  if (material.view.resumeId) throw new ConflictException();
+  const created = await tx.resume.create({
+    data: {
+      id,
+      ownerId: job.ownerId,
+      title: title.slice(0, 80),
+      document: jsonObject(material.document),
+    },
+    select: { creationId: true },
+  });
+  await tx.jobMaterial.update({
+    where: { id: materialId },
+    data: {
+      payload: { ...jsonObject(payload), copyCreationId: created.creationId },
+    },
+  });
+  return { id };
+}
+
 export async function record(
   db: DatabaseService,
   w: Workspace,
@@ -448,23 +529,25 @@ export async function record(
       const version = w.view.version + 1,
         id = randomUUID();
       const copyId = randomUUID();
+      let copyCreationId: string | undefined;
       if (view.kind === "tailor") {
         const letter = w.saved.find(
           (m) => m.view.kind === "letter" && m.view.id === view.source,
         );
         if (letter) {
-          if (!w.view.history.some((m) => m.id === letter.view.id && !m.stale))
-            throw new ConflictException();
+          assertCurrentTailoringLetter(w.view, letter.view.id);
           await assertCurrentMaterialSource(tx, job.ownerId, letter, w.saved);
         }
-        await tx.resume.create({
+        const copy = await tx.resume.create({
           data: {
             id: copyId,
             ownerId: job.ownerId,
             title: view.title,
             document: jsonObject(document),
           },
+          select: { creationId: true },
         });
+        copyCreationId = copy.creationId;
       }
       const material = materialSchema.parse({
         ...view,
@@ -491,6 +574,7 @@ export async function record(
             comparisonEligibility:
               view.kind === "match" ? w.comparisonEligibility : undefined,
             copyId,
+            copyCreationId,
             templateVersion: 1,
             sourceRevision: sourceSnapshot?.revision,
             sourceSnapshot,

@@ -213,6 +213,62 @@ test(
 );
 
 test(
+  "tailoring rejects stale letter evidence before contacting the provider",
+  { skip: !database },
+  async () => {
+    const { ContentLibraryService } =
+      await import("../dist/content-library/content-library.service.js");
+    await fixture(async ({ ai, db, id, ownerId, read, run, source, tools }) => {
+      const request = { ownerId };
+      const library = new ContentLibraryService(db);
+      const entryId = randomUUID();
+      const skills = (name) => ({
+        kind: "skills",
+        fields: { category: "Tools" },
+        skills: [{ id: randomUUID(), name, level: "" }],
+      });
+      await library.create(ownerId, entryId, skills("React"));
+      await db.resume.update({
+        where: { id: source },
+        data: { archivedAt: new Date() },
+      });
+      const letter = await run("saveLetter", {
+        source: "profile",
+        text: "Reviewed letter.",
+      });
+      await db.resume.update({
+        where: { id: source },
+        data: { archivedAt: null },
+      });
+      const body = {
+        action: "tailor",
+        source: letter.id,
+        token: (await read()).token,
+      };
+      const approval = await tools.consent(request, id, body);
+      let providerCalls = 0;
+      ai.structuredResponse = async () => {
+        providerCalls++;
+        return { text: "Revised letter." };
+      };
+      await library.update(ownerId, entryId, 1, skills("Vue"));
+      assert.equal((await read()).token, body.token);
+      await assert.rejects(tools.consent(request, id, body), status(409));
+      await assert.rejects(
+        tools.run(request, id, { ...body, ...approval }),
+        status(409),
+      );
+      assert.equal(providerCalls, 0);
+      assert.equal(
+        (await run("letter", { source: letter.id })).text,
+        "Revised letter.",
+      );
+      assert.equal(providerCalls, 1);
+    });
+  },
+);
+
+test(
   "job tools preserve revisions, isolate owners and save an independent CV on approval",
   { skip: !database, timeout: 60000 },
   async () => {
@@ -897,7 +953,9 @@ test(
   "legacy copies serialize with application archive or replacement",
   { skip: !database },
   async () => {
-    await fixture(async ({ ai, db, id, ownerId, read, run, source, tools }) => {
+    await fixture(async (context) => {
+      const { ai, db, id, ownerId, read, resumes, run, source, tools } =
+        context;
       const approval = await run("saveTailor", {
         source,
         changes: [{ index: 0, before: summary, after }],
@@ -909,6 +967,8 @@ test(
       const copyId = randomUUID();
       const legacyView = { ...modern.payload.view };
       delete legacyView.resumeId;
+      const legacyPayload = { ...modern.payload };
+      delete legacyPayload.copyCreationId;
       await db.jobMaterial.create({
         data: {
           id: legacyId,
@@ -916,13 +976,44 @@ test(
           version: 2,
           kind: "tailor",
           payload: {
-            ...modern.payload,
+            ...legacyPayload,
             view: { ...legacyView, id: legacyId, version: 2 },
             copyId,
           },
         },
       });
       assert.equal((await run("copy", { source: legacyId })).id, copyId);
+      assert.equal((await run("copy", { source: legacyId })).id, copyId);
+      for (const [materialId, resumeId] of [
+        [legacyId, copyId],
+        [approval.id, approval.resumeId],
+      ]) {
+        const cv = await resumes.get(ownerId, resumeId);
+        const edited = await resumes.save(
+          ownerId,
+          resumeId,
+          cv.draftRevision,
+          "Renamed copy",
+          cv.document,
+        );
+        assert.equal((await run("copy", { source: materialId })).id, resumeId);
+        await resumes.setArchived(
+          ownerId,
+          resumeId,
+          true,
+          edited.draftRevision,
+        );
+        const archived = await db.resume.findUniqueOrThrow({
+          where: { id: resumeId },
+        });
+        await resumes.deleteArchived(ownerId, resumeId, archived.draftRevision);
+        await resumes.create(ownerId, resumeId, "Replacement CV");
+        await assert.rejects(run("copy", { source: materialId }), status(409));
+        assert.equal(
+          (await resumes.get(ownerId, resumeId)).title,
+          "Replacement CV",
+        );
+      }
       await db.resume.delete({ where: { id: copyId } });
 
       for (const replace of [false, true]) {
@@ -1176,18 +1267,100 @@ test(
   },
 );
 
-async function waitForEvidenceWriters(db, count) {
+async function waitForEvidenceWriters(db, count, lockType = "advisory") {
   for (let attempt = 0; attempt < 100; attempt++) {
     const [locks] = await db.$queryRaw`
       SELECT count(*)::int AS waiting FROM pg_locks
-      WHERE locktype = 'advisory' AND NOT granted
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      WHERE locktype = ${lockType} AND NOT granted
+        AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())
     `;
     if (locks.waiting === count) return;
     await delay(20);
   }
   assert.fail(`Expected ${count} transactions waiting on evidence locks`);
 }
+
+test(
+  "attachments hold database locks against writers without advisory locks",
+  { skip: !database, timeout: 20000 },
+  async () => {
+    const { workspace, record } = await import("../dist/jobs/job-materials.js");
+    const { ContentLibraryService } =
+      await import("../dist/content-library/content-library.service.js");
+    for (const profile of [false, true]) {
+      await fixture(async ({ ai, db, id, ownerId, source, tools, read }) => {
+        const entryId = randomUUID();
+        if (profile) {
+          await db.resume.delete({ where: { id: source } });
+          await new ContentLibraryService(db).create(ownerId, entryId, {
+            kind: "skills",
+            fields: { category: "Tools" },
+            skills: [{ id: randomUUID(), name: "React", level: "" }],
+          });
+        }
+        const config = ai.configuration();
+        const base = await workspace(db, ownerId, id, config);
+        const evidenceId = profile ? "profile" : source;
+        const draft = await record(
+          db,
+          base,
+          config,
+          base.sources.get(evidenceId).document,
+          {
+            kind: "tailor",
+            source: evidenceId,
+            title: "Approved CV",
+          },
+        );
+        const token = (await read()).token;
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const paused = db.$extends({
+          query: {
+            jobSubmission: {
+              async create({ args, query }) {
+                entered.resolve();
+                await release.promise;
+                return query(args);
+              },
+            },
+          },
+        });
+        const controller = new tools.constructor(paused, ai, tools.documents);
+        const attach = controller.run({ ownerId }, id, {
+          action: "attach",
+          source: draft.id,
+          token,
+        });
+        await Promise.race([entered.promise, attach]);
+        const oldWrite = profile
+          ? db.libraryEntry.update({
+              where: { id: entryId },
+              data: { archivedAt: new Date() },
+            })
+          : db.resume.update({
+              where: { id: source },
+              data: { draftRevision: { increment: 1 } },
+            });
+        const operations = Promise.all([attach, oldWrite]);
+        try {
+          await waitForEvidenceWriters(
+            db,
+            1,
+            profile ? "relation" : "transactionid",
+          );
+        } finally {
+          release.resolve();
+          await operations;
+        }
+        assert.equal(
+          (await read()).history.find((m) => m.id === draft.id).stale,
+          true,
+        );
+      });
+    }
+  },
+);
 
 test(
   "material commits serialize with active CV and Library writes",

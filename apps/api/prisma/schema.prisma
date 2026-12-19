@@ -46,6 +46,7 @@ model SignInAttempt {
 
 model Resume {
   id             String             @id @default(uuid()) @db.Uuid
+  creationId     String             @default(dbgenerated("gen_random_uuid()")) @map("creation_id") @db.Uuid
   ownerId        String             @map("owner_id") @db.Uuid
   title          String
   locked         Boolean            @default(false)
