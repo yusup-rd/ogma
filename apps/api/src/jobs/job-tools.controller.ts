@@ -55,6 +55,7 @@ const operation = z.object({
     "pdf",
     "attach",
     "copy",
+    "recoverCopy",
     "resume",
   ]),
   token: z.string(),
@@ -221,6 +222,17 @@ export class JobToolsController {
       this.running.add(ownerId);
     }
     try {
+      if (action === "copy" || action === "recoverCopy") {
+        if (previous?.view.kind !== "tailor") throw new BadRequestException();
+        return await this.db.$transaction((tx) =>
+          copyTailoredResume(
+            tx,
+            job,
+            previous.view.id,
+            action === "recoverCopy",
+          ),
+        );
+      }
       if (action === "compare") {
         const ids = parsed.data.comparisonIds;
         const active = w.comparisonCandidates.filter((c) =>
@@ -439,10 +451,6 @@ export class JobToolsController {
         });
       }
       if (previous?.view.kind !== "tailor") throw new BadRequestException();
-      if (action === "copy")
-        return await this.db.$transaction((tx) =>
-          copyTailoredResume(tx, job, previous.view.id, title),
-        );
       if (action === "attach") {
         if (!view.history.some((m) => m.id === previous.view.id && !m.stale))
           throw new ConflictException();

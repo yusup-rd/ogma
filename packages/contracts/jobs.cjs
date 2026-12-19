@@ -118,6 +118,7 @@ const materialSchema = z.object({
   version: z.int(),
   kind: z.enum(["letter", "match", "tailor"]),
   resumeId: z.uuid().optional(),
+  copyRecovery: z.literal(true).optional(),
   source: z.string(),
   title: z.string(),
   stale: z.boolean(),

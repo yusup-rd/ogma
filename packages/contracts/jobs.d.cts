@@ -102,6 +102,7 @@ export interface Candidate {
 }
 export interface JobMaterial {
   resumeId?: string;
+  copyRecovery?: true;
   id: string;
   version: number;
   kind: "letter" | "match" | "tailor";

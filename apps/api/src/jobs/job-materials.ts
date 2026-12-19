@@ -237,6 +237,20 @@ export async function workspace(
   }));
   const activeDocuments = new Map(resumes.map((r) => [r.id, r.document]));
   const activeById = new Map(activeSnapshots.map((s) => [s.id, s]));
+  const copyIdentities = new Map(resumes.map((r) => [r.id, r.creationId]));
+  const absentCopyIds = saved.flatMap((m) => {
+    const copyId = m.view.resumeId ?? m.copyId;
+    return m.view.kind === "tailor" && !copyIdentities.has(copyId)
+      ? [copyId]
+      : [];
+  });
+  if (absentCopyIds.length) {
+    const copies = await db.resume.findMany({
+      where: { ownerId, id: { in: absentCopyIds }, archivedAt: { not: null } },
+      select: { id: true, creationId: true },
+    });
+    for (const copy of copies) copyIdentities.set(copy.id, copy.creationId);
+  }
   const libraryRows = new Map<
     string | undefined,
     ReturnType<typeof profileRows>
@@ -279,7 +293,17 @@ export async function workspace(
               lines,
             })),
           )) !== active);
-    historyById.set(m.view.id, { ...m.view, stale });
+    const copy = copyIdentities.get(m.view.resumeId ?? m.copyId);
+    historyById.set(m.view.id, {
+      ...m.view,
+      stale,
+      copyRecovery:
+        m.view.kind === "tailor" &&
+        (copy || m.view.resumeId) &&
+        (!copy || copy !== m.copyCreationId)
+          ? true
+          : undefined,
+    });
   }
   const history = Array.from(historyById.values()).reverse();
   const assessed = history.find(
@@ -396,7 +420,7 @@ export async function copyTailoredResume(
   tx: Prisma.TransactionClient,
   job: Workspace["job"],
   materialId: string,
-  title: string,
+  recover: boolean,
 ) {
   await lockJobForMaterialWrite(tx, job);
   const current = await tx.job.findUnique({
@@ -417,23 +441,22 @@ export async function copyTailoredResume(
   const payload = current?.materials[0]?.payload;
   if (!payload) throw new ConflictException();
   const material = stored.parse(payload);
-  const id = material.view.resumeId ?? material.copyId;
+  const linkedId = material.view.resumeId ?? material.copyId;
   await lockEvidenceWrites(tx, job.ownerId, "resumes");
   const [copy] = await tx.$queryRaw<{ creationId: string }[]>`
     SELECT creation_id AS "creationId" FROM resumes
-    WHERE id = ${id}::uuid AND owner_id = ${job.ownerId}::uuid FOR SHARE
+    WHERE id = ${linkedId}::uuid AND owner_id = ${job.ownerId}::uuid FOR SHARE
   `;
-  if (copy) {
-    if (copy.creationId !== material.copyCreationId)
-      throw new ConflictException();
-    return { id };
-  }
-  if (material.view.resumeId) throw new ConflictException();
+  if (copy?.creationId && copy.creationId === material.copyCreationId)
+    return { id: linkedId };
+  if (!recover && (copy || material.view.resumeId))
+    throw new ConflictException();
+  const id = recover ? randomUUID() : linkedId;
   const created = await tx.resume.create({
     data: {
       id,
       ownerId: job.ownerId,
-      title: title.slice(0, 80),
+      title: material.view.title.slice(0, 80),
       document: jsonObject(material.document),
     },
     select: { creationId: true },
@@ -441,7 +464,12 @@ export async function copyTailoredResume(
   await tx.jobMaterial.update({
     where: { id: materialId },
     data: {
-      payload: { ...jsonObject(payload), copyCreationId: created.creationId },
+      payload: jsonObject({
+        ...jsonObject(payload),
+        view: recover ? { ...material.view, resumeId: id } : material.view,
+        copyId: id,
+        copyCreationId: created.creationId,
+      }),
     },
   });
   return { id };

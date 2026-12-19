@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
@@ -945,6 +946,76 @@ test(
         status(409),
       );
       assert.equal(await db.jobSubmission.count({ where: { jobId: id } }), 0);
+    });
+  },
+);
+
+test(
+  "upgraded copies without provenance require explicit recovery",
+  { skip: !database },
+  async () => {
+    await fixture(async ({ db, ownerId, read, run, source }) => {
+      const migration = await readFile(
+        new URL(
+          "../prisma/migrations/20261219120000_resume_creation_id/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      for (const linked of [true, false]) {
+        const draft = await run("saveTailor", {
+          source,
+          changes: [{ index: 0, before: summary, after }],
+        });
+        const original = await db.resume.findUniqueOrThrow({
+          where: { id: draft.resumeId },
+        });
+        await db.$transaction(async (tx) => {
+          // Run the real migration on a pre-existing copy in a session-local table.
+          await tx.$executeRaw`CREATE TEMP TABLE resumes (id uuid PRIMARY KEY) ON COMMIT DROP`;
+          await tx.$executeRaw`INSERT INTO pg_temp.resumes (id) VALUES (${original.id}::uuid)`;
+          await tx.$executeRawUnsafe(migration);
+          const [upgraded] =
+            await tx.$queryRaw`SELECT creation_id FROM pg_temp.resumes`;
+          await tx.resume.update({
+            where: { id: original.id },
+            data: { creationId: upgraded.creation_id },
+          });
+          const { payload } = await tx.jobMaterial.findUniqueOrThrow({
+            where: { id: draft.id },
+          });
+          delete payload.copyCreationId;
+          if (!linked) delete payload.view.resumeId;
+          await tx.jobMaterial.update({
+            where: { id: draft.id },
+            data: { payload },
+          });
+        });
+        assert.equal(
+          (await read()).history.find((m) => m.id === draft.id).copyRecovery,
+          true,
+        );
+        await assert.rejects(run("copy", { source: draft.id }), status(409));
+        const fresh = await run("recoverCopy", { source: draft.id });
+        assert.notEqual(fresh.id, original.id);
+        const copy = await db.resume.findUniqueOrThrow({
+          where: { id: fresh.id, ownerId },
+        });
+        assert.deepEqual(copy.document, original.document);
+        assert.equal(
+          await db.resume.count({ where: { id: original.id, ownerId } }),
+          1,
+        );
+        assert.equal((await run("copy", { source: draft.id })).id, fresh.id);
+        assert.equal(
+          (await run("recoverCopy", { source: draft.id })).id,
+          fresh.id,
+        );
+        assert.equal(
+          (await read()).history.find((m) => m.id === draft.id).copyRecovery,
+          undefined,
+        );
+      }
     });
   },
 );

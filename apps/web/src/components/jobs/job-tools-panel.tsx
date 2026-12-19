@@ -448,7 +448,11 @@ export const JobToolsPanel = ({
               : "No further supported changes found. Review the current CV.",
           );
         }
-      } else if (action === "copy" || action === "attach") {
+      } else if (
+        action === "copy" ||
+        action === "recoverCopy" ||
+        action === "attach"
+      ) {
         await requestJobs(path, identity, mutation);
         if (action === "attach") {
           await client.cancelQueries({ queryKey: queryKeys.jobs });
@@ -593,13 +597,19 @@ export const JobToolsPanel = ({
               >
                 Attach to application
               </ActionButton>
-              {!drafts.find((d) => d.id === draft)?.resumeId && (
+              {(selectedDraft?.copyRecovery || !selectedDraft?.resumeId) && (
                 <ActionButton
                   type="button"
                   disabled={dirty || !!busy || !!consent}
-                  onClick={() => void run("copy")}
+                  onClick={() =>
+                    void run(
+                      selectedDraft?.copyRecovery ? "recoverCopy" : "copy",
+                    )
+                  }
                 >
-                  Save as new CV
+                  {selectedDraft?.copyRecovery
+                    ? "Create a fresh CV copy"
+                    : "Save as new CV"}
                 </ActionButton>
               )}
               <ActionButton type="button" onClick={() => void download(draft)}>
@@ -874,9 +884,23 @@ export const JobToolsPanel = ({
             </>
           )}
           {past?.kind === "tailor" && (
-            <ActionButton type="button" onClick={() => void download(past.id)}>
-              Download CV
-            </ActionButton>
+            <>
+              <ActionButton
+                type="button"
+                onClick={() => void download(past.id)}
+              >
+                Download CV
+              </ActionButton>
+              {past.copyRecovery && past.id !== draft && !job.archived && (
+                <ActionButton
+                  type="button"
+                  disabled={!!busy || !!consent}
+                  onClick={() => void run("recoverCopy", { source: past.id })}
+                >
+                  Create a fresh CV copy
+                </ActionButton>
+              )}
+            </>
           )}
           {past?.text && (
             <ActionButton
