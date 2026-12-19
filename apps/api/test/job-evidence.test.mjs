@@ -248,6 +248,17 @@ test("tailoring keeps metrics attached to their outcomes", () => {
       true,
     ),
   );
+  const earlyBoundary =
+    "Built 3 tools and 7 dashboards that engineers use and maintained 5 reports and 8 portals with React.";
+  const lateBoundary =
+    "Built 3 tools and 7 dashboards engineers use and maintained 5 reports and 8 portals with React.";
+  for (const source of [
+    `${lateBoundary} ${earlyBoundary}`,
+    `${earlyBoundary} ${lateBoundary}`,
+  ])
+    assert.doesNotThrow(() =>
+      checkTailoring(source, `${earlyBoundary} Maintained 5 reports.`, true),
+    );
   const mixedModifier =
     "Built 3 tools and maintained 5 reports and 7 dashboards with React.";
   assert.doesNotThrow(() =>
@@ -256,7 +267,7 @@ test("tailoring keeps metrics attached to their outcomes", () => {
   assert.throws(
     () =>
       checkTailoring(
-        mixedModifier,
+        mixedModifier + " Built 5 tools.",
         mixedModifier + " Maintained 5 reports.",
         true,
       ),
@@ -290,6 +301,14 @@ test("tailoring keeps metrics attached to their outcomes", () => {
       "Tested 7 dashboards.",
     ],
     ["Built 1 tool supporting dashboards and 7 reports.", "Built 7 reports."],
+    [
+      "Built 3 tools cataloguing reports and 7 dashboards.",
+      "Built 7 dashboards.",
+    ],
+    [
+      "Built 3 tools, cataloguing reports and 7 dashboards.",
+      "Built 7 dashboards.",
+    ],
     [
       "Trained 5 engineers maintaining reports and 7 dashboards.",
       "Trained 7 dashboards.",

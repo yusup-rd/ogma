@@ -654,11 +654,8 @@ const hasParticipialScope = (part: string) =>
     .some(
       (term, index, terms) =>
         index > 1 &&
-        /^\p{L}+(?<!ed|ing)$/iu.test(terms[index - 1]) &&
-        /ing$/iu.test(term) &&
-        claimActions.has(
-          tailoringTerm(stem(term.toLowerCase().replace(/[^\p{L}]+$/u, ""))),
-        ),
+        /^\p{L}+(?<!ed|ing)[^\p{L}]*$/iu.test(terms[index - 1]) &&
+        /^\p{L}+ing[^\p{L}]*$/iu.test(term),
     );
 const quantifiedSummaryClaims = (signature: string, clause: string) => {
   const [first, ...rest] = signature.split(/\s+(and|while)\s+/u);
@@ -761,53 +758,76 @@ const preservesTailoringMetrics = (
   const proposals = signatures(after).flatMap(({ complete, claims }) =>
     complete === undefined ? claims : [complete],
   );
-  // Matching a whole clause consumes its component claims as well.
-  const unmatched = proposals.filter((proposed) => {
-    const completeOnly = evidenceGroups.findIndex(
-      (group) => group.complete === proposed && group.claims.length === 0,
+  const consumed = new Set<number>();
+  const supportedByClaims = (pending: string[]) => {
+    const evidenceClaims = evidenceGroups.flatMap(({ complete, claims }, i) => {
+      if (consumed.has(i)) return [];
+      if (claims.length)
+        return claims.map((source) => ({
+          source,
+          exact: complete !== undefined,
+        }));
+      return complete === undefined ? [] : [{ source: complete, exact: false }];
+    });
+    const matches = pending.map((proposed) =>
+      evidenceClaims.flatMap(({ source, exact }, index) =>
+        source === proposed ||
+        (summary &&
+          !exact &&
+          numbers(source).length === numbers(proposed).length &&
+          claimModifiers.some((connector) =>
+            source.startsWith(`${proposed} ${connector} `),
+          ))
+          ? [index]
+          : [],
+      ),
     );
-    const whole =
-      completeOnly >= 0
-        ? completeOnly
-        : evidenceGroups.findIndex((group) => group.complete === proposed);
-    if (whole < 0) return true;
-    evidenceGroups.splice(whole, 1);
-    return false;
-  });
-  const evidenceClaims = evidenceGroups.flatMap(({ complete, claims }) =>
-    claims.length
-      ? claims.map((source) => ({ source, exact: complete !== undefined }))
-      : complete === undefined
-        ? []
-        : [{ source: complete, exact: false }],
-  );
-  const matches = unmatched.map((proposed) =>
-    evidenceClaims.flatMap(({ source, exact }, index) =>
-      source === proposed ||
-      (summary &&
-        !exact &&
-        numbers(source).length === numbers(proposed).length &&
-        claimModifiers.some((connector) =>
-          source.startsWith(`${proposed} ${connector} `),
-        ))
-        ? [index]
-        : [],
+    const assigned = new Map<number, number>();
+    const assign = (proposal: number, visited: Set<number>): boolean => {
+      for (const index of matches[proposal]) {
+        if (visited.has(index)) continue;
+        visited.add(index);
+        const prior = assigned.get(index);
+        if (prior === undefined || assign(prior, visited)) {
+          assigned.set(index, proposal);
+          return true;
+        }
+      }
+      return false;
+    };
+    return matches.every((_, index) => assign(index, new Set()));
+  };
+  // Whole matches with no components already participate in the ordinary
+  // matching. A mixed group can be used whole only by consuming all its slots.
+  const choices = proposals.map((proposal) =>
+    evidenceGroups.flatMap(({ complete, claims }, i) =>
+      complete === proposal && claims.length ? [i] : [],
     ),
   );
-  const assigned = new Map<number, number>();
-  const assign = (proposal: number, visited: Set<number>): boolean => {
-    for (const index of matches[proposal]) {
-      if (visited.has(index)) continue;
-      visited.add(index);
-      const prior = assigned.get(index);
-      if (prior === undefined || assign(prior, visited)) {
-        assigned.set(index, proposal);
-        return true;
-      }
+  const pending = proposals.filter((_, i) => !choices[i].length);
+  const ambiguous = proposals.flatMap((proposal, i) =>
+    choices[i].length ? [{ proposal, groups: choices[i] }] : [],
+  );
+  const supported = (index: number): boolean => {
+    if (!supportedByClaims(pending)) return false;
+    if (index === ambiguous.length) return true;
+    const { proposal, groups } = ambiguous[index];
+    pending.push(proposal);
+    if (supported(index + 1)) return true;
+    pending.pop();
+    const tried = new Set<string>();
+    for (const group of groups) {
+      if (consumed.has(group)) continue;
+      const signature = JSON.stringify(evidenceGroups[group].claims);
+      if (tried.has(signature)) continue;
+      tried.add(signature);
+      consumed.add(group);
+      if (supported(index + 1)) return true;
+      consumed.delete(group);
     }
     return false;
   };
-  return matches.every((_, index) => assign(index, new Set()));
+  return supported(0);
 };
 
 export function validateRewriteVocabulary(
