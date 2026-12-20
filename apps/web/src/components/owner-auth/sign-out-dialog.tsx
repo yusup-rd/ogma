@@ -1,6 +1,7 @@
 "use client";
 
 import { notifyAfterNavigation } from "@/lib/notifications/navigation";
+import { useClerk } from "@clerk/nextjs";
 import { useQueryClient } from "@tanstack/react-query";
 import { LuLogOut } from "react-icons/lu";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -10,11 +11,12 @@ interface SignOutDialogProps {
   sidebar?: boolean;
 }
 
-const SignOutDialog = ({
+const ClerkSignOutDialog = ({
   beforeSignOut,
   sidebar = false,
 }: SignOutDialogProps) => {
   const client = useQueryClient();
+  const { signOut } = useClerk();
   return (
     <ConfirmationDialog
       trigger={
@@ -32,15 +34,22 @@ const SignOutDialog = ({
       action={async () => {
         if (beforeSignOut && (await beforeSignOut()) === null)
           throw new Error("Save or recover your edits before signing out.");
-        const response = await fetch("/api/auth/sign-out", { method: "POST" });
-        if (!response.ok) throw new Error("Couldn’t sign out. Try again.");
         await client.cancelQueries();
         client.clear();
-        notifyAfterNavigation("Signed out.");
-        window.location.replace(new URL("/", window.location.origin));
+        await signOut(() => {
+          notifyAfterNavigation("Signed out.");
+          window.location.replace("/sign-in");
+        });
       }}
     />
   );
+};
+
+const SignOutDialog = (props: SignOutDialogProps) => {
+  return process.env.NEXT_PUBLIC_OGMA_DEMO_MODE !== "true" &&
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? (
+    <ClerkSignOutDialog {...props} />
+  ) : null;
 };
 
 export { SignOutDialog };

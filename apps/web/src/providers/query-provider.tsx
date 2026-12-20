@@ -24,6 +24,7 @@ export const QueryProvider = ({ children }: QueryProviderProps) => {
 export const ClearSessionQueries = () => {
   const client = useQueryClient();
   useEffect(() => {
+    void client.cancelQueries();
     client.clear();
   }, [client]);
   return null;
