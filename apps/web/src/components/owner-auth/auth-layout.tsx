@@ -18,7 +18,7 @@ export const AuthLayout = ({ children }: AuthLayoutProps) => {
           {children}
         </div>
       </div>
-      <aside className="relative m-3 hidden overflow-hidden rounded-[2rem] bg-[#21172f] px-12 py-8 text-white lg:flex lg:flex-col lg:justify-between xl:px-16 [@media(min-height:740px)]:py-14">
+      <aside className="relative m-3 hidden overflow-hidden rounded-4xl bg-[#21172f] px-12 py-8 text-white lg:flex lg:flex-col lg:justify-between xl:px-16 [@media(min-height:740px)]:py-14">
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-[radial-gradient(ellipse_at_55%_38%,#62407e,transparent_64%),radial-gradient(ellipse_at_top_right,#413054,transparent_48%)]"
