@@ -260,7 +260,26 @@ test(
         providerCalls++;
         return { text: "Revised letter." };
       };
-      await library.update(ownerId, entryId, 1, skills("Vue"));
+      const paused = db.$extends({
+        query: {
+          resume: {
+            async findMany({ args, query }) {
+              if (args.select?.draftRevision)
+                await library.update(ownerId, entryId, 1, skills("Vue"));
+              return query(args);
+            },
+          },
+        },
+      });
+      const controller = new tools.constructor(paused, ai, tools.documents);
+      await assert.rejects(
+        controller.run(request, id, {
+          ...body,
+          action: "saveLetter",
+          text: "Manual edit.",
+        }),
+        status(409),
+      );
       assert.equal((await read()).token, body.token);
       await assert.rejects(tools.consent(request, id, body), status(409));
       await assert.rejects(
@@ -273,6 +292,10 @@ test(
         status(409),
       );
       assert.equal(providerCalls, 0);
+      await assert.rejects(
+        run("saveLetter", { source: letter.id, text: "Manual edit." }),
+        status(409),
+      );
     });
   },
 );
@@ -797,7 +820,7 @@ test(
 );
 
 test(
-  "writes reject recreated sources and ignore unrelated Library edits for stored letters",
+  "writes reject recreated CV and Library sources and stale letter parents",
   { skip: !database },
   async () => {
     const { workspace, record } = await import("../dist/jobs/job-materials.js");
@@ -870,12 +893,14 @@ test(
         status(409),
       );
       assert.notEqual((await read()).token, before.view.token);
-      const updated = await run("saveLetter", {
-        source: saved.id,
-        token: before.view.token,
-        text: "Updated from the stored CV.",
-      });
-      assert.equal(updated.text, "Updated from the stored CV.");
+      await assert.rejects(
+        run("saveLetter", {
+          source: saved.id,
+          token: before.view.token,
+          text: "Updated from the stored CV.",
+        }),
+        status(409),
+      );
       assert.equal((await read()).history[0].stale, true);
     });
   },
@@ -1374,14 +1399,14 @@ test(
           resumeCount,
         );
         assert.equal((await read()).history.length, historyCount);
-        const edit = await run("saveLetter", {
-          source: revised.id,
-          text: "Historical edit.",
-        });
-        assert.equal(
-          (await read()).history.find((m) => m.id === edit.id).stale,
-          true,
+        await assert.rejects(
+          run("saveLetter", {
+            source: revised.id,
+            text: "Historical edit.",
+          }),
+          status(409),
         );
+        assert.equal((await read()).history.length, historyCount);
       },
     );
   },

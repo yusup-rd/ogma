@@ -641,14 +641,19 @@ export async function record(
         id = randomUUID();
       const copyId = randomUUID();
       let copyCreationId: string | undefined;
-      if (view.kind === "tailor") {
-        const letter = w.saved.find(
-          (m) => m.view.kind === "letter" && m.view.id === view.source,
+      const sourceLetter = w.saved.find(
+        (m) => m.view.kind === "letter" && m.view.id === view.source,
+      );
+      if (sourceLetter && (view.kind === "letter" || view.kind === "tailor")) {
+        assertCurrentLetterSource(w.view, sourceLetter.view.id);
+        await assertCurrentMaterialSource(
+          tx,
+          job.ownerId,
+          sourceLetter,
+          w.saved,
         );
-        if (letter) {
-          assertCurrentLetterSource(w.view, letter.view.id);
-          await assertCurrentMaterialSource(tx, job.ownerId, letter, w.saved);
-        }
+      }
+      if (view.kind === "tailor") {
         const copy = await tx.resume.create({
           data: {
             id: copyId,
