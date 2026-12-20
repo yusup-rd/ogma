@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,7 +27,12 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SkeletonRegion, Skeleton } from "@/components/skeletons/skeleton";
 import { requestJobs, JobRequestError, jobFailure } from "@/lib/jobs/job-api";
-import { jobToolsQuery } from "@/lib/queries/job-queries";
+import {
+  attachmentAttemptsSnapshot,
+  saveAttachmentAttempt,
+  subscribeToAttachmentAttempts,
+} from "@/lib/jobs/attachment-attempts";
+import { jobListQuery, jobToolsQuery } from "@/lib/queries/job-queries";
 import { queryKeys } from "@/lib/queries/query-keys";
 import { formatNumber } from "@/lib/formatUtil";
 import { FitActions } from "./fit-actions";
@@ -59,6 +65,7 @@ const changesSchema = z.object({
   included: z.array(z.string()).optional(),
 });
 const identity = z.object({ id: z.uuid() });
+const attemptsSchema = z.record(z.uuid(), z.uuid());
 function toolFailure(error: unknown, action: string) {
   if (error instanceof Error && error.name === "TimeoutError")
     return "This request took too long. Refresh the job to check for a saved result before trying again.";
@@ -109,7 +116,16 @@ export const JobToolsPanel = ({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
   const running = useRef(false);
-  const pendingAttachments = useRef(new Map<string, string>());
+  const pendingAttachments = attemptsSchema.parse(
+    JSON.parse(
+      useSyncExternalStore(
+        subscribeToAttachmentAttempts,
+        () => attachmentAttemptsSnapshot(job.id),
+        () => "{}",
+      ),
+    ),
+  );
+  const [reattachDraft, setReattachDraft] = useState<string>();
   const liveChoice = useRef(choice);
   useLayoutEffect(() => {
     liveChoice.current = choice;
@@ -314,17 +330,26 @@ export const JobToolsPanel = ({
     );
   };
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (running.current || disabled || job.archived) return;
+    const attachSource =
+      typeof extra.source === "string" ? extra.source : draft;
+    const recoveryId =
+      action === "attach" && typeof extra.attemptId === "string"
+        ? extra.attemptId
+        : undefined;
+    if (running.current || disabled || (job.archived && !recoveryId)) return;
     if (action === consent && consentChanged) return;
     if (
       (action === "tailor" && proposalChanged) ||
       (action === "saveTailor" && approvalChanged) ||
-      (action === "attach" && !draft)
+      (action === "attach" &&
+        (!attachSource ||
+          (!recoveryId && !drafts.some((m) => m.id === attachSource))))
     )
       return;
     running.current = true;
     setBusy(action);
     setStatus("");
+    setReattachDraft(undefined);
     let stage = action;
     const mutation = {
       method: "POST" as const,
@@ -449,36 +474,40 @@ export const JobToolsPanel = ({
               : "No further supported changes found. Review the current CV.",
           );
         }
-      } else if (action === "attach" && draft) {
-        const key = `ogma:attachment:${job.id}:${draft}`;
-        let attemptId = pendingAttachments.current.get(key);
-        try {
-          attemptId ??= identity.shape.id.safeParse(
-            sessionStorage.getItem(key),
-          ).data;
-        } catch {
-          // Keep the attempt in memory when session storage is unavailable.
-        }
-        attemptId ??= crypto.randomUUID();
-        pendingAttachments.current.set(key, attemptId);
-        try {
-          sessionStorage.setItem(key, attemptId);
-        } catch {
-          /* In-memory retry remains available. */
-        }
-        await requestJobs(path, identity, {
+      } else if (action === "attach" && attachSource) {
+        const stored = attemptsSchema.parse(
+          JSON.parse(attachmentAttemptsSnapshot(job.id)),
+        )[attachSource];
+        if (stored !== recoveryId) return;
+        const attemptId = recoveryId ?? crypto.randomUUID();
+        saveAttachmentAttempt(job.id, attachSource, attemptId);
+        const { id } = await requestJobs(path, identity, {
           ...mutation,
-          body: { ...mutation.body, attemptId },
+          body: {
+            ...mutation.body,
+            source: attachSource,
+            token: data.token,
+            attemptId,
+          },
         });
-        pendingAttachments.current.delete(key);
-        try {
-          sessionStorage.removeItem(key);
-        } catch {
-          /* Storage is optional. */
-        }
         await client.cancelQueries({ queryKey: queryKeys.jobs });
-        await client.invalidateQueries({ queryKey: queryKeys.jobs });
-        onAttached();
+        await client.invalidateQueries({
+          queryKey: queryKeys.jobs,
+          refetchType: "none",
+        });
+        const latest = (await client.fetchQuery(jobListQuery("all"))).find(
+          (entry) => entry.id === job.id,
+        );
+        saveAttachmentAttempt(job.id, attachSource);
+        if (latest?.submissions[0]?.id === id) onAttached();
+        else {
+          setStatus(
+            latest?.submissions.length
+              ? "The earlier draft was saved. A newer CV is currently attached."
+              : "The earlier draft was saved.",
+          );
+          if (latest && !latest.archived) setReattachDraft(attachSource);
+        }
         return;
       } else if (action === "copy" || action === "recoverCopy") {
         await requestJobs(path, identity, mutation);
@@ -612,13 +641,15 @@ export const JobToolsPanel = ({
           )}
           {draft && (
             <div className="flex flex-wrap gap-2">
-              <ActionButton
-                type="button"
-                disabled={dirty || !!busy || !!consent}
-                onClick={() => void run("attach")}
-              >
-                Attach to application
-              </ActionButton>
+              {!pendingAttachments[draft] && draft !== reattachDraft && (
+                <ActionButton
+                  type="button"
+                  disabled={dirty || !!busy || !!consent}
+                  onClick={() => void run("attach")}
+                >
+                  Attach to application
+                </ActionButton>
+              )}
               {(selectedDraft?.copyRecovery || !selectedDraft?.resumeId) && (
                 <ActionButton
                   type="button"
@@ -871,6 +902,36 @@ export const JobToolsPanel = ({
         </p>
       )}
       {status && <p role="status">{status}</p>}
+      {!dirty &&
+        history
+          .filter((m) => m.kind === "tailor" && pendingAttachments[m.id])
+          .map((m) => (
+            <ActionButton
+              key={m.id}
+              type="button"
+              disabled={!!busy || !!consent}
+              onClick={() =>
+                void run("attach", {
+                  source: m.id,
+                  attemptId: pendingAttachments[m.id],
+                })
+              }
+            >
+              Recover attachment for {m.title}
+            </ActionButton>
+          ))}
+      {reattachDraft &&
+        !job.archived &&
+        !dirty &&
+        drafts.some((m) => m.id === reattachDraft) && (
+          <ActionButton
+            type="button"
+            disabled={!!busy || !!consent}
+            onClick={() => void run("attach", { source: reattachDraft })}
+          >
+            Attach this draft again
+          </ActionButton>
+        )}
       {history.length > 0 && !dirty && (
         <Disclosure title="Saved reports and documents">
           <DropdownSelect

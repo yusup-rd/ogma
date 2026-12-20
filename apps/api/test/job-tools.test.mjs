@@ -1004,10 +1004,42 @@ test(
         token,
         attemptId: draft.id,
       };
+      const bothLookups = Promise.withResolvers();
+      let initialLookups = 0;
+      const affected = [];
+      const paused = db.$extends({
+        query: {
+          jobSubmission: {
+            async findUnique({ args, query }) {
+              const result = await query(args);
+              if (args.where.jobId_attemptId && initialLookups < 2) {
+                assert.equal(result, null);
+                if (++initialLookups === 2) bothLookups.resolve();
+                await bothLookups.promise;
+              }
+              return result;
+            },
+          },
+          job: {
+            async updateMany({ args, query }) {
+              const result = await query(args);
+              affected.push(result.count);
+              return result;
+            },
+          },
+        },
+      });
+      const concurrent = new tools.constructor(
+        paused,
+        tools.ai,
+        tools.documents,
+      );
       const [first, retry] = await Promise.all([
-        tools.run(request, id, attempt),
-        tools.run(request, id, attempt),
+        concurrent.run(request, id, attempt),
+        concurrent.run(request, id, attempt),
       ]);
+      assert.equal(initialLookups, 2);
+      assert.deepEqual(affected.toSorted(), [0, 1]);
       assert.notEqual(first.id, draft.id);
       assert.deepEqual(retry, first);
       assert.deepEqual(await tools.run(request, id, attempt), first);
