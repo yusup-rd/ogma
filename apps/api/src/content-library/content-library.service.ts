@@ -15,7 +15,7 @@ import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import {
   Prisma,
   type LibraryEntry as StoredEntry,
-} from "../generated/database-client/client";
+} from "../generated2/database-client/client";
 
 const latestRevision = {
   revisions: { orderBy: { revision: "desc" }, take: 1 },

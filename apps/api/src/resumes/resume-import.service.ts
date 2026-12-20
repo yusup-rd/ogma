@@ -7,7 +7,7 @@ import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
 import type { LibraryEntryContent } from "@ogma/contracts/content-library";
 import { DatabaseService } from "../database/database.service";
 import { lockEvidenceWrites } from "../database/evidence-write-lock";
-import { Prisma } from "../generated/database-client/client";
+import { Prisma } from "../generated2/database-client/client";
 import { ResumesService } from "./resumes.service";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 

@@ -5,7 +5,7 @@ import {
   libraryValue,
 } from "@ogma/contracts/content-library";
 import type { ResumeDocument } from "@ogma/contracts/resume-workspace";
-import type { Prisma } from "../generated/database-client/client";
+import type { Prisma } from "../generated2/database-client/client";
 import { blankDocument } from "../resumes/resumes.service";
 import { checkTailoring, evidence } from "./job-evidence";
 import { entryKey, sectionKey } from "@ogma/contracts/resolve-resume";

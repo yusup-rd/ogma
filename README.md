@@ -17,34 +17,20 @@ Run `corepack yarn build`, `corepack yarn lint`, `corepack yarn typecheck`, and 
 
 The API health route is a process check. `/api/health/ready` checks PostgreSQL and the resume, authentication, and checkpoint tables. After signing in, use the Resumes dashboard to create, search, duplicate, or archive drafts. Ogma autosaves edits to PostgreSQL and checks the draft revision before saving, restoring a checkpoint, or exporting. Switch to Design to choose one of 24 layouts and tune its style. PDF export uses Playwright Chromium by default. For local development, you can set `CHROMIUM_CHANNEL=msedge` in `apps/api/.env.local` to use an installed Microsoft Edge browser.
 
-## Owner sign-in
+## Clerk sign-in
 
-Register a confidential OpenID Connect web application with authorization code flow and S256 PKCE. Register the exact callback URL, for example `http://localhost:3000/api/auth/callback` for local development. In `apps/api/.env.local` set:
+1. Create a Clerk development instance for Ogma. Enable email address, username, and password in **User & authentication**, along with email verification. Enable **Google** as a social connection for sign-up and sign-in. [Clerk sign-up and sign-in settings](https://clerk.com/docs/guides/configure/auth-strategies/sign-up-sign-in-options) · [Clerk Google connection](https://clerk.com/docs/guides/configure/auth-strategies/social-connections/google)
+2. In `apps/web/.env.local`, set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from that instance. Clerk development keys start with `pk_test_` and `sk_test_`. Ogma configures the sign-in and sign-up routes in code.
+3. In `apps/api/.env.local`, set `CLERK_PUBLISHABLE_KEY` to the same publishable key, `CLERK_SECRET_KEY` to the same secret, and `OGMA_PUBLIC_ORIGIN=http://localhost:3000`. Use the actual browser origin when deploying.
+4. Restart both apps. Open Ogma using the configured origin. Test email registration and verification, username and password sign-in, Google sign-in, and sign-out. Verify that a second account opens a separate workspace.
 
-- `OGMA_PUBLIC_ORIGIN` to the browser-facing origin, such as `http://localhost:3000` locally or the HTTPS production origin.
-- `OIDC_ISSUER` to the issuer identifier as published by the provider.
-- `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` to the web application's credentials.
-- `OIDC_OWNER_SUBJECT` to the owner account's stable `sub` claim for this application. Use the provider's subject identifier rather than an email address.
-- `OIDC_TOKEN_AUTH_METHOD` to `client_secret_basic` if the provider requires HTTP Basic authentication. The default is `client_secret_post`.
+### Temporary presentation mode
 
-Without OIDC configuration, the workspace and document API remain locked. Production requires HTTPS for both the public origin and the issuer. HTTP is available on loopback in development.
+For a short demo before authentication is enabled, set `OGMA_DEMO_MODE=true` in `apps/api/.env.local` and `NEXT_PUBLIC_OGMA_DEMO_MODE=true` in `apps/web/.env.local`, then restart both apps. All visitors use one shared demo workspace. Set both values back to `false` before enabling Clerk.
 
-### Google setup
+### Existing Google workspace
 
-1. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview), select a Google Cloud project, and set up Branding and Audience. For a personal Google account, choose External. You can add your account under Test users while setting up the app. [Google consent screen setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
-2. Under Clients, create a **Web application** client. Add `http://localhost:3000/api/auth/callback` to Authorized redirect URIs. When deploying to the planned hostname, register `https://ogma.yusuprd.com/api/auth/callback` for that deployment's client. [Google web client setup](https://developers.google.com/workspace/guides/create-credentials#web)
-3. Get your Google account ID using [Google's OAuth 2.0 Playground](https://developers.google.com/oauthplayground/). Use its built-in credentials, enter `openid email` in Step 1, sign in with the owner account, and exchange the code in Step 2. In Step 3, send a GET request to `https://openidconnect.googleapis.com/v1/userinfo`. Copy the `sub` value from the response. [Google account ID and UserInfo](https://developers.google.com/identity/openid-connect/openid-connect#obtaininguserprofileinformation)
-4. Add the following lines to the existing `apps/api/.env.local`, replacing the placeholders with the client credentials and account ID. Restart Ogma and open it using the same hostname and port as the callback.
-
-```dotenv
-OGMA_PUBLIC_ORIGIN=http://localhost:3000
-OIDC_ISSUER=https://accounts.google.com
-OIDC_CLIENT_ID=<web-client-id>
-OIDC_CLIENT_SECRET=<web-client-secret>
-OIDC_OWNER_SUBJECT=<google-account-sub>
-```
-
-Ogma requests `openid email` for Google and checks the signed token's `sub` against the configured owner. It stores the account ID in PostgreSQL and issues its own session.
+Before the old owner signs in through Clerk, set `CLERK_LEGACY_GOOGLE_SUBJECT` in the API to the previous `OIDC_OWNER_SUBJECT`. Rehearse on a copy of the database first. Sign in with Google using that same Google account. The API checks the verified external account’s Google subject through Clerk, preserves Ogma’s workspace ID, and clears the old sessions for that workspace. Verify the CVs, Library, and job history before removing the migration setting. A Clerk user who already received a separate workspace requires explicit reconciliation before linking.
 
 ## Optional AI configuration
 
@@ -62,6 +48,6 @@ Detailed reports include category scores, evidence, suggested next steps, saved 
 
 Engine 3.2 checks supported PDF entry, paragraph and column sequences against measured renderer regions, independently checking extraction order and tagged logical order. Incomplete text alignment, overlapping regions, unsupported directions and incomplete tags cannot earn a pass. Milestone 4 is functionally complete. See [PLAN.md](PLAN.md) for verification coverage and the final release-readiness phase, including deployment, cross-device verification and Safari acceptance after the functional milestones.
 
-A future multi-user milestone will introduce Clerk authentication and weekly AI-run allowances. The owner’s server-assigned superuser account will be exempt from the product quota. Provider rate limits still apply to all accounts; the current private app has no weekly quota.
+Weekly AI-run allowances are planned for a later milestone. Provider rate limits apply to all accounts.
 
 The editor shows its last acknowledged revision beside the save status, and resume list metadata shows the saved revision. Revisions are version counters; History checkpoints are preserved, restorable snapshots. AI workflow and prompt navigation are documented in [the resume AI folder](apps/api/src/resumes/ai/README.md).

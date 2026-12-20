@@ -16,7 +16,7 @@ import {
 } from "@ogma/contracts/jobs";
 import { z } from "zod";
 import { DatabaseService } from "../database/database.service";
-import type { Prisma } from "../generated/database-client/client";
+import type { Prisma } from "../generated2/database-client/client";
 import { snapshotApplicationResume } from "./job-resume-snapshot";
 
 const submissionFields = {

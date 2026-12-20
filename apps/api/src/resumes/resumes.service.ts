@@ -15,7 +15,7 @@ import {
 import { DatabaseService } from "../database/database.service";
 import { lockEvidenceWrites } from "../database/evidence-write-lock";
 import { DocumentPrototypeService } from "../document-prototype/document-prototype.service";
-import type { Prisma, Resume } from "../generated/database-client/client";
+import type { Prisma, Resume } from "../generated2/database-client/client";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 import { layoutDraftSchema } from "../resume-layouts/layout-draft";
 import { paginateResume } from "../resume-layouts/paginate-resume";

@@ -1,4 +1,4 @@
-import type { Prisma } from "../generated/database-client/client";
+import type { Prisma } from "../generated2/database-client/client";
 
 // Take the resume lock before the Library lock when a transaction needs both.
 // Material validation excludes concurrent writers, including inserts and restores.

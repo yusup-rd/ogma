@@ -12,6 +12,7 @@
     "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
+    "@clerk/backend": "3.41.0",
     "@nestjs/common": "12.5.0",
     "@nestjs/config": "12.1.1",
     "@nestjs/core": "12.5.0",
@@ -24,7 +25,6 @@
     "htmlparser2": "10",
     "ipaddr.js": "2",
     "mammoth": "^1.0.0",
-    "openid-client": "^6.8.5",
     "pdfjs-dist": "^5.0.0",
     "pg": "^8.0.0",
     "playwright": "^1.60.0",

@@ -1,22 +1,14 @@
-import { createHash, randomBytes } from "node:crypto";
-import {
-  Injectable,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import * as oidc from "openid-client";
+import { createClerkClient } from "@clerk/backend";
+import type { Request } from "express";
 import { DatabaseService } from "../database/database.service";
 
-const signInLifetime = 10 * 60 * 1000;
-const sessionLifetime = 7 * 24 * 60 * 60 * 1000;
-const callbackPath = "/api/auth/callback";
-const createToken = () => randomBytes(32).toString("base64url");
-const hashToken = (token: string) =>
-  createHash("sha256").update(token).digest("hex");
+const googleIssuer = "https://accounts.google.com";
 
-function secureUrl(value: string) {
-  const url = new URL(value);
+function applicationOrigin(config: ConfigService) {
+  const configured = config.get<string>("OGMA_PUBLIC_ORIGIN");
+  const url = new URL(configured || "http://localhost:3000");
   const localHttp =
     process.env.NODE_ENV !== "production" &&
     url.protocol === "http:" &&
@@ -26,225 +18,152 @@ function secureUrl(value: string) {
     url.username ||
     url.password ||
     url.search ||
-    url.hash
-  ) {
-    throw new Error("Ogma authentication URLs require HTTPS.");
-  }
-  return url;
+    url.hash ||
+    url.pathname !== "/" ||
+    (!configured && process.env.NODE_ENV === "production")
+  )
+    throw new Error(
+      "OGMA_PUBLIC_ORIGIN must be the application's HTTPS origin.",
+    );
+  return url.origin;
 }
 
 @Injectable()
 export class OwnerAuthService {
   readonly origin: string;
-  readonly secure: boolean;
-  private readonly identity?: {
-    issuer: URL;
-    issuerId: string;
-    clientId: string;
-    clientSecret: string;
-    subject: string;
-    basicAuth: boolean;
-  };
-  private provider?: Promise<oidc.Configuration>;
+  readonly demoMode: boolean;
+  private readonly demoOwnerId?: string;
+  private readonly clerk?: ReturnType<typeof createClerkClient>;
+  private readonly legacyGoogleSubject?: string;
+  private readonly jwtKey?: string;
 
   constructor(
     config: ConfigService,
     private readonly database: DatabaseService,
   ) {
-    const publicOrigin = config.get<string>("OGMA_PUBLIC_ORIGIN");
-    const origin = publicOrigin
-      ? secureUrl(publicOrigin)
-      : new URL("http://localhost:3000");
-    if (origin.pathname !== "/")
-      throw new Error("OGMA_PUBLIC_ORIGIN must be an origin without a path.");
-    this.origin = origin.origin;
-    this.secure = origin.protocol === "https:";
-
-    const issuer = config.get<string>("OIDC_ISSUER");
-    const clientId = config.get<string>("OIDC_CLIENT_ID");
-    const clientSecret = config.get<string>("OIDC_CLIENT_SECRET");
-    const subject = config.get<string>("OIDC_OWNER_SUBJECT");
-    const authMethod = config.get<string>("OIDC_TOKEN_AUTH_METHOD");
-    if (issuer || clientId || clientSecret || subject || authMethod) {
-      if (!publicOrigin || !issuer || !clientId || !clientSecret || !subject)
-        throw new Error(
-          "Ogma owner sign-in requires a complete OIDC configuration.",
-        );
-      if (
-        authMethod &&
-        !["client_secret_post", "client_secret_basic"].includes(authMethod)
-      )
-        throw new Error(
-          "Ogma received an unsupported OIDC token authentication method.",
-        );
-
-      const issuerUrl = secureUrl(issuer);
-      if (issuerUrl.pathname.includes("/.well-known/"))
-        throw new Error("OIDC_ISSUER must be the issuer URL.");
-      this.identity = {
-        issuer: issuerUrl,
-        issuerId: issuer,
-        clientId,
-        clientSecret,
-        subject,
-        basicAuth: authMethod === "client_secret_basic",
-      };
-    }
+    this.origin = applicationOrigin(config);
+    this.demoMode = config.get<string>("OGMA_DEMO_MODE")?.trim() === "true";
+    this.demoOwnerId = config.get<string>("OGMA_DEMO_OWNER_ID")?.trim();
+    const secretKey = config.get<string>("CLERK_SECRET_KEY")?.trim();
+    const publishableKey = config.get<string>("CLERK_PUBLISHABLE_KEY")?.trim();
+    if (!this.demoMode && secretKey && publishableKey)
+      this.clerk = createClerkClient({ secretKey, publishableKey });
+    this.jwtKey = config.get<string>("CLERK_JWT_KEY")?.trim();
+    this.legacyGoogleSubject = config
+      .get<string>("CLERK_LEGACY_GOOGLE_SUBJECT")
+      ?.trim();
   }
 
   get available() {
-    return Boolean(this.identity);
+    return this.demoMode || Boolean(this.clerk);
   }
 
-  get sessionCookie() {
-    return this.secure ? "__Host-ogma-session" : "ogma-session";
-  }
-
-  get attemptCookie() {
-    return this.secure ? "__Host-ogma-sign-in" : "ogma-sign-in";
-  }
-
-  private discover() {
-    const identity = this.identity;
-    if (!identity)
-      throw new ServiceUnavailableException("Owner sign-in is unavailable.");
-
-    this.provider ??= oidc
-      .discovery(
-        identity.issuer,
-        identity.clientId,
-        identity.clientSecret,
-        identity.basicAuth
-          ? oidc.ClientSecretBasic(identity.clientSecret)
-          : undefined,
-        {
-          execute:
-            identity.issuer.protocol === "http:"
-              ? [oidc.allowInsecureRequests]
-              : [],
-          timeout: 10,
-        },
-      )
-      .then((provider) => {
-        provider.timeout = 10;
-        oidc.enableNonRepudiationChecks(provider);
-        return provider;
-      })
-      .catch((error: unknown) => {
-        this.provider = undefined;
-        throw error;
-      });
-    return this.provider;
-  }
-
-  async startSignIn() {
-    const provider = await this.discover();
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + signInLifetime);
-    const token = createToken();
-    const codeVerifier = oidc.randomPKCECodeVerifier();
-    const nonce = oidc.randomNonce();
-    const state = oidc.randomState();
-    const scope =
-      provider.serverMetadata().issuer === "https://accounts.google.com"
-        ? "openid email"
-        : "openid";
-    const authorizationUrl = oidc.buildAuthorizationUrl(provider, {
-      redirect_uri: new URL(callbackPath, this.origin).href,
-      scope,
-      code_challenge: await oidc.calculatePKCECodeChallenge(codeVerifier),
-      code_challenge_method: "S256",
-      state,
-      nonce,
-    });
-
-    await this.database.$transaction([
-      this.database.signInAttempt.deleteMany({
-        where: { expiresAt: { lte: now } },
-      }),
-      this.database.signInAttempt.create({
-        data: {
-          tokenHash: hashToken(token),
-          codeVerifier,
-          nonce,
-          state,
-          expiresAt,
-        },
-      }),
-    ]);
-    return { authorizationUrl, token, expiresAt };
-  }
-
-  async completeSignIn(token: string, query: string) {
-    const identity = this.identity;
-    if (!identity) throw new UnauthorizedException();
-    const attempt = await this.database.signInAttempt.delete({
-      where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() } },
-    });
-
-    const provider = await this.discover();
-    const callback = new URL(callbackPath, this.origin);
-    callback.search = query;
-    const tokens = await oidc.authorizationCodeGrant(provider, callback, {
-      expectedState: attempt.state,
-      expectedNonce: attempt.nonce,
-      pkceCodeVerifier: attempt.codeVerifier,
-      idTokenExpected: true,
-    });
-    const claims = tokens.claims();
-    const issuer = identity.issuerId;
-    if (claims?.iss !== issuer || claims.sub !== identity.subject)
-      throw new UnauthorizedException();
-
-    const sessionToken = createToken();
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + sessionLifetime);
-    await this.database.$transaction(async (transaction) => {
-      const owner = await transaction.owner.upsert({
-        where: {
-          identityIssuer_identitySubject: {
-            identityIssuer: issuer,
-            identitySubject: identity.subject,
-          },
-        },
-        create: { identityIssuer: issuer, identitySubject: identity.subject },
+  async findOwnerId(request: Request) {
+    if (this.demoMode) {
+      if (this.demoOwnerId) {
+        const owner = await this.database.owner.findUnique({
+          where: { id: this.demoOwnerId },
+          select: { id: true },
+        });
+        if (!owner)
+          throw new Error("OGMA_DEMO_OWNER_ID does not identify an owner.");
+        return owner.id;
+      }
+      const identity = {
+        identityIssuer: "ogma:demo",
+        identitySubject: "public-demo",
+      };
+      const owner = await this.database.owner.upsert({
+        where: { identityIssuer_identitySubject: identity },
+        create: identity,
         update: {},
         select: { id: true },
       });
-      await transaction.ownerSession.deleteMany({
-        where: { expiresAt: { lte: now } },
-      });
-      await transaction.ownerSession.create({
-        data: {
-          tokenHash: hashToken(sessionToken),
-          ownerId: owner.id,
-          expiresAt,
-        },
-      });
-    });
-    return { token: sessionToken, expiresAt };
-  }
+      return owner.id;
+    }
+    const clerk = this.clerk;
+    if (!clerk) return undefined;
+    const { authorization, cookie } = request.headers;
+    if (!authorization && !cookie) return undefined;
 
-  async findOwnerId(token: string | undefined) {
-    if (!this.identity || !token) return undefined;
-    const session = await this.database.ownerSession.findUnique({
-      where: {
-        tokenHash: hashToken(token),
-        expiresAt: { gt: new Date() },
-        owner: {
-          identityIssuer: this.identity.issuerId,
-          identitySubject: this.identity.subject,
-        },
+    const headers = new Headers();
+    if (authorization) headers.set("authorization", authorization);
+    if (cookie) headers.set("cookie", cookie);
+    const state = await clerk.authenticateRequest(
+      new Request(this.origin, { headers }),
+      {
+        acceptsToken: "session_token",
+        authorizedParties: [this.origin],
+        jwtKey: this.jwtKey,
       },
-      select: { ownerId: true },
-    });
-    return session?.ownerId;
-  }
+    );
+    if (!state.isAuthenticated) return undefined;
+    const identity = state.toAuth();
+    const claims = identity.sessionClaims;
+    if (
+      !identity.userId ||
+      claims.azp !== this.origin ||
+      claims.sts === "pending"
+    )
+      return undefined;
 
-  async revokeSession(token: string | undefined) {
-    if (token)
-      await this.database.ownerSession.deleteMany({
-        where: { tokenHash: hashToken(token) },
+    const key = {
+      identityIssuer: claims.iss,
+      identitySubject: identity.userId,
+    };
+    const where = { identityIssuer_identitySubject: key };
+    const existing = await this.database.owner.findUnique({
+      where,
+      select: { id: true },
+    });
+    if (existing) return existing.id;
+
+    const legacySubject = this.legacyGoogleSubject;
+    if (legacySubject) {
+      const legacyIdentity = {
+        identityIssuer: googleIssuer,
+        identitySubject: legacySubject,
+      };
+      const legacyOwner = await this.database.owner.findUnique({
+        where: { identityIssuer_identitySubject: legacyIdentity },
+        select: { id: true },
       });
+      if (legacyOwner) {
+        const user = await clerk.users.getUser(identity.userId);
+        if (
+          user.externalAccounts.some(
+            (account) =>
+              (account.provider === "google" ||
+                account.provider === "oauth_google") &&
+              account.providerUserId === legacySubject &&
+              account.verification?.status === "verified",
+          )
+        ) {
+          const linked = await this.database.$transaction(
+            async (transaction) => {
+              const [owner] = await transaction.owner.updateManyAndReturn({
+                where: { id: legacyOwner.id, ...legacyIdentity },
+                data: key,
+                select: { id: true },
+              });
+              if (owner)
+                await transaction.ownerSession.deleteMany({
+                  where: { ownerId: owner.id },
+                });
+              return owner;
+            },
+          );
+          if (linked) return linked.id;
+        }
+      }
+    }
+
+    // The unique identity pair also covers concurrent first requests.
+    await this.database.owner.createMany({ data: key, skipDuplicates: true });
+    const owner = await this.database.owner.findUniqueOrThrow({
+      where,
+      select: { id: true },
+    });
+    return owner.id;
   }
 }

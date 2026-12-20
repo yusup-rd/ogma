@@ -3,7 +3,7 @@ import { resolveResume } from "@ogma/contracts/resolve-resume";
 import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
 import type { ResumeAttachment } from "@ogma/contracts/jobs";
 import { z } from "zod";
-import type { Prisma } from "../generated/database-client/client";
+import type { Prisma } from "../generated2/database-client/client";
 import { getResumeLayout } from "../resume-layouts/layout-catalog";
 import {
   layoutDraftSchema,

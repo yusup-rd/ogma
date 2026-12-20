@@ -1,17 +1,17 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import { validTimeZone } from "@/lib/formatUtil";
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { createQueryClient } from "@/lib/queries/query-client";
 import { queryKeys } from "@/lib/queries/query-keys";
 import { z } from "zod";
-import { OwnerSignIn } from "@/components/owner-auth/owner-sign-in";
+import { AuthLayout } from "@/components/owner-auth/auth-layout";
+import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
+import { InlineAlert } from "@/components/ui/inline-alert";
 import { ResumesDashboard } from "@/components/resumes/resumes-dashboard";
 import { fetchOwnerApi } from "@/lib/owner-auth/server-api";
 import { resumeListSchema } from "@/lib/resumes/resume-api";
-
-interface HomePageProps {
-  searchParams: Promise<{ signIn?: string | string[] }>;
-}
 
 const sessionSchema = z.object({
   signedIn: z.boolean(),
@@ -37,41 +37,45 @@ async function loadDisplayClock() {
   return timeZone ? { now: Date.now(), timeZone } : null;
 }
 
-const HomePage = async ({ searchParams }: HomePageProps) => {
-  const [session, { signIn }] = await Promise.all([
-    loadSession().catch(() => null),
-    searchParams,
-  ]);
-  if (!session) {
-    return (
-      <OwnerSignIn
-        available={false}
-        error="Couldn’t reach the workspace. Reload to try again."
-      />
-    );
-  }
-  if (session.signedIn) {
-    const [resumes, initialClock] = await Promise.all([
-      loadResumes().catch(() => null),
-      loadDisplayClock(),
-    ]);
-    const queryClient = createQueryClient();
-    if (resumes) queryClient.setQueryData(queryKeys.resumeList(false), resumes);
-    return (
-      <HydrationBoundary state={dehydrate(queryClient)}>
-        <ResumesDashboard loadFailed={!resumes} initialClock={initialClock} />
-      </HydrationBoundary>
-    );
+const HomePage = async () => {
+  const demoMode = process.env.NEXT_PUBLIC_OGMA_DEMO_MODE === "true";
+  const authenticated = demoMode || Boolean((await auth()).userId);
+  if (
+    !demoMode &&
+    (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+      !process.env.CLERK_SECRET_KEY ||
+      !authenticated)
+  ) {
+    redirect("/sign-in");
   }
 
-  let error: string | undefined;
-  if (!session.available) error = "Owner sign-in is not configured.";
-  else if (signIn === "unavailable")
-    error = "Couldn’t start sign-in. Try again.";
-  else if (signIn === "failed")
-    error =
-      "Couldn’t sign in. Check that you’re using the owner account and try again.";
-  return <OwnerSignIn available={session.available} error={error} />;
+  const session = await loadSession().catch(() => null);
+  if (!session?.signedIn) {
+    return (
+      <AuthLayout>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Workspace unavailable
+        </h1>
+        <InlineAlert className="mt-3">
+          Couldn’t open your workspace. Reload or sign in again.
+        </InlineAlert>
+        <div className="mt-4">
+          <SignOutDialog />
+        </div>
+      </AuthLayout>
+    );
+  }
+  const [resumes, initialClock] = await Promise.all([
+    loadResumes().catch(() => null),
+    loadDisplayClock(),
+  ]);
+  const queryClient = createQueryClient();
+  if (resumes) queryClient.setQueryData(queryKeys.resumeList(false), resumes);
+  return (
+    <HydrationBoundary state={dehydrate(queryClient)}>
+      <ResumesDashboard loadFailed={!resumes} initialClock={initialClock} />
+    </HydrationBoundary>
+  );
 };
 
 export default HomePage;
