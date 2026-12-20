@@ -23,12 +23,7 @@ export class HealthController {
           select: { revision: true },
         });
         await transaction.resume.findFirst({ select: { id: true } });
-        await transaction.ownerSession.findFirst({
-          select: { tokenHash: true },
-        });
-        await transaction.signInAttempt.findFirst({
-          select: { tokenHash: true },
-        });
+        await transaction.owner.findFirst({ select: { id: true } });
         await transaction.resumeCheckpoint.findFirst({ select: { id: true } });
         await transaction.resumeCheckpointRestore.findFirst({
           select: { id: true },

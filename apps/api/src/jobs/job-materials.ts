@@ -11,7 +11,7 @@ import { resumeDocumentSchema } from "@ogma/contracts/resume-workspace";
 import { z } from "zod";
 import type { DatabaseService } from "../database/database.service";
 import { lockEvidenceWrites } from "../database/evidence-write-lock";
-import type { Prisma, Resume } from "../generated/database-client/client";
+import type { Prisma, Resume } from "../generated2/database-client/client";
 import { evidence } from "./job-evidence";
 import { jobFitVersion } from "./job-fit";
 import { jobProfile, profileRows } from "./job-profile";

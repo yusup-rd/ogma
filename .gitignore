@@ -15,4 +15,6 @@ next-env.d.ts
 !.yarn/versions
 .pnp.*
 apps/api/src/generated/
+apps/api/src/generated2/
+apps/api/prisma-generated/
 .vscode/
