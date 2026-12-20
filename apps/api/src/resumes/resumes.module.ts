@@ -13,6 +13,7 @@ import { ResumeSuggestionsService } from "./ai/resume-suggestions.service";
 import { ResumeImportService } from "./resume-import.service";
 
 @Module({
+  exports: [ResumeAnalysisAiService],
   imports: [DatabaseModule, DocumentPrototypeModule, ImportsModule],
   controllers: [ResumesController, UploadedResumeCheckController],
   providers: [

@@ -163,7 +163,7 @@ const ResumeImageUpload = ({
             disabled={busy}
             onClick={() => input.current?.click()}
             aria-describedby={id}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs font-semibold hover:border-accent/40 active:bg-accent-soft disabled:opacity-60"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-xs font-semibold hover:border-accent/40 active:bg-accent-soft disabled:opacity-60 md:min-h-9"
           >
             <LuUpload aria-hidden="true" className="size-3.5" />
             {value ? "Replace" : isLogo ? "Add logo" : "Add photo"}
@@ -173,7 +173,7 @@ const ResumeImageUpload = ({
               type="button"
               ref={editButton}
               disabled={busy}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold hover:bg-paper"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-semibold hover:bg-paper md:min-h-9"
               onClick={() =>
                 setEditing({
                   source: crop?.source ?? value,
@@ -198,7 +198,7 @@ const ResumeImageUpload = ({
                   id: "image-updated",
                 });
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted hover:bg-paper disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted hover:bg-paper disabled:opacity-60 md:min-h-9"
             >
               <LuTrash2 aria-hidden="true" className="size-3.5" />
               Remove

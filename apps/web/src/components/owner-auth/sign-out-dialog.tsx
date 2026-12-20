@@ -20,7 +20,7 @@ const SignOutDialog = ({
       trigger={
         <button
           type="button"
-          className={`inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-semibold whitespace-nowrap text-muted hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-accent active:brightness-90 sm:px-3 ${sidebar ? "md:w-full" : ""}`}
+          className={`inline-flex min-h-11 items-center rounded-md font-semibold whitespace-nowrap text-muted hover:bg-accent-soft hover:text-accent focus-visible:outline-2 focus-visible:outline-accent active:brightness-90 ${sidebar ? "w-full gap-2 px-3 text-sm" : "gap-1.5 px-3 text-xs"}`}
         >
           <LuLogOut aria-hidden="true" className="size-4 shrink-0" />
           Sign out

@@ -4,11 +4,19 @@ import { Skeleton, SkeletonRegion } from "@/components/skeletons/skeleton";
 import { useState } from "react";
 import type { ResumeSummary } from "@ogma/contracts/resume-workspace";
 import { useQuery } from "@tanstack/react-query";
-import type { JobSubmission, ResumeAttachment } from "@ogma/contracts/jobs";
+import type {
+  Candidate,
+  JobSubmission,
+  ResumeAttachment,
+} from "@ogma/contracts/jobs";
+
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { resumeListQuery } from "@/lib/queries/resume-queries";
 
 interface ApplicationResumeFieldProps {
+  forTailoring?: boolean;
+  suggested?: Candidate;
+  compared?: boolean;
   current?: JobSubmission;
   value: string;
   disabled: boolean;
@@ -16,6 +24,9 @@ interface ApplicationResumeFieldProps {
 }
 
 export const ApplicationResumeField = ({
+  suggested,
+  compared,
+  forTailoring = false,
   current,
   value,
   disabled,
@@ -27,6 +38,20 @@ export const ApplicationResumeField = ({
     "id" | "title" | "draftRevision"
   > | null>(null);
   const available = resumes.data ?? [];
+  const winner = available.find(
+    (r) => r.id === suggested?.id && r.draftRevision === suggested.revision,
+  );
+  const badge = suggested?.recommended ? "Recommended" : "Best available";
+  const select = (next: string) => {
+    const selected = available.find((r) => r.id === next);
+    setPinned(selected ?? null);
+    onChange(
+      next,
+      selected
+        ? { id: selected.id, expectedRevision: selected.draftRevision }
+        : undefined,
+    );
+  };
   const choices: Pick<ResumeSummary, "id" | "title" | "draftRevision">[] =
     available.map((resume) => (pinned?.id === resume.id ? pinned : resume));
   if (pinned && !choices.some((resume) => resume.id === pinned.id))
@@ -40,41 +65,69 @@ export const ApplicationResumeField = ({
     );
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium">Resume (optional)</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <span className="text-sm font-medium">CV to use (optional)</span>
+      </div>
       {resumes.isPending ? (
         <SkeletonRegion label="Loading resumes…">
           <Skeleton className="h-11 w-full rounded-lg" />
         </SkeletonRegion>
       ) : (
         <DropdownSelect
-          ariaLabel="Application resume"
+          ariaLabel="CV to use (optional)"
           value={value}
           triggerClassName="min-h-11 text-base md:text-sm"
           disabled={disabled || resumes.isPending}
           options={[
+            ...(forTailoring || !current
+              ? [
+                  {
+                    value: "",
+                    label: forTailoring
+                      ? "Choose automatically"
+                      : "Choose later",
+                  },
+                ]
+              : []),
             ...(current
               ? [{ value: "attached", label: `Keep ${current.resumeTitle}` }]
-              : [{ value: "", label: "Choose later" }]),
+              : []),
             ...choices.map((resume) => ({
               value: resume.id,
               label: resume.title,
+              suffix:
+                winner?.id === resume.id &&
+                winner.draftRevision === resume.draftRevision ? (
+                  <span className="text-xs font-semibold text-accent">
+                    {badge}
+                  </span>
+                ) : undefined,
             })),
           ]}
-          onValueChange={(next) => {
-            const selected = resumes.data?.find((resume) => resume.id === next);
-            setPinned(selected ?? null);
-            onChange(
-              next,
-              selected
-                ? { id: selected.id, expectedRevision: selected.draftRevision }
-                : undefined,
-            );
-          }}
+          onValueChange={select}
         />
       )}
-      <p className="text-xs leading-relaxed text-muted">
-        A saved copy stays with this application as you edit your resume later.
-      </p>
+      {compared && (
+        <p
+          role="status"
+          className="text-sm font-medium wrap-anywhere text-accent"
+        >
+          {winner
+            ? (suggested?.recommended ? "Best fit" : "Best available match") +
+              " · " +
+              winner.title
+            : suggested
+              ? "Refresh your CVs to review the match."
+              : "No recommendation from this comparison."}
+        </p>
+      )}
+      {!compared && (
+        <p className="text-xs leading-relaxed text-muted">
+          {forTailoring && !value
+            ? "Ogma will choose a CV when you request a document."
+            : "A saved copy stays with this application as you edit your resume later."}
+        </p>
+      )}
       {resumes.isError && (
         <button
           type="button"

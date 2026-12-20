@@ -1,39 +1,58 @@
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
-import { JobsListSkeleton } from "@/components/skeletons/jobs-list-skeleton";
-import { JobsOverviewSkeleton } from "@/components/skeletons/jobs-overview-skeleton";
 import { Skeleton, SkeletonRegion } from "@/components/skeletons/skeleton";
 
 const JobsLoading = () => {
   return (
-    <WorkspaceShell active="jobs">
+    <WorkspaceShell active="jobs" loading>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight">
-            Job applications
-          </h1>
+          <h1 className="text-3xl font-semibold tracking-tight">Jobs</h1>
           <p className="text-sm text-muted">
-            Track where you applied and what happened next.
+            Compare CVs, tailor your application and create a cover letter.
           </p>
         </div>
-        <Skeleton className="h-11 w-40 rounded-lg" />
       </header>
-      <SkeletonRegion label="Loading application filters…">
-        <div className="flex w-full flex-col gap-1.5 sm:w-44">
-          <span className="text-xs font-medium text-muted">Applied</span>
-          <Skeleton className="h-11 w-full rounded-lg" />
+      <SkeletonRegion label="Loading Jobs views">
+        <div className="flex gap-1 border-b border-line pb-2">
+          <Skeleton className="h-11 w-50" />
+          <Skeleton className="h-11 w-44" />
         </div>
       </SkeletonRegion>
-      <JobsOverviewSkeleton />
-      <section className="flex min-w-0 flex-col gap-4">
-        <h2 className="min-h-11 text-lg font-semibold">Applications</h2>
-        <SkeletonRegion label="Loading application search…">
-          <div className="flex flex-wrap justify-between gap-3">
-            <Skeleton className="h-11 w-52" />
-            <Skeleton className="h-11 w-full rounded-lg sm:w-64" />
+      <SkeletonRegion label="Loading job details…">
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1.5 lg:w-1/2">
+            <Skeleton className="h-5 w-10" />
+            <Skeleton className="h-11 rounded-lg" />
           </div>
-        </SkeletonRegion>
-        <JobsListSkeleton />
-      </section>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="flex flex-col gap-4 rounded-2xl border border-line bg-paper p-5">
+              <Skeleton className="h-7 w-28" />
+              {["Posting link", "Company", "Role", "Job description", "CV"].map(
+                (label) => (
+                  <div key={label} className="flex flex-col gap-1.5">
+                    <Skeleton className="h-5 w-28" />
+                    <Skeleton
+                      className={
+                        label === "Job description"
+                          ? "h-40 rounded-lg"
+                          : "h-11 rounded-lg"
+                      }
+                    />
+                    {label === "Posting link" && (
+                      <Skeleton className="w-full" />
+                    )}
+                  </div>
+                ),
+              )}
+            </div>
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-paper p-5">
+              <Skeleton className="h-7 w-28" />
+              <Skeleton />
+              <Skeleton className="w-3/4" />
+            </div>
+          </div>
+        </div>
+      </SkeletonRegion>
     </WorkspaceShell>
   );
 };

@@ -14,6 +14,7 @@ import type { EvidenceAnchor } from "@ogma/contracts/resume-report";
 import { useResumeFindingFocus } from "@/hooks/resumes/use-resume-finding-focus";
 import type { SavedResume } from "@ogma/contracts/resume-workspace";
 import { ResumeLibraryDialog } from "@/components/content-library/resume-library-dialog";
+import { MobileWorkspaceMenu } from "@/components/layout/workspace-navigation";
 import { SignOutDialog } from "@/components/owner-auth/sign-out-dialog";
 import { ResumeConflictDialog } from "@/components/resumes/resume-conflict-dialog";
 import { CheckpointHistory } from "@/components/resumes/checkpoint-history";
@@ -126,6 +127,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
   const [leaveAfterPreview, setLeaveAfterPreview] = useState(false);
   const [previewReset, setPreviewReset] = useState(0);
   const draftNotice = useRef<HTMLParagraphElement>(null);
+  const retrySave = useRef<HTMLButtonElement>(null);
   const leaveDestination = useRef<() => void>(() => router.push("/"));
   const requireSavedSections = async () => {
     if (
@@ -146,17 +148,40 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     const revision = await autosave.flush();
     return revealDrafts() ? null : revision;
   };
-  const backToResumes = async (navigate = () => router.push("/")) => {
+  const beforeSignOut = () => {
+    if (
+      autosave.locked &&
+      (autosave.previewChanged || sectionDraftsRef.current.size > 0)
+    ) {
+      throw new Error(
+        "This CV is locked. Cancel sign-out, then discard the preview or unlock and save your changes.",
+      );
+    }
+    if (sectionDraftsRef.current.size > 0) {
+      setScreen("Content");
+      setMobileView("Edit");
+      throw new Error(
+        "Choose Save or Cancel in each edited section before signing out.",
+      );
+    }
+    return requireSavedSections();
+  };
+  const leaveEditor = async (
+    navigate = () => router.push("/"),
+    preserveFocus?: () => void,
+  ) => {
     leaveDestination.current = navigate;
     if (
       autosave.locked &&
       (autosave.previewChanged || sectionDraftsRef.current.size > 0)
     ) {
+      preserveFocus?.();
       setLeaveAfterPreview(true);
       autosave.setLockPromptOpen(true);
       return;
     }
     if (sectionDraftsRef.current.size > 0) {
+      preserveFocus?.();
       setScreen("Content");
       setMobileView("Edit");
       requestAnimationFrame(() => draftNotice.current?.focus());
@@ -166,12 +191,15 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     const savedRevision = await requireSavedSections();
     if (savedRevision === null) {
       setLeaving(false);
+      preserveFocus?.();
+      if (sectionDraftsRef.current.size === 0)
+        requestAnimationFrame(() => retrySave.current?.focus());
       return;
     }
     navigate();
   };
   useResumeHistoryGuard(autosave.isNavigationDirty, (proceed) => {
-    void backToResumes(proceed);
+    void leaveEditor(proceed);
   });
   const gallery = model.catalog && (
     <TemplateGallery
@@ -187,21 +215,21 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
     >
       <header
         inert={autosave.lockBusy}
-        className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-3 sm:flex-nowrap lg:min-h-19 lg:gap-5 lg:px-6"
+        className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-paper px-2 py-2 sm:gap-3 sm:px-4 sm:py-3 lg:min-h-19 lg:gap-5 lg:px-6"
       >
         <Image
           src="/icon.svg"
           alt="Ogma"
           width={32}
           height={32}
-          className="hidden sm:block"
+          className="hidden md:block"
         />
         <button
           type="button"
           aria-label="Back to resumes"
           disabled={leaving}
-          onClick={() => void backToResumes()}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold enabled:hover:bg-canvas disabled:opacity-60 sm:px-2"
+          onClick={() => void leaveEditor()}
+          className="hidden min-h-11 shrink-0 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold enabled:hover:bg-canvas disabled:opacity-60 sm:px-2 md:inline-flex"
         >
           <LuChevronLeft aria-hidden="true" className="size-4" />
           <span className="hidden sm:inline">Resumes</span>
@@ -210,7 +238,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
           <h1 className="sr-only">Resume editor</h1>
           <input
             aria-label="Resume name"
-            className="w-full rounded-sm text-sm font-semibold focus-visible:outline-2 focus-visible:outline-accent sm:text-base"
+            className="min-h-7 w-full rounded-sm text-base font-semibold not-focus:truncate focus-visible:outline-2 focus-visible:outline-accent md:min-h-0"
             value={title}
             disabled={leaving}
             placeholder="Untitled resume"
@@ -240,6 +268,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             </p>
             {autosave.phase === "error" && (
               <button
+                ref={retrySave}
                 type="button"
                 className="font-semibold text-accent underline"
                 onClick={() => void autosave.flush()}
@@ -258,7 +287,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             )}
           </div>
         </div>
-        <div className="flex w-full shrink-0 items-center justify-end gap-2 sm:w-auto lg:gap-5">
+        <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2 lg:gap-5">
           <ResumeLockDialog
             open={autosave.lockPromptOpen}
             onOpenChange={(open) => {
@@ -301,26 +330,16 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
             beforeExport={requireSavedSections}
             onConflict={autosave.reportConflict}
           />
-          <SignOutDialog
-            beforeSignOut={() => {
-              if (
-                autosave.locked &&
-                (autosave.previewChanged || sectionDraftsRef.current.size > 0)
-              ) {
-                throw new Error(
-                  "This CV is locked. Cancel sign-out, then discard the preview or unlock and save your changes.",
-                );
-              }
-              if (sectionDraftsRef.current.size > 0) {
-                setScreen("Content");
-                setMobileView("Edit");
-                throw new Error(
-                  "Choose Save or Cancel in each edited section before signing out.",
-                );
-              }
-              return requireSavedSections();
-            }}
+          <MobileWorkspaceMenu
+            active="resumes"
+            beforeSignOut={beforeSignOut}
+            onLeave={(href, preserveFocus) =>
+              void leaveEditor(() => router.push(href), preserveFocus)
+            }
           />
+          <div className="hidden md:block">
+            <SignOutDialog beforeSignOut={beforeSignOut} />
+          </div>
         </div>
       </header>
       {autosave.locked && (
@@ -396,7 +415,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
           aria-label="Resume controls"
           className={`${mobileView === "Edit" ? "flex" : "hidden"} min-h-0 flex-col bg-paper lg:flex lg:overflow-auto lg:border-r lg:border-line`}
         >
-          <div className="flex gap-1 border-b border-line bg-paper px-4 py-2 lg:sticky lg:top-0 lg:z-10 lg:px-5">
+          <div className="flex gap-1 border-b border-line bg-paper px-2 py-2 sm:px-4 lg:sticky lg:top-0 lg:z-10 lg:px-5">
             {(
               [
                 ["Content", LuFileText],
@@ -412,15 +431,18 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
                   setScreen(name);
                   if (name === "Resume Check") setCheckOpened(true);
                 }}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 text-xs font-semibold text-muted aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                className="inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-xs font-semibold text-muted aria-pressed:bg-accent-soft aria-pressed:text-accent sm:flex-none sm:px-3"
               >
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                <Icon
+                  aria-hidden="true"
+                  className="hidden size-4 shrink-0 sm:block"
+                />
                 {name}
               </button>
             ))}
           </div>
 
-          <div className="flex flex-col gap-5 px-5 py-6">
+          <div className="flex flex-col gap-5 p-4 sm:px-5 sm:py-6">
             {hasSectionDrafts && screen === "Content" && (
               <p
                 ref={draftNotice}

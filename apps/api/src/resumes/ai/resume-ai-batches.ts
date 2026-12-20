@@ -6,6 +6,8 @@ import type {
 } from "@ogma/contracts/resume-report";
 import { semanticRulesFor } from "./resume-semantic-policy";
 import { reviewEntryKey, reviewResponse } from "./resume-ai-response";
+import { semanticReviewInstructions } from "./resume-ai-prompts";
+import { tokenBudget } from "./token-budget";
 
 export interface AiReviewProgress {
   requests: number;
@@ -63,8 +65,7 @@ export function planReviewBatches(
       return (
         judgments <= 18 &&
         new Set(items.map(reviewEntryKey)).size <= 4 &&
-        JSON.stringify(reviewResponse(attachContexts(items)).input).length <=
-          18000
+        reviewBatchFits(attachContexts(items))
       );
     };
     for (const group of groups) {
@@ -109,7 +110,8 @@ export function planReviewBatches(
       batch.length &&
       (candidate.length > 4 ||
         judgments > 6 ||
-        responseBudget(candidate) > 3100)
+        responseBudget(candidate) > 3100 ||
+        !reviewBatchFits(candidate))
     ) {
       batches.push(batch);
       batch = [];
@@ -120,5 +122,10 @@ export function planReviewBatches(
   return batches;
 }
 
+export function reviewBudget(batch: AnalysisExcerpt[]) {
+  const { input, schema, completion } = reviewResponse(batch);
+  return tokenBudget(semanticReviewInstructions, input, schema, completion);
+}
 export const reviewBatchFits = (batch: AnalysisExcerpt[]) =>
-  JSON.stringify(reviewResponse(batch).input).length <= 18000;
+  JSON.stringify(reviewResponse(batch).input).length <= 18000 &&
+  reviewBudget(batch).fits;

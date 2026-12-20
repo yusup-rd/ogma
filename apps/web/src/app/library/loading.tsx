@@ -5,9 +5,9 @@ import { librarySections } from "@ogma/contracts/content-library";
 
 const LibraryLoading = () => {
   return (
-    <WorkspaceShell active="library">
+    <WorkspaceShell active="library" loading>
       <header>
-        <h1 className="text-4xl font-semibold tracking-tight">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
           Content library
         </h1>
         <p className="mt-2 text-sm text-muted">
@@ -15,9 +15,13 @@ const LibraryLoading = () => {
         </p>
       </header>
       <div className="grid items-start gap-5 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <div aria-hidden="true" className="flex flex-col gap-1.5 lg:hidden">
+          <span className="text-sm font-medium">Library section</span>
+          <Skeleton className="h-11 w-full rounded-lg" />
+        </div>
         <div
           aria-hidden="true"
-          className="rounded-2xl border border-line bg-paper p-2"
+          className="hidden rounded-2xl border border-line bg-paper p-2 lg:block"
         >
           <p className="px-2 pt-2 pb-3 text-xs font-semibold text-muted">
             Sections

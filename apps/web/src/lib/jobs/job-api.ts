@@ -6,6 +6,7 @@ import {
   type JobConflictReason,
 } from "@ogma/contracts/jobs";
 import { queryKeys } from "@/lib/queries/query-keys";
+import { aiIssueSchema, type AiIssue } from "@ogma/contracts/resume-report";
 import { dateInputValue } from "@/lib/formatUtil";
 import { z } from "zod";
 import type { QueryClient } from "@tanstack/react-query";
@@ -15,6 +16,7 @@ export class JobRequestError extends ResumeRequestError {
   constructor(
     status: number,
     readonly reason?: JobConflictReason,
+    readonly issue?: AiIssue,
   ) {
     super(status);
   }
@@ -26,7 +28,7 @@ export async function requestJobs<T>(
   mutation?: { method: "POST" | "PATCH" | "DELETE"; body: unknown },
   signal?: AbortSignal,
 ) {
-  const timeout = AbortSignal.timeout(25000);
+  const timeout = AbortSignal.timeout(path.endsWith("/tools") ? 120000 : 25000);
   const response = await fetch(`/api/jobs${path}`, {
     method: mutation?.method,
     headers: mutation ? { "Content-Type": "application/json" } : undefined,
@@ -36,11 +38,15 @@ export async function requestJobs<T>(
   });
   if (!response.ok) {
     const parsed = z
-      .object({ reason: jobConflictReasonSchema.optional() })
+      .object({
+        reason: jobConflictReasonSchema.optional(),
+        issue: aiIssueSchema.optional(),
+      })
       .safeParse(await response.json().catch(() => null));
     throw new JobRequestError(
       response.status,
       parsed.success ? parsed.data.reason : undefined,
+      parsed.success ? parsed.data.issue : undefined,
     );
   }
   return schema.parse(

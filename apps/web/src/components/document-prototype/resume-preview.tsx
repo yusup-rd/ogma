@@ -13,7 +13,7 @@ interface ResumePreviewProps {
 }
 
 const buttonClass =
-  "grid min-h-9 min-w-9 place-items-center rounded-lg px-2 text-xs font-semibold text-muted hover:bg-paper active:bg-accent-soft disabled:opacity-35";
+  "grid min-h-11 min-w-11 lg:min-h-9 lg:min-w-9 place-items-center rounded-lg px-2 text-xs font-semibold text-muted hover:bg-paper active:bg-accent-soft disabled:opacity-35";
 const minZoom = 0.5;
 const maxZoom = 2;
 const zoomKey = "ogma.preview.zoom";
@@ -168,7 +168,9 @@ const ResumePreview = ({
           aria-hidden="true"
           className="hidden size-4 shrink-0 text-muted sm:block"
         />
-        <h2 className="text-sm font-semibold">Preview</h2>
+        <h2 className="sr-only text-sm font-semibold sm:not-sr-only">
+          Preview
+        </h2>
         <p
           aria-live="polite"
           className="min-w-0 flex-1 text-xs leading-snug text-muted sm:ml-3"

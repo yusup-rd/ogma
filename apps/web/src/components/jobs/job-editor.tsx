@@ -32,7 +32,8 @@ import { JobConflictDialog } from "./job-conflict-dialog";
 
 interface JobEditorProps {
   job?: Job;
-  onClose: () => void;
+  canMatch: boolean;
+  onClose: (matchId?: string) => void;
 }
 
 const fieldMessages: Record<keyof JobDetails, string> = {
@@ -45,8 +46,9 @@ const fieldMessages: Record<keyof JobDetails, string> = {
   interviewRound: "Enter an interview round from 1 to 20.",
 };
 
-export const JobEditor = ({ job, onClose }: JobEditorProps) => {
+export const JobEditor = ({ job, onClose, canMatch }: JobEditorProps) => {
   const [open, setOpen] = useState(true);
+  const matchId = useRef<string | undefined>(undefined);
   const close = () => setOpen(false);
   const [base, setBase] = useState(job);
   const [id] = useState(() => job?.id ?? crypto.randomUUID());
@@ -75,6 +77,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
   >({});
   const [discardOpen, setDiscardOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [importPending, setImportPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [recoveryNeeded, setRecoveryNeeded] = useState(false);
@@ -91,6 +94,13 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
   const formId = useId();
   const client = useQueryClient();
   const locked = busy || refreshing || Boolean(base?.archived);
+  const saveDisabled = locked || recoveryNeeded || importPending;
+  const focusResume = () =>
+    requestAnimationFrame(() =>
+      form.current
+        ?.querySelector<HTMLElement>('[aria-label="CV to use (optional)"]')
+        ?.focus(),
+    );
   useEffect(() => {
     active.current = true;
     return () => {
@@ -155,7 +165,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
     requestAnimationFrame(() => saveButton.current?.focus());
   };
   const reviewLatest = async () => {
-    if (pending.current || recoveryPending.current) return;
+    if (pending.current || recoveryPending.current || importPending) return;
     recoveryPending.current = true;
     recoveryCancelled.current = false;
     setRefreshing(true);
@@ -188,11 +198,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
           "Review the selected resume’s latest saved version, then try again. Your edits are still here.",
         );
         setRecoveryNeeded(false);
-        requestAnimationFrame(() =>
-          form.current
-            ?.querySelector<HTMLElement>('[aria-label="Application resume"]')
-            ?.focus(),
-        );
+        focusResume();
       } else {
         applyLatest(latest);
       }
@@ -222,7 +228,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
         contentProps={{
           onCloseAutoFocus: (event) => {
             event.preventDefault();
-            onClose();
+            onClose(matchId.current);
           },
         }}
         responsivePadding={false}
@@ -255,13 +261,15 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
           aria-busy={busy}
           onSubmit={async (event) => {
             event.preventDefault();
-            if (
-              pending.current ||
-              recoveryPending.current ||
-              base?.archived ||
-              recoveryNeeded
-            )
+            if (pending.current || recoveryPending.current || saveDisabled)
               return;
+            const match = Boolean(matchId.current);
+            matchId.current = undefined;
+            if (match && base && !dirty) {
+              matchId.current = base.id;
+              close();
+              return;
+            }
             const parsed = jobDetailsSchema.safeParse(details);
             if (!parsed.success || invalidFields.size) {
               setTouched({
@@ -299,6 +307,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
                 Boolean(base),
               );
               await cacheJob(client, saved);
+              if (match) matchId.current = saved.id;
               notify.success(
                 base ? "Application updated" : "Application added",
               );
@@ -317,13 +326,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
                 failure instanceof JobRequestError &&
                 failure.reason === "resume_revision"
               )
-                requestAnimationFrame(() =>
-                  form.current
-                    ?.querySelector<HTMLElement>(
-                      '[aria-label="Application resume"]',
-                    )
-                    ?.focus(),
-                );
+                focusResume();
             } finally {
               pending.current = false;
               setBusy(false);
@@ -357,11 +360,27 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
                 }
                 idPrefix={formId}
                 onChange={setDetails}
+                onImportPendingChange={setImportPending}
                 onBlur={(key) =>
                   setTouched((previous) => ({ ...previous, [key]: true }))
                 }
               />
             </fieldset>
+            {canMatch && !base?.archived && (
+              <ActionButton
+                type="button"
+                onClick={() => {
+                  matchId.current = id;
+                  form.current?.requestSubmit(saveButton.current ?? undefined);
+                }}
+                disabled={saveDisabled}
+                className="mt-4 w-full"
+              >
+                {base && !dirty
+                  ? "Tailor CV & Cover Letter"
+                  : "Save and tailor documents"}
+              </ActionButton>
+            )}
           </div>
           <footer className="flex shrink-0 flex-col gap-3 border-t border-line px-5 py-4 sm:px-6">
             {error && <InlineAlert>{error}</InlineAlert>}
@@ -402,7 +421,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
               <ActionButton
                 ref={recoveryButton}
                 type="button"
-                disabled={locked}
+                disabled={locked || importPending}
                 className="self-start"
                 onClick={() => void reviewLatest()}
               >
@@ -420,7 +439,7 @@ export const JobEditor = ({ job, onClose }: JobEditorProps) => {
               <ActionButton
                 ref={saveButton}
                 type="submit"
-                disabled={locked || recoveryNeeded}
+                disabled={saveDisabled}
                 variant="primary"
               >
                 {busy ? (

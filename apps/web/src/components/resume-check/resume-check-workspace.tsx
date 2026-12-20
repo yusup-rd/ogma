@@ -116,11 +116,12 @@ export const ResumeCheckWorkspace = () => {
             )}
             {list.isPending ? (
               <SkeletonRegion label="Loading resumes…">
-                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-11 w-full rounded-lg md:h-10" />
               </SkeletonRegion>
             ) : list.data?.length ? (
               <DropdownSelect
                 ariaLabel="Resume to check"
+                triggerClassName="max-md:min-h-11"
                 placeholder="Choose a resume…"
                 value={resumeId}
                 onValueChange={(id) => navigate("saved", id)}

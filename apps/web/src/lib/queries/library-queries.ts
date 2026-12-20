@@ -5,6 +5,7 @@ import {
 } from "@/lib/content-library/library-api";
 import { queryKeys, queryFreshness } from "./query-keys";
 import type { LibraryEntry } from "@ogma/contracts/content-library";
+import { invalidateJobEvidence } from "./job-queries";
 
 export const libraryListQuery = (archived: boolean) =>
   queryOptions({
@@ -21,7 +22,10 @@ export const libraryStatusQuery = () =>
   });
 
 export async function invalidateLibraryQueries(client: QueryClient) {
-  await client.cancelQueries({ queryKey: queryKeys.library });
+  await Promise.all([
+    client.cancelQueries({ queryKey: queryKeys.library }),
+    invalidateJobEvidence(client),
+  ]);
   await client.invalidateQueries({
     queryKey: queryKeys.library,
     refetchType: "none",
@@ -32,7 +36,10 @@ export async function cacheLibraryEntry(
   client: QueryClient,
   entry: LibraryEntry,
 ) {
-  await client.cancelQueries({ queryKey: queryKeys.library });
+  await Promise.all([
+    client.cancelQueries({ queryKey: queryKeys.library }),
+    invalidateJobEvidence(client),
+  ]);
   for (const archived of [false, true]) {
     client.setQueryData<LibraryEntry[]>(
       queryKeys.libraryList(archived),
@@ -53,7 +60,10 @@ export async function removeCachedLibraryEntry(
   client: QueryClient,
   id: string,
 ) {
-  await client.cancelQueries({ queryKey: queryKeys.library });
+  await Promise.all([
+    client.cancelQueries({ queryKey: queryKeys.library }),
+    invalidateJobEvidence(client),
+  ]);
   for (const archived of [false, true]) {
     client.setQueryData<LibraryEntry[]>(
       queryKeys.libraryList(archived),

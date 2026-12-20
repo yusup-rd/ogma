@@ -29,7 +29,7 @@ export const LibrarySectionSkeleton = ({
             {Array.from({ length: fieldCount }, (_, index) => (
               <div key={index} className="flex flex-col gap-1">
                 <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-10 w-full rounded-lg" />
+                <Skeleton className="h-10.5 w-full rounded-lg md:h-10" />
               </div>
             ))}
           </div>
@@ -42,7 +42,7 @@ export const LibrarySectionSkeleton = ({
                   <Skeleton className="h-4 w-32" />
                   <Skeleton className="h-4 w-48 max-w-full" />
                 </div>
-                <Skeleton className="h-9 w-20 rounded-lg" />
+                <Skeleton className="h-11 w-20 rounded-lg md:h-9" />
               </div>
             </div>
           )}
@@ -59,13 +59,13 @@ export const LibrarySectionSkeleton = ({
           {[0, 1, 2].map((index) => (
             <div
               key={index}
-              className="flex items-center justify-between gap-3 rounded-xl border border-line p-3"
+              className="flex items-center justify-between gap-2 rounded-xl border border-line p-2"
             >
-              <div className="flex flex-1 flex-col gap-2">
+              <div className="flex min-h-13 flex-1 flex-col justify-center gap-2">
                 <Skeleton className="h-5 w-1/2" />
                 <Skeleton className="h-4 w-2/3" />
               </div>
-              <Skeleton className="size-11 rounded-lg" />
+              <Skeleton className="size-11 rounded-lg sm:w-26" />
             </div>
           ))}
         </div>

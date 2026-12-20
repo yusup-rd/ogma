@@ -46,6 +46,7 @@ model SignInAttempt {
 
 model Resume {
   id             String             @id @default(uuid()) @db.Uuid
+  creationId     String             @default(dbgenerated("gen_random_uuid()")) @map("creation_id") @db.Uuid
   ownerId        String             @map("owner_id") @db.Uuid
   title          String
   locked         Boolean            @default(false)
@@ -145,6 +146,7 @@ model Job {
   appliedOn           DateTime?       @map("applied_on") @db.Date
   interviewRound      Int             @default(0) @map("interview_round")
   statusHistory       Json            @default("[]") @map("status_history") @db.JsonB
+  creationId          String          @default(dbgenerated("gen_random_uuid()")) @map("creation_id") @db.Uuid
   creationFingerprint String?         @map("creation_fingerprint") @db.Char(64)
   revision            Int             @default(1)
   archived            Boolean         @default(false)
@@ -152,9 +154,22 @@ model Job {
   updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   owner               Owner           @relation(fields: [ownerId], references: [id])
   submissions         JobSubmission[]
+  materials           JobMaterial[]
 
   @@index([ownerId, archived, updatedAt])
   @@map("jobs")
+}
+
+model JobMaterial {
+  id      String @id @default(uuid()) @db.Uuid
+  jobId   String @map("job_id") @db.Uuid
+  version Int
+  kind    String
+  payload Json   @db.JsonB
+  job     Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, version])
+  @@map("job_materials")
 }
 
 model JobSubmission {
@@ -163,6 +178,8 @@ model JobSubmission {
   jobRevision        Int?              @map("job_revision")
   checkpointId       String?           @map("checkpoint_id") @db.Uuid
   checkpointOriginId String?           @map("checkpoint_origin_id") @db.Uuid
+  materialOriginId   String?           @map("material_origin_id") @db.Uuid
+  attemptId          String?           @map("attachment_attempt_id") @db.Uuid
   resumeId           String?           @map("resume_id") @db.Uuid
   checkpointName     String            @map("checkpoint_name")
   resumeTitle        String            @map("resume_title")
@@ -180,6 +197,7 @@ model JobSubmission {
   resume             Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
 
   @@unique([jobId, jobRevision])
+  @@unique([jobId, attemptId])
   @@index([jobId, createdAt])
   @@index([checkpointId])
   @@index([resumeId])

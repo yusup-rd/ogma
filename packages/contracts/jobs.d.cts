@@ -74,3 +74,63 @@ export const jobSchema: z.ZodType<Job>;
 export const jobListSchema: z.ZodType<Job[]>;
 export const resumeAttachmentSchema: z.ZodType<ResumeAttachment>;
 export const jobProgressEventSchema: z.ZodType<JobProgressEvent>;
+export interface JobChange {
+  index: number;
+  before: string;
+  after: string;
+}
+export interface Candidate {
+  id: string;
+  title: string;
+  revision: number;
+  lines: string[];
+  sourceKind?: "live" | "saved";
+  recommended?: boolean;
+  fit?: {
+    score: number;
+    label: string;
+    suitable: boolean;
+    unassessed?: string[];
+    findings: {
+      quote: string;
+      required: boolean;
+      rating: string;
+      proof: string;
+      improvement: string;
+    }[];
+  };
+}
+export interface JobMaterial {
+  resumeId?: string;
+  copyRecovery?: true;
+  id: string;
+  version: number;
+  kind: "letter" | "match" | "tailor";
+  source: string;
+  title: string;
+  stale: boolean;
+  text?: string;
+  candidates?: Candidate[];
+  totalCandidates?: number;
+  changes?: JobChange[];
+}
+export interface JobTools {
+  profile?: Candidate;
+  token: string;
+  version: number;
+  candidates: Candidate[];
+  comparisonCandidates?: Candidate[];
+  history: JobMaterial[];
+}
+export const jobToolsSchema: z.ZodType<JobTools>;
+export function comparisonLines(lines: string[]): string[];
+export function jobBrief(description: string): string;
+export function jobMandates(description: string): string[];
+export function jobDraftBrief(
+  description: string,
+  history: JobMaterial[],
+): string;
+export function jobDocumentTitle(original: string, company: string): string;
+export function jobPdfName(title: string, letter: boolean): string;
+export const jobChangeSchema: z.ZodType<JobChange>;
+export const materialSchema: z.ZodType<JobMaterial>;

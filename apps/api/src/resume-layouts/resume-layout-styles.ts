@@ -105,7 +105,7 @@ a { color:inherit; text-decoration:none; }
 .photo-right header .portrait { grid-area:1 / 2 / span 2 / 3; justify-self:end; }
 .photo-top header .portrait { justify-self:center; --portrait-size:10.5cqw; margin-bottom:.3em; }
 .employer-logo { display:grid; place-items:center; flex:none; width:2.3em; aspect-ratio:1; background:#326d95; color:white; font-weight:bold; font-size:1.06em; }
-.brand-1 { background:#6251a1 }
+.brand-1 { background:#475569 }
 .brand-2 { background:#29836d }
 .brand-3 { background:#3b5786 }
 img.employer-logo { height:2.3em; object-fit:cover; object-position:center; background:transparent; }

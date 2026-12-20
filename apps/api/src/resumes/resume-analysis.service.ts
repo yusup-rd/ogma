@@ -345,12 +345,12 @@ export class ResumeAnalysisService implements OnModuleInit {
           : "";
       const inspection =
         report.format === "pdf"
-          ? await this.documents.inspectResume(html, paginateResume)
+          ? await this.documents.inspectResume(html, paginateResume, "check")
           : wordReportInputs(snapshot.draft, snapshot.layout);
       signal.throwIfAborted();
       const bytes =
         report.format === "pdf"
-          ? await this.documents.printPdf(html, paginateResume)
+          ? await this.documents.printPdf(html, paginateResume, "check")
           : await renderResumeWord(snapshot.draft, snapshot.layout);
       report.artifactFingerprint = hash(bytes);
       await stage("parsing");

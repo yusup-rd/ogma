@@ -25,7 +25,7 @@ const LibraryOnboarding = ({
       <Dialog.Trigger asChild>
         <button
           type="button"
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
+          className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-accent px-1 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60 sm:gap-2 sm:px-4"
           disabled={busy}
           onClick={(event) => {
             event.preventDefault();
