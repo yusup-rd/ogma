@@ -14,7 +14,7 @@ async function bootstrap() {
     .int()
     .min(1)
     .max(65535)
-    .parse(config.get("API_PORT") ?? 3001);
+    .parse(config.get("PORT") ?? config.get("API_PORT") ?? 3001);
 
   app.setGlobalPrefix("api");
   app.enableShutdownHooks();
