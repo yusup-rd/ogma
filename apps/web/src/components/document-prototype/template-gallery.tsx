@@ -48,6 +48,7 @@ const TemplateGallery = ({
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<Filter>("All");
   const expandButton = useRef<HTMLButtonElement>(null);
+  const galleryHeading = useRef<HTMLHeadingElement>(null);
   const selected = templates.find((template) => template.id === active);
   const available = templates.filter(
     (template) => template.id !== active && matches(template, filter),
@@ -61,6 +62,11 @@ const TemplateGallery = ({
         expandButton.current?.focus({ preventScroll: true }),
       );
   };
+  const selectTemplate = (template: TemplateOption) => {
+    galleryHeading.current?.focus({ preventScroll: true });
+    onSelect(template);
+    close();
+  };
 
   return (
     <section
@@ -68,7 +74,12 @@ const TemplateGallery = ({
       className="@container/picker flex min-w-0 flex-col gap-3"
     >
       <div className="flex min-h-8 items-center justify-between gap-2">
-        <h3 id="gallery-heading" className="text-base font-semibold">
+        <h3
+          ref={galleryHeading}
+          id="gallery-heading"
+          tabIndex={-1}
+          className="text-base font-semibold"
+        >
           Templates
         </h3>
         {expanded && selected && (
@@ -109,10 +120,7 @@ const TemplateGallery = ({
                 aria-pressed={template.id === active}
                 title={template.name}
                 className={`${cardClass} hover:border-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:bg-accent-soft aria-pressed:border-accent aria-pressed:bg-accent-soft`}
-                onClick={() => {
-                  onSelect(template);
-                  close();
-                }}
+                onClick={() => selectTemplate(template)}
               >
                 <TemplateSkeleton template={template} />
                 <span className={nameClass}>{template.name}</span>
