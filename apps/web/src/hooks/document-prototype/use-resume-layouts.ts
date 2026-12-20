@@ -75,6 +75,8 @@ export function useResumeLayouts(initialDocument: ResumeDocument) {
   }>();
   const [error, setError] = useState("");
   const [previewRetry, setPreviewRetry] = useState(0);
+  const [previewPending, setPreviewPending] = useState(false);
+  const pendingRequest = useRef<AbortController | undefined>(undefined);
 
   const document = editedDocument ?? initialDocument;
   const { content, photo, sectionOrder: customOrder } = document;
@@ -109,66 +111,50 @@ export function useResumeLayouts(initialDocument: ResumeDocument) {
     [template, document],
   );
 
-  const previewQueue = useRef<{
-    pending?: ResumeDraft;
-    running?: AbortController;
-  }>({});
-  useEffect(() => {
-    const queue = previewQueue.current;
-    return () => {
-      queue.running?.abort();
-      queue.running = undefined;
-      queue.pending = undefined;
-    };
-  }, []);
-
   useEffect(() => {
     if (!previewDraft) return;
-    const queue = previewQueue.current;
-    queue.pending = previewDraft;
-    if (queue.running) return;
-
-    // A slider can outpace pagination. Render the newest pending value next.
     const request = new AbortController();
-    queue.running = request;
+    pendingRequest.current = request;
+    const pendingTimer = window.setTimeout(() => {
+      if (pendingRequest.current === request) setPreviewPending(true);
+    });
     void (async () => {
       try {
-        while (!request.signal.aborted && queue.pending) {
-          const draft = queue.pending;
-          queue.pending = undefined;
-          try {
-            const response = await fetch("/api/resume-layouts/preview", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(draft),
-              signal: request.signal,
-            });
-            if (!response.ok) throw new Error("Preview failed");
-            const html = await response.text();
-            const pending = previewQueue.current.pending;
-            if (request.signal.aborted || pending) continue;
-            const marker = new DOMParser()
-              .parseFromString(html, "text/html")
-              .querySelector(".workspace");
-            setPreview({
-              html,
-              pages: Number(marker?.getAttribute("data-page-count")) || 1,
-              paper: draft.style.paperSize === "letter" ? "Letter" : "A4",
-              templateName:
-                marker?.getAttribute("data-template-name") ?? undefined,
-            });
-            setError("");
-          } catch {
-            if (!request.signal.aborted && !queue.pending)
-              setError(
-                "Couldn’t update the preview. Check the fields and try again.",
-              );
-          }
-        }
+        const response = await fetch("/api/resume-layouts/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(previewDraft),
+          signal: request.signal,
+        });
+        if (!response.ok) throw new Error("Preview failed");
+        const html = await response.text();
+        if (request.signal.aborted) return;
+        const marker = new DOMParser()
+          .parseFromString(html, "text/html")
+          .querySelector(".workspace");
+        setPreview({
+          html,
+          pages: Number(marker?.getAttribute("data-page-count")) || 1,
+          paper: previewDraft.style.paperSize === "letter" ? "Letter" : "A4",
+          templateName: marker?.getAttribute("data-template-name") ?? undefined,
+        });
+        setError("");
+      } catch {
+        if (!request.signal.aborted)
+          setError(
+            "Couldn’t update the preview. Check the fields and try again.",
+          );
       } finally {
-        if (queue.running === request) queue.running = undefined;
+        if (pendingRequest.current === request) {
+          pendingRequest.current = undefined;
+          setPreviewPending(false);
+        }
       }
     })();
+    return () => {
+      window.clearTimeout(pendingTimer);
+      request.abort();
+    };
   }, [previewDraft, previewRetry]);
 
   const setDocument = useCallback(
@@ -238,6 +224,7 @@ export function useResumeLayouts(initialDocument: ResumeDocument) {
     style,
     exportDraft,
     preview,
+    previewPending,
     error:
       error ||
       (catalogResult.isError

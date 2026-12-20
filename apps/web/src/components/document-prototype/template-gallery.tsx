@@ -53,10 +53,13 @@ const TemplateGallery = ({
     (template) => template.id !== active && matches(template, filter),
   );
   const visible = selected ? [selected, ...available] : available;
-  const close = () => {
+  const close = (restoreFocus = false) => {
     setExpanded(false);
     setFilter("All");
-    requestAnimationFrame(() => expandButton.current?.focus());
+    if (restoreFocus)
+      requestAnimationFrame(() =>
+        expandButton.current?.focus({ preventScroll: true }),
+      );
   };
 
   return (
@@ -71,7 +74,7 @@ const TemplateGallery = ({
         {expanded && selected && (
           <button
             type="button"
-            onClick={close}
+            onClick={() => close(true)}
             className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-accent hover:bg-accent-soft md:min-h-9"
           >
             <LuChevronLeft aria-hidden="true" className="size-4" /> Back to

@@ -10,6 +10,7 @@ interface ResumePreviewProps {
   templateName?: string;
   mobileVisible: boolean;
   hasUnsavedChanges: boolean;
+  loading: boolean;
 }
 
 const buttonClass =
@@ -117,6 +118,7 @@ const ResumePreview = ({
   templateName,
   mobileVisible,
   hasUnsavedChanges,
+  loading,
 }: ResumePreviewProps) => {
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
@@ -161,6 +163,7 @@ const ResumePreview = ({
   return (
     <section
       aria-label="Resume document preview"
+      aria-busy={loading}
       className={`${mobileVisible ? "flex" : "hidden"} h-full min-h-0 min-w-0 flex-col gap-3 bg-preview p-3 lg:flex lg:h-auto lg:px-8 lg:pt-5`}
     >
       <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-line bg-canvas px-2 sm:px-3.5">
@@ -226,24 +229,42 @@ const ResumePreview = ({
           Previewing unsaved edits · Save each edited section to keep them.
         </p>
       )}
-      {!hasPreview && (
-        <div role="status" className="mx-auto w-full max-w-160 overflow-hidden">
-          <span className="sr-only">Preparing resume preview…</span>
-          <DocumentPaperSkeleton paper={paper === "Letter" ? "Letter" : "A4"} />
-        </div>
-      )}
-      {hasPreview && (
-        <iframe
-          ref={frame}
-          className="min-h-0 w-full flex-1 border-0"
-          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-          srcDoc={previewShell}
-          title="Resume preview"
-          onLoad={() => {
-            if (html) paintPreview(frame.current, html, zoom, renderedHtml);
-          }}
-        />
-      )}
+      <div className="relative min-h-0 flex-1">
+        {!hasPreview && (
+          <div
+            role="status"
+            className="mx-auto w-full max-w-160 overflow-hidden"
+          >
+            <span className="sr-only">Preparing resume preview…</span>
+            <DocumentPaperSkeleton
+              paper={paper === "Letter" ? "Letter" : "A4"}
+            />
+          </div>
+        )}
+        {hasPreview && (
+          <iframe
+            ref={frame}
+            className="size-full min-h-0 border-0"
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            srcDoc={previewShell}
+            title="Resume preview"
+            onLoad={() => {
+              if (html) paintPreview(frame.current, html, zoom, renderedHtml);
+            }}
+          />
+        )}
+        {loading && hasPreview && (
+          <div
+            role="status"
+            className="absolute inset-0 grid place-items-center bg-canvas/45 backdrop-blur-[2px]"
+          >
+            <div className="flex items-center gap-2 rounded-full border border-line bg-paper px-3 py-2 text-xs font-semibold text-muted shadow-lg">
+              <span className="size-3 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none" />
+              Updating preview…
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 };

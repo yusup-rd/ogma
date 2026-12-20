@@ -572,6 +572,7 @@ const DocumentWorkspace = ({ resume }: DocumentWorkspaceProps) => {
         >
           <ResumePreview
             html={model.preview?.html}
+            loading={model.previewPending}
             pages={model.preview?.pages}
             paper={
               model.preview?.paper ??
